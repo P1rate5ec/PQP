@@ -114,10 +114,63 @@ fn the_capped_cell_matches_the_library() {
     assert_capped(&capped_cell("2", &[]), &expected_lines(&[1, 2]));
 }
 
+/// Pins the cell's seed range and per-seed figures away from seed 1: base seed
+/// 3, one conversation. Exit 0, the range printed, the capped figures of the
+/// library's run of that seed, and no never-read case, violation or ruling
+/// line.
+#[test]
+fn a_capped_cell_from_another_base_seed() {
+    let outcome = run(&generate_capped(3), false);
+    assert_eq!(outcome.violations, vec![], "premise");
+    assert!(outcome.stats.capped > 0, "premise: capped");
+    let output = accept(&[
+        "--cell",
+        "capped",
+        "--conversations",
+        "1",
+        "--base-seed",
+        "3",
+    ]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    let want = format!(
+        "cell capped: 1 conversations (seeds 3..4), {} messages sent, {} delivered, \
+         {} sends refused at the send cap, 1 conversations reached the cap, \
+         0 conversations with violations",
+        outcome.stats.sent, outcome.stats.delivered, outcome.stats.capped
+    );
+    assert!(text.lines().any(|l| l == want), "{text}");
+    for absent in ["VIOLATION", "UNREAD ", "OPEN OWNER RULING", "NOT THE OPEN"] {
+        assert!(!text.contains(absent), "{absent}:\n{text}");
+    }
+}
+
+/// A `--cell` name the runner does not know is a usage error.
+#[test]
+fn an_unknown_cell_name_is_a_usage_error() {
+    for name in ["Capped", "capped ", "cap", ""] {
+        let output = accept(&["--cell", name, "--conversations", "1", "--base-seed", "1"]);
+        assert_eq!(output.status.code(), Some(2), "{name:?}");
+        assert!(output.stdout.is_empty(), "{name:?}");
+    }
+}
+
+/// The cell exists to exercise the send cap, so a run of no conversations must
+/// not read as a pass: it is a usage error, exit 2, with the usage lines and
+/// no cell line. (That one conversation still exits 0 is pinned by
+/// `the_runner_runs_a_capped_cell`.)
+#[test]
+fn a_capped_cell_of_no_conversations_is_a_usage_error() {
+    let output = capped_cell("0", &[]);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{text}{errors}");
+    assert!(errors.contains("usage: accept"), "{errors}");
+    assert!(!text.contains("cell capped:"), "{text}");
+}
+
 /// Pins that the cell takes no loss arguments, as the mailbox cell takes none:
 /// each is a usage error, exit 2.
-/// Today this passes (`capped` is unknown, so every form of it is a usage
-/// error).
 #[test]
 fn a_capped_cell_takes_no_loss_arguments() {
     for extra in [
