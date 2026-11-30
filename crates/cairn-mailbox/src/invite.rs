@@ -338,3 +338,21 @@ fn commit(region: &mut dyn Region, inv: &Invitation) -> Result<(), InviteError> 
         RegionError::PowerLost => InviteError::PowerLost,
     })
 }
+
+/// The existing pairing start (v0.3 §6, `PAIR_START`) for a remote pairing
+/// through an invitation (draft 11.1): optical mode, with the invitation
+/// secret as the optical secret `os`, so the secret is a component of `RK0`.
+/// Both sides use it: the inviter with the secret `begin_attempt` gave, the
+/// invitee with its token's. No core change; the mode byte stays the optical
+/// one (draft 11.1, "Open gap").
+#[must_use]
+pub fn pair_start(
+    os: SecretBytes<32>,
+    phone_entropy: SecretBytes<32>,
+) -> cairn_core::controller::PairStart {
+    cairn_core::controller::PairStart {
+        mode: cairn_core::controller::Mode::Optical,
+        os,
+        phone_entropy,
+    }
+}
