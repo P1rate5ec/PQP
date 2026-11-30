@@ -78,7 +78,7 @@ impl Rng {
         (self.next() % n as u64) as usize
     }
     fn coin(&mut self, one_in: u64) -> bool {
-        self.next() % one_in == 0
+        self.next().is_multiple_of(one_in)
     }
     fn shuffle<T>(&mut self, v: &mut [T]) {
         for i in (1..v.len()).rev() {
@@ -363,7 +363,7 @@ impl World {
     fn control_step(&mut self, step: u32, now: u32, reliable: bool) {
         for to_b in [true, false] {
             let from = if to_b { &self.a } else { &self.b };
-            if from.mbx.owed() || step % 4 == 0 {
+            if from.mbx.owed() || step.is_multiple_of(4) {
                 let bytes = from.mbx.control_message();
                 if !to_b {
                     let m = control::parse(&bytes).unwrap();
@@ -462,7 +462,7 @@ impl World {
                 self.link.arm();
             }
             // The user writes a message every other step while sending.
-            if !quiet && step % 2 == 0 && self.next_msg < MESSAGES {
+            if !quiet && step.is_multiple_of(2) && self.next_msg < MESSAGES {
                 self.pending.push(self.next_msg);
                 self.next_msg += 1;
             }

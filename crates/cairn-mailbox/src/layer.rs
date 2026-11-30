@@ -1001,11 +1001,11 @@ impl Mailbox {
         let Some(MailboxState::Descriptor(d)) = &self.rec.peer_state else {
             return Ok(Put::Wait(Wait::NoDescriptor));
         };
-        if self.peer_unusable {
-            return Ok(Put::Wait(Wait::Unusable));
-        }
         if d.not_after != NO_UPPER_BOUND && now > d.not_after {
             return Ok(Put::Wait(Wait::Expired));
+        }
+        if self.peer_unusable {
+            return Ok(Put::Wait(Wait::Unusable));
         }
         let keys = CellKeys::derive(&d.queue_secret).map_err(|_| MbxError::Frame)?;
         let shape = QueueShape {
