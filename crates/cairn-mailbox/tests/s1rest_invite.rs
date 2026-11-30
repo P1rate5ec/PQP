@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use cairn_mailbox::invite::{
-    InviteError, InviteState, InviteToken, Invitation, RECORD_LEN, TOKEN_LEN,
+    Invitation, InviteError, InviteState, InviteToken, RECORD_LEN, TOKEN_LEN,
 };
 use cairn_mailbox::layer::{Draw32, Region, RegionError};
 use cairn_mailbox::trust::{next_state, TrustEvent, TrustState};
@@ -70,7 +70,10 @@ fn the_token_is_the_drafts_frame_and_round_trips() {
     assert_eq!(back.secret, token.secret);
     assert_eq!(back.not_after, token.not_after);
     // I-06: length, version, not_after 0.
-    assert_eq!(InviteToken::parse(&bytes[..52]).err(), Some(InviteError::I06));
+    assert_eq!(
+        InviteToken::parse(&bytes[..52]).err(),
+        Some(InviteError::I06)
+    );
     let mut v = bytes.clone();
     v[0] = 2;
     assert_eq!(InviteToken::parse(&v).err(), Some(InviteError::I06));
@@ -171,7 +174,9 @@ fn the_attempt_limit_exhausts_the_invitation_and_erases_its_secret() {
 fn an_expired_invitation_is_refused_and_erased() {
     let mut region = Mem::default();
     let (mut inv, token) = issue(&mut region, 3);
-    assert!(inv.begin_attempt(&mut region, &token.id, NOW + 3_600).is_ok());
+    assert!(inv
+        .begin_attempt(&mut region, &token.id, NOW + 3_600)
+        .is_ok());
     inv.fail_attempt(&mut region).unwrap();
     assert_eq!(
         inv.begin_attempt(&mut region, &token.id, NOW + 3_601).err(),
@@ -288,11 +293,7 @@ fn the_trust_transitions_are_exactly_the_drafts_table() {
                 .iter()
                 .find(|(f, e, _)| *f == from && *e == event)
                 .map(|(_, _, to)| *to);
-            assert_eq!(
-                next_state(from, event).ok(),
-                want,
-                "{from:?} + {event:?}"
-            );
+            assert_eq!(next_state(from, event).ok(), want, "{from:?} + {event:?}");
         }
     }
 }

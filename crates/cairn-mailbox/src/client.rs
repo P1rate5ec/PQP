@@ -167,11 +167,7 @@ impl QueueClient {
     }
 
     /// One FETCH, with the response checks of draft 8.3 Q-01 and Q-06.
-    fn fetch_page(
-        &self,
-        link: &mut dyn Transport,
-        after_seq: u64,
-    ) -> Result<Page, ClientError> {
+    fn fetch_page(&self, link: &mut dyn Transport, after_seq: u64) -> Result<Page, ClientError> {
         let mut request = wire::fetch_request(
             &self.queue.recv_id,
             self.queue.recv_cap.expose(),
