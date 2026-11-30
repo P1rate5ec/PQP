@@ -1,4 +1,4 @@
-.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout
+.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -185,3 +185,26 @@ accept:
 # when every cell is clean; any violation, a never-read case included, is 1.
 accept-heldout:
 	$(ACCEPT) --suite heldout
+
+# The 10,000-per-cell run (RESUME item 5): one cell at a time, the base seeds of
+# the run of 2026-11-29. The judgment: any violation of any kind fails the run,
+# a never-read case included, so a cell passes only at exit 0 (3 is a fail
+# here). Every cell runs even after one fails, so the four cells' figures and
+# probe waits are all printed. ACCEPT_LOCK prefixes each cell, so each takes
+# the machine lock for itself:
+#   make accept-10k ACCEPT_LOCK="lockf -k /tmp/agent-team-gate.lock"
+ACCEPT_LOCK ?=
+ACCEPT_10K_CELLS = 1000000:20:independent 2000000:20:bursty 3000000:40:independent 4000000:40:bursty
+
+accept-10k:
+	@status=0; \
+	for cell in $(ACCEPT_10K_CELLS); do \
+		seed=$${cell%%:*}; rest=$${cell#*:}; loss=$${rest%%:*}; model=$${rest#*:}; \
+		echo "accept-10k: cell $$cell"; \
+		$(ACCEPT_LOCK) $(ACCEPT) --conversations 10000 --base-seed $$seed --loss $$loss --model $$model; \
+		code=$$?; \
+		echo "accept-10k: cell $$cell exit $$code"; \
+		if [ $$code -ne 0 ]; then status=1; fi; \
+	done; \
+	echo "accept-10k: exit $$status (a cell passes only at exit 0)"; \
+	exit $$status
