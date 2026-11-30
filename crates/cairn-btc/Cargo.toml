@@ -1,0 +1,15 @@
+[package]
+name = "cairn-btc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Offline bitcoin over Cairn: btc application codec, transaction and proof checks, payee status ladder (regtest only, AI-written, unreviewed)"
+
+[lints]
+workspace = true
+
+[dependencies]
+sha2 = { version = "=0.11.1", default-features = false }
+
+[dev-dependencies]
+proptest = "=1.12.0"

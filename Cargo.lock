@@ -187,6 +187,22 @@ name = "cairn-airtime"
 version = "0.0.0"
 
 [[package]]
+name = "cairn-btc"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "sha2",
+]
+
+[[package]]
+name = "cairn-btc-gateway"
+version = "0.0.0"
+dependencies = [
+ "cairn-btc",
+ "proptest",
+]
+
+[[package]]
 name = "cairn-chunk"
 version = "0.0.0"
 dependencies = [
