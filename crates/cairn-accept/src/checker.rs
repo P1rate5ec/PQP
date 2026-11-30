@@ -356,6 +356,112 @@ pub fn unread_outcome_unlisted(
     )
 }
 
+/// The suites the last merged file holds, one line each (U11-BASELINE).
+const LAST_MERGED_SUITES: [&str; 2] = ["smoke", "accept"];
+
+/// The lines a suite run prints before its `accept suite NAME: exit N` line
+/// (U11-BASELINE, the CTO's ruling of 2026-11-30): the last merged figure of
+/// `suite` from `file` (`last_merged.txt`, one line per suite, `NAME MESSAGES
+/// CONVERSATIONS DATE`), `LAST MERGED FIGURE: silent loss, M messages in C
+/// conversations (DATE)`, and, when this run's never-read totals are above it
+/// in messages or in conversations, `RISE OVER THE LAST MERGED FIGURE: m
+/// messages in c conversations`. A rise does not change the exit code.
+///
+/// # Errors
+///
+/// A faulty file (fail closed; the run exits 1): every fault as a line
+/// `LAST MERGED FILE ERROR: ...`, the line that does not parse (a name other
+/// than `smoke` or `accept`, a number that is not decimal digits or does not
+/// fit, a date that is not `YYYY-MM-DD`, a field missing or extra), the later
+/// line of a suite given twice, each suite with no line, and a `suite` the
+/// file cannot hold. Blank lines, `#` comments, surrounding spaces and any
+/// order are accepted.
+pub fn last_merged_report(
+    suite: &str,
+    messages: u64,
+    conversations: u64,
+    file: &str,
+) -> Result<Vec<String>, Vec<String>> {
+    let mut found: [Option<(u64, u64, &str)>; 2] = [None, None];
+    let mut faults = Vec::new();
+    for line in file.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match parse_last_merged(line) {
+            Some((at, figure)) => match found.get_mut(at) {
+                Some(slot) if slot.is_none() => *slot = Some(figure),
+                _ => faults.push(format!("LAST MERGED FILE ERROR: {line}")),
+            },
+            None => faults.push(format!("LAST MERGED FILE ERROR: {line}")),
+        }
+    }
+    for (name, figure) in LAST_MERGED_SUITES.iter().zip(found.iter()) {
+        if figure.is_none() {
+            faults.push(format!(
+                "LAST MERGED FILE ERROR: no line for the suite {name}"
+            ));
+        }
+    }
+    let asked = LAST_MERGED_SUITES.iter().position(|name| *name == suite);
+    if asked.is_none() {
+        faults.push(format!(
+            "LAST MERGED FILE ERROR: the file holds no suite {suite:?}, only smoke and accept"
+        ));
+    }
+    let figure = asked.and_then(|at| found.get(at).copied().flatten());
+    match figure {
+        Some((at_messages, at_conversations, date)) if faults.is_empty() => {
+            let mut lines = vec![format!(
+                "LAST MERGED FIGURE: silent loss, {at_messages} messages in {at_conversations} conversations ({date})"
+            )];
+            if messages > at_messages || conversations > at_conversations {
+                lines.push(format!(
+                    "RISE OVER THE LAST MERGED FIGURE: {messages} messages in {conversations} conversations"
+                ));
+            }
+            Ok(lines)
+        }
+        _ => Err(faults),
+    }
+}
+
+/// One line of the last merged file: the suite's index in
+/// `LAST_MERGED_SUITES` and its messages, conversations and date. `None`
+/// unless it is exactly four fields, a known suite name, two decimal numbers
+/// that fit in `u64` and a date `YYYY-MM-DD` (month 01 to 12, day 01 to 31).
+fn parse_last_merged(line: &str) -> Option<(usize, (u64, u64, &str))> {
+    let mut fields = line.split_whitespace();
+    let (name, messages, conversations, date) = (
+        fields.next()?,
+        fields.next()?,
+        fields.next()?,
+        fields.next()?,
+    );
+    if fields.next().is_some() {
+        return None;
+    }
+    let at = LAST_MERGED_SUITES.iter().position(|known| *known == name)?;
+    let number = |text: &str| -> Option<u64> {
+        if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        text.parse().ok()
+    };
+    let digits = |text: &str| -> Option<u32> { u32::try_from(number(text)?).ok() };
+    let bytes = date.as_bytes();
+    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
+        return None;
+    }
+    digits(date.get(0..4)?)?;
+    let month = digits(date.get(5..7)?)?;
+    let day = digits(date.get(8..10)?)?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some((at, (number(messages)?, number(conversations)?, date)))
+}
+
 /// `unread_outcome` with the cell's label for its `UNREAD` lines.
 fn judge_unread(
     cases: &[UnreadCase],

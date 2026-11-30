@@ -27,12 +27,16 @@ use std::time::Instant;
 
 use cairn_accept::mailbox::HeldClass;
 use cairn_accept::{
-    generate, generate_capped, run, run_carrier, unread_outcome, unread_outcome_unlisted,
-    violation_line_is_printed, Carrier, Cell, UnreadCase, Violation,
+    generate, generate_capped, last_merged_report, run, run_carrier, unread_outcome,
+    unread_outcome_unlisted, violation_line_is_printed, Carrier, Cell, UnreadCase, Violation,
 };
 
 /// The known never-read cases (U11-STRICT), one per line.
 const KNOWN_UNREAD: &str = include_str!("../../known_unread.txt");
+
+/// The last merged figure of each suite (U11-BASELINE), one line per suite;
+/// changed only at a merge.
+const LAST_MERGED: &str = include_str!("../../last_merged.txt");
 
 /// The cells `internet-basic` (the mailbox carrier, plan unit S1-U1) and
 /// `capped`: no loss.
@@ -171,7 +175,7 @@ struct CellResult {
 
 /// After the OPEN OWNER RULING line of a run that exits 1: the silent loss is
 /// not the reason.
-const NOT_THE_OPEN_RULING: &str = "NOT THE OPEN RULING: exit 1 has another cause; see the VIOLATION, NEW, KNOWN CASE NOT SEEN or KNOWN LIST ERROR lines above";
+const NOT_THE_OPEN_RULING: &str = "NOT THE OPEN RULING: exit 1 has another cause; see the VIOLATION, NEW, KNOWN CASE NOT SEEN, KNOWN LIST ERROR or LAST MERGED FILE ERROR lines above";
 
 fn open_ruling(messages: u64, conversations: u64) -> String {
     format!("OPEN OWNER RULING: silent loss, {messages} messages in {conversations} conversations")
@@ -228,13 +232,28 @@ fn main() {
                 messages += result.unread_messages;
                 conversations += result.unread_conversations;
             }
-            let code = if any_one {
+            let mut code = if any_one {
                 1
             } else if any_three {
                 3
             } else {
                 0
             };
+            // The last merged figure beside this run (U11-BASELINE): a rise
+            // is printed and does not change the code; a faulty file is 1.
+            match last_merged_report(name, messages, conversations, LAST_MERGED) {
+                Ok(lines) => {
+                    for line in &lines {
+                        println!("{line}");
+                    }
+                }
+                Err(lines) => {
+                    for line in &lines {
+                        println!("{line}");
+                    }
+                    code = 1;
+                }
+            }
             println!("accept suite {name}: exit {code}");
             if conversations > 0 {
                 println!("{}", open_ruling(messages, conversations));
