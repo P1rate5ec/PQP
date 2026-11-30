@@ -45,7 +45,12 @@ impl In {
     /// A segwit input with a dummy 2-item witness (signature-shaped, not a
     /// real signature: B0 does not check signatures).
     pub fn segwit(txid: [u8; 32], vout: u32) -> In {
-        In { txid, vout, script_sig: vec![], witness: vec![vec![0x30; 71], vec![0x02; 33]] }
+        In {
+            txid,
+            vout,
+            script_sig: vec![],
+            witness: vec![vec![0x30; 71], vec![0x02; 33]],
+        }
     }
 }
 
@@ -117,7 +122,11 @@ pub struct TestChain {
 
 impl TestChain {
     pub fn new() -> TestChain {
-        TestChain { chain: HeaderChain::regtest(U256::ZERO, 10_000).unwrap(), blocks: vec![], time: 1_296_688_602 }
+        TestChain {
+            chain: HeaderChain::regtest(U256::ZERO, 10_000).unwrap(),
+            blocks: vec![],
+            time: 1_296_688_602,
+        }
     }
 
     /// Mine a header committing to `txids` (a dummy coinbase id first) on
@@ -159,8 +168,16 @@ impl TestChain {
 
     /// Branch and position of `txid` in the block mined at `height`.
     pub fn branch(&self, height: u32, txid: [u8; 32]) -> (Vec<[u8; 32]>, u32) {
-        let (_, txids, _) = self.blocks.iter().rev().find(|b| b.0 == height).expect("block");
-        let k = txids.iter().position(|t| *t == txid).expect("txid in block");
+        let (_, txids, _) = self
+            .blocks
+            .iter()
+            .rev()
+            .find(|b| b.0 == height)
+            .expect("block");
+        let k = txids
+            .iter()
+            .position(|t| *t == txid)
+            .expect("txid in block");
         (merkle_branch(txids, k).unwrap(), k as u32)
     }
 }

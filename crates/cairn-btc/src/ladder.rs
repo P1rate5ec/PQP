@@ -115,8 +115,14 @@ fn parse(raw: &[u8]) -> Result<Transaction, LadderError> {
 
 impl Payment {
     /// Record a PayOffer that passes the offer check at `now`.
-    pub fn offer(id: u64, request: PayRequest, tx: &[u8], now: u32) -> Result<Payment, LadderError> {
-        let tx = Transaction::parse(tx).map_err(|e| LadderError::Offer(OfferError::Malformed(e)))?;
+    pub fn offer(
+        id: u64,
+        request: PayRequest,
+        tx: &[u8],
+        now: u32,
+    ) -> Result<Payment, LadderError> {
+        let tx =
+            Transaction::parse(tx).map_err(|e| LadderError::Offer(OfferError::Malformed(e)))?;
         check_parsed_offer(&request, &tx, now, None).map_err(LadderError::Offer)?;
         let funding = alloc::vec![None; tx.inputs.len()];
         Ok(Payment {
@@ -156,7 +162,11 @@ impl Payment {
             return Step::Conflicted;
         }
         if let Some(Ok(depth)) = self.confirmed_in.map(|h| chain.depth_of(&h)) {
-            return if depth >= policy.final_depth { Step::Final } else { Step::Confirmed(depth) };
+            return if depth >= policy.final_depth {
+                Step::Final
+            } else {
+                Step::Confirmed(depth)
+            };
         }
         if self.relayed {
             return Step::Relayed;
@@ -164,7 +174,8 @@ impl Payment {
         let mut height = 0;
         for f in &self.funding {
             match f {
-                Some((hash, h, _)) if matches!(chain.depth_of(hash), Ok(d) if d >= policy.funding_depth) => {
+                Some((hash, h, _)) if matches!(chain.depth_of(hash), Ok(d) if d >= policy.funding_depth) =>
+                {
                     height = height.max(*h);
                 }
                 _ => return Step::Offered,
@@ -202,14 +213,19 @@ impl Payment {
             if input.prevout.txid != fid {
                 continue;
             }
-            let out = f.outputs.get(input.prevout.vout as usize).ok_or(LadderError::NotFunding)?;
+            let out = f
+                .outputs
+                .get(input.prevout.vout as usize)
+                .ok_or(LadderError::NotFunding)?;
             funding[k] = Some(([0u8; 32], block_height, out.value));
             any = true;
         }
         if !any {
             return Err(LadderError::NotFunding);
         }
-        let (hash, _) = chain.prove(&f, block_height, branch, position).map_err(LadderError::Proof)?;
+        let (hash, _) = chain
+            .prove(&f, block_height, branch, position)
+            .map_err(LadderError::Proof)?;
         for (k, slot) in funding.iter_mut().enumerate() {
             if self.tx.inputs[k].prevout.txid == fid {
                 if let Some(entry) = slot.as_mut() {
@@ -231,7 +247,11 @@ impl Payment {
     }
 
     /// A gateway's RelayReport for this transaction.
-    pub fn on_relay_report(&mut self, txid: Hash32, outcome: RelayOutcome) -> Result<(), LadderError> {
+    pub fn on_relay_report(
+        &mut self,
+        txid: Hash32,
+        outcome: RelayOutcome,
+    ) -> Result<(), LadderError> {
         self.live()?;
         if txid != self.txid() {
             return Err(LadderError::WrongTx);
@@ -259,7 +279,9 @@ impl Payment {
         if t.txid() != self.txid() {
             return Err(LadderError::WrongTx);
         }
-        let (hash, _) = chain.prove(&t, block_height, branch, position).map_err(LadderError::Proof)?;
+        let (hash, _) = chain
+            .prove(&t, block_height, branch, position)
+            .map_err(LadderError::Proof)?;
         self.confirmed_in = Some(hash);
         Ok(())
     }
@@ -279,7 +301,9 @@ impl Payment {
         if t.txid() == self.txid() || !t.conflicts_with(&self.tx) {
             return Err(LadderError::NotAConflict);
         }
-        chain.prove(&t, block_height, branch, position).map_err(LadderError::Proof)?;
+        chain
+            .prove(&t, block_height, branch, position)
+            .map_err(LadderError::Proof)?;
         self.conflicted = true;
         Ok(())
     }
@@ -298,7 +322,11 @@ impl Ladder {
         if !policy.valid() || cap == 0 {
             return Err(LadderError::Policy);
         }
-        Ok(Ladder { policy, cap, records: Vec::new() })
+        Ok(Ladder {
+            policy,
+            cap,
+            records: Vec::new(),
+        })
     }
 
     pub fn policy(&self) -> Policy {
@@ -326,6 +354,8 @@ impl Ladder {
     }
 
     pub fn step(&self, id: u64, chain: &HeaderChain) -> Result<Step, LadderError> {
-        self.get(id).map(|p| p.step(chain, &self.policy)).ok_or(LadderError::UnknownId)
+        self.get(id)
+            .map(|p| p.step(chain, &self.policy))
+            .ok_or(LadderError::UnknownId)
     }
 }

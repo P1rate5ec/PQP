@@ -98,7 +98,12 @@ impl Transaction {
             let n = r.compact()?;
             let script_sig = r.take(n)?.to_vec();
             let sequence = r.u32()?;
-            inputs.push(TxIn { prevout: OutPoint { txid, vout }, script_sig, sequence, witness: Vec::new() });
+            inputs.push(TxIn {
+                prevout: OutPoint { txid, vout },
+                script_sig,
+                sequence,
+                witness: Vec::new(),
+            });
         }
         let n_out = r.compact()?;
         if n_out == 0 {
@@ -111,9 +116,15 @@ impl Transaction {
             if value > MAX_MONEY {
                 return Err(TxError::Value);
             }
-            sum = sum.checked_add(value).filter(|s| *s <= MAX_MONEY).ok_or(TxError::Value)?;
+            sum = sum
+                .checked_add(value)
+                .filter(|s| *s <= MAX_MONEY)
+                .ok_or(TxError::Value)?;
             let n = r.compact()?;
-            outputs.push(TxOut { value, script_pubkey: r.take(n)?.to_vec() });
+            outputs.push(TxOut {
+                value,
+                script_pubkey: r.take(n)?.to_vec(),
+            });
         }
         let body_end = r.at;
         if segwit {
@@ -206,7 +217,9 @@ impl Transaction {
     /// Whether any input of `self` spends an outpoint that an input of
     /// `other` spends.
     pub fn conflicts_with(&self, other: &Transaction) -> bool {
-        self.inputs.iter().any(|a| other.inputs.iter().any(|b| a.prevout == b.prevout))
+        self.inputs
+            .iter()
+            .any(|a| other.inputs.iter().any(|b| a.prevout == b.prevout))
     }
 }
 
@@ -307,12 +320,20 @@ pub fn check_parsed_offer(
         None => Feerate::Unknown,
         Some(amounts) => offer_feerate(request, tx, amounts)?,
     };
-    Ok(OfferCheck { txid: tx.txid(), output, feerate })
+    Ok(OfferCheck {
+        txid: tx.txid(),
+        output,
+        feerate,
+    })
 }
 
 /// The feerate of `tx` given its input amounts, refused below the request's
 /// minimum.
-pub fn offer_feerate(request: &PayRequest, tx: &Transaction, amounts: &[u64]) -> Result<Feerate, OfferError> {
+pub fn offer_feerate(
+    request: &PayRequest,
+    tx: &Transaction,
+    amounts: &[u64],
+) -> Result<Feerate, OfferError> {
     let rate = feerate_of(tx, amounts).ok_or(OfferError::InputAmounts)?;
     if rate.fee_x1000 < u128::from(request.min_feerate) * rate.vsize {
         return Err(OfferError::FeerateTooLow);
@@ -335,7 +356,10 @@ fn feerate_of(tx: &Transaction, amounts: &[u64]) -> Option<Rate> {
         sum = sum.checked_add(*a).filter(|s| *s <= MAX_MONEY)?;
     }
     let fee = sum.checked_sub(tx.output_sum())?;
-    Some(Rate { fee_x1000: u128::from(fee) * 1000, vsize: tx.vsize().max(1) as u128 })
+    Some(Rate {
+        fee_x1000: u128::from(fee) * 1000,
+        vsize: tx.vsize().max(1) as u128,
+    })
 }
 
 struct Reader<'a> {
@@ -345,7 +369,11 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], TxError> {
-        let end = self.at.checked_add(n).filter(|e| *e <= self.b.len()).ok_or(TxError::Truncated)?;
+        let end = self
+            .at
+            .checked_add(n)
+            .filter(|e| *e <= self.b.len())
+            .ok_or(TxError::Truncated)?;
         let s = &self.b[self.at..end];
         self.at = end;
         Ok(s)

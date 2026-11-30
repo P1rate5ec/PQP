@@ -59,10 +59,32 @@ fn samples() -> Vec<Message> {
     let m = |network, id, body| Message { network, id, body };
     vec![
         m(Network::Regtest, 1, Body::PayRequest(request(""))),
-        m(Network::Regtest, 2, Body::PayRequest(request("coffee \u{2615}"))),
-        m(Network::Regtest, 3, Body::PayOffer { tx: vec![0x55; 251] }),
-        m(Network::LiquidRegtest, 4, Body::PayAck { outcome: AckOutcome::Underpaid }),
-        m(Network::Regtest, 5, Body::RelayRequest { tx: vec![0x66; 343] }),
+        m(
+            Network::Regtest,
+            2,
+            Body::PayRequest(request("coffee \u{2615}")),
+        ),
+        m(
+            Network::Regtest,
+            3,
+            Body::PayOffer {
+                tx: vec![0x55; 251],
+            },
+        ),
+        m(
+            Network::LiquidRegtest,
+            4,
+            Body::PayAck {
+                outcome: AckOutcome::Underpaid,
+            },
+        ),
+        m(
+            Network::Regtest,
+            5,
+            Body::RelayRequest {
+                tx: vec![0x66; 343],
+            },
+        ),
         m(
             Network::Regtest,
             6,
@@ -87,16 +109,42 @@ fn samples() -> Vec<Message> {
             Network::Regtest,
             8,
             Body::ProofRequest {
-                target: ProofTarget::Outpoint { txid: [4u8; 32], vout: 3 },
+                target: ProofTarget::Outpoint {
+                    txid: [4u8; 32],
+                    vout: 3,
+                },
                 best_height: 12,
                 best_hash: [5u8; 32],
             },
         ),
-        m(Network::Regtest, 9, Body::ProofReply(reply(ProofOutcome::Included))),
-        m(Network::Regtest, 10, Body::ProofReply(reply(ProofOutcome::Pending))),
-        m(Network::Regtest, 11, Body::ProofReply(reply(ProofOutcome::Unknown))),
-        m(Network::Regtest, 12, Body::ProofReply(reply(ProofOutcome::Conflict))),
-        m(Network::Regtest, u64::MAX, Body::Headers { start_height: 1, headers: vec![[3u8; 80]; 3] }),
+        m(
+            Network::Regtest,
+            9,
+            Body::ProofReply(reply(ProofOutcome::Included)),
+        ),
+        m(
+            Network::Regtest,
+            10,
+            Body::ProofReply(reply(ProofOutcome::Pending)),
+        ),
+        m(
+            Network::Regtest,
+            11,
+            Body::ProofReply(reply(ProofOutcome::Unknown)),
+        ),
+        m(
+            Network::Regtest,
+            12,
+            Body::ProofReply(reply(ProofOutcome::Conflict)),
+        ),
+        m(
+            Network::Regtest,
+            u64::MAX,
+            Body::Headers {
+                start_height: 1,
+                headers: vec![[3u8; 80]; 3],
+            },
+        ),
     ]
 }
 
@@ -114,12 +162,26 @@ fn totals_match_the_draft() {
     // Draft section 2.2: header 11 bytes; PayRequest 51 + label; PayOffer and
     // RelayRequest 13 + tx; PayAck 12; RelayReport 84; ProofRequest 84;
     // ProofReply 28 + 80 h + 32 b + tx; Headers 16 + 80 c.
-    let len = |b: Body| Message { network: Network::Regtest, id: 0, body: b }.encode().unwrap().len();
+    let len = |b: Body| {
+        Message {
+            network: Network::Regtest,
+            id: 0,
+            body: b,
+        }
+        .encode()
+        .unwrap()
+        .len()
+    };
     assert_eq!(len(Body::PayRequest(request(""))), 51);
     assert_eq!(len(Body::PayRequest(request(&"x".repeat(MAX_LABEL)))), 83);
     assert_eq!(len(Body::PayOffer { tx: vec![1; 251] }), 13 + 251);
     assert_eq!(len(Body::RelayRequest { tx: vec![1; 343] }), 13 + 343);
-    assert_eq!(len(Body::PayAck { outcome: AckOutcome::Accepted }), 12);
+    assert_eq!(
+        len(Body::PayAck {
+            outcome: AckOutcome::Accepted
+        }),
+        12
+    );
     let s = samples();
     assert_eq!(s[5].encode().unwrap().len(), 84);
     assert_eq!(s[6].encode().unwrap().len(), 84);
@@ -133,7 +195,10 @@ fn every_truncation_is_refused() {
     for msg in samples() {
         let bytes = msg.encode().unwrap();
         for cut in 0..bytes.len() {
-            assert!(Message::decode(&bytes[..cut]).is_err(), "{msg:?} cut at {cut}");
+            assert!(
+                Message::decode(&bytes[..cut]).is_err(),
+                "{msg:?} cut at {cut}"
+            );
         }
     }
 }
@@ -144,7 +209,11 @@ fn a_trailing_byte_is_refused() {
         let mut bytes = msg.encode().unwrap();
         for extra in [0u8, 1, 0xFF] {
             bytes.push(extra);
-            assert_eq!(Message::decode(&bytes), Err(CodecError::Trailing), "{msg:?}");
+            assert_eq!(
+                Message::decode(&bytes),
+                Err(CodecError::Trailing),
+                "{msg:?}"
+            );
             bytes.pop();
         }
     }
@@ -191,7 +260,11 @@ fn refused_both_ways(msg: Message, want: CodecError) {
 
 #[test]
 fn pay_request_ranges() {
-    let m = |r: PayRequest| Message { network: Network::Regtest, id: 1, body: Body::PayRequest(r) };
+    let m = |r: PayRequest| Message {
+        network: Network::Regtest,
+        id: 1,
+        body: Body::PayRequest(r),
+    };
     let mut r = request("");
     r.amount = 0;
     refused_both_ways(m(r.clone()), CodecError::Range);
@@ -231,32 +304,62 @@ fn pay_request_ranges() {
 
 #[test]
 fn transaction_caps_per_network() {
-    for (network, cap) in [(Network::Regtest, BTC_TX_CAP), (Network::LiquidRegtest, LIQUID_TX_CAP)] {
-        for body in [Body::PayOffer { tx: vec![1; cap] }, Body::RelayRequest { tx: vec![1; cap] }] {
-            let ok = Message { network, id: 1, body };
+    for (network, cap) in [
+        (Network::Regtest, BTC_TX_CAP),
+        (Network::LiquidRegtest, LIQUID_TX_CAP),
+    ] {
+        for body in [
+            Body::PayOffer { tx: vec![1; cap] },
+            Body::RelayRequest { tx: vec![1; cap] },
+        ] {
+            let ok = Message {
+                network,
+                id: 1,
+                body,
+            };
             let bytes = ok.encode().unwrap();
             assert_eq!(Message::decode(&bytes), Ok(ok));
         }
         for body in [
-            Body::PayOffer { tx: vec![1; cap + 1] },
-            Body::RelayRequest { tx: vec![1; cap + 1] },
+            Body::PayOffer {
+                tx: vec![1; cap + 1],
+            },
+            Body::RelayRequest {
+                tx: vec![1; cap + 1],
+            },
             Body::PayOffer { tx: vec![] },
         ] {
-            refused_both_ways(Message { network, id: 1, body }, CodecError::Range);
+            refused_both_ways(
+                Message {
+                    network,
+                    id: 1,
+                    body,
+                },
+                CodecError::Range,
+            );
         }
     }
     // A Liquid-sized transaction under a Bitcoin regtest network byte.
-    let mut b =
-        Message { network: Network::LiquidRegtest, id: 1, body: Body::PayOffer { tx: vec![1; BTC_TX_CAP + 1] } }
-            .encode()
-            .unwrap();
+    let mut b = Message {
+        network: Network::LiquidRegtest,
+        id: 1,
+        body: Body::PayOffer {
+            tx: vec![1; BTC_TX_CAP + 1],
+        },
+    }
+    .encode()
+    .unwrap();
     b[2] = Network::Regtest.byte();
     assert_eq!(Message::decode(&b), Err(CodecError::Range));
 }
 
 #[test]
 fn proof_reply_caps_and_consistency() {
-    let m = |r: ProofReply| Message { network: Network::Regtest, id: 1, body: Body::ProofReply(r) };
+    let m = |r: ProofReply| Message {
+        network: Network::Regtest,
+        id: 1,
+        body: Body::ProofReply(r),
+    };
     let mut r = reply(ProofOutcome::Included);
     r.headers = vec![[0u8; 80]; MAX_HEADERS + 1];
     refused_both_ways(m(r), CodecError::Range);
@@ -301,7 +404,10 @@ fn headers_caps() {
     let m = |n: usize| Message {
         network: Network::Regtest,
         id: 1,
-        body: Body::Headers { start_height: 0, headers: vec![[0u8; 80]; n] },
+        body: Body::Headers {
+            start_height: 0,
+            headers: vec![[0u8; 80]; n],
+        },
     };
     refused_both_ways(m(0), CodecError::Range);
     refused_both_ways(m(MAX_HEADERS + 1), CodecError::Range);
@@ -332,14 +438,25 @@ fn any_message() -> impl Strategy<Value = Message> {
     let network = prop_oneof![Just(Network::Regtest), Just(Network::LiquidRegtest)];
     let tx = proptest::collection::vec(any::<u8>(), 1..400);
     let body = prop_oneof![
-        (any::<[u8; 20]>(), 1..=MAX_MONEY, any::<u32>(), any::<u32>(), "[a-z ]{0,32}").prop_map(
-            |(h, amount, min_feerate, expiry, label)| {
+        (
+            any::<[u8; 20]>(),
+            1..=MAX_MONEY,
+            any::<u32>(),
+            any::<u32>(),
+            "[a-z ]{0,32}"
+        )
+            .prop_map(|(h, amount, min_feerate, expiry, label)| {
                 let mut script = [0u8; 22];
                 script[1] = 0x14;
                 script[2..].copy_from_slice(&h);
-                Body::PayRequest(PayRequest { script, amount, min_feerate, expiry, label })
-            }
-        ),
+                Body::PayRequest(PayRequest {
+                    script,
+                    amount,
+                    min_feerate,
+                    expiry,
+                    label,
+                })
+            }),
         tx.clone().prop_map(|tx| Body::PayOffer { tx }),
         tx.clone().prop_map(|tx| Body::RelayRequest { tx }),
         (0..7u8).prop_map(|o| Body::PayAck {
@@ -353,8 +470,14 @@ fn any_message() -> impl Strategy<Value = Message> {
                 AckOutcome::Busy,
             ][o as usize]
         }),
-        (any::<[u8; 32]>(), 0..7u8, any::<u32>(), any::<u32>(), any::<[u8; 32]>()).prop_map(
-            |(txid, o, f, h, tip)| Body::RelayReport {
+        (
+            any::<[u8; 32]>(),
+            0..7u8,
+            any::<u32>(),
+            any::<u32>(),
+            any::<[u8; 32]>()
+        )
+            .prop_map(|(txid, o, f, h, tip)| Body::RelayReport {
                 txid,
                 outcome: [
                     RelayOutcome::Accepted,
@@ -368,9 +491,13 @@ fn any_message() -> impl Strategy<Value = Message> {
                 mempool_min_feerate: f,
                 tip_height: h,
                 tip_hash: tip,
-            }
-        ),
-        (any::<[u8; 32]>(), proptest::option::of(any::<u32>()), any::<u32>(), any::<[u8; 32]>())
+            }),
+        (
+            any::<[u8; 32]>(),
+            proptest::option::of(any::<u32>()),
+            any::<u32>(),
+            any::<[u8; 32]>()
+        )
             .prop_map(|(txid, vout, best_height, best_hash)| Body::ProofRequest {
                 target: match vout {
                     None => ProofTarget::Txid(txid),
@@ -379,19 +506,28 @@ fn any_message() -> impl Strategy<Value = Message> {
                 best_height,
                 best_hash,
             }),
-        (1..=MAX_HEADERS, 1..=MAX_BRANCH, any::<u32>(), 1..u32::MAX, tx.clone()).prop_map(
-            |(h, b, pos, block_height, tx)| Body::ProofReply(ProofReply {
-                outcome: ProofOutcome::Included,
-                start_height: block_height,
-                headers: vec![[0x42; 80]; h],
-                block_height,
-                branch: vec![[0x24; 32]; b],
-                position: pos % (1u32 << b),
-                tx,
-            })
-        ),
-        (any::<u32>(), 1..=MAX_HEADERS)
-            .prop_map(|(s, n)| Body::Headers { start_height: s, headers: vec![[1u8; 80]; n] }),
+        (
+            1..=MAX_HEADERS,
+            1..=MAX_BRANCH,
+            any::<u32>(),
+            1..u32::MAX,
+            tx.clone()
+        )
+            .prop_map(
+                |(h, b, pos, block_height, tx)| Body::ProofReply(ProofReply {
+                    outcome: ProofOutcome::Included,
+                    start_height: block_height,
+                    headers: vec![[0x42; 80]; h],
+                    block_height,
+                    branch: vec![[0x24; 32]; b],
+                    position: pos % (1u32 << b),
+                    tx,
+                })
+            ),
+        (any::<u32>(), 1..=MAX_HEADERS).prop_map(|(s, n)| Body::Headers {
+            start_height: s,
+            headers: vec![[1u8; 80]; n]
+        }),
     ];
     (network, any::<u64>(), body).prop_map(|(network, id, body)| Message { network, id, body })
 }

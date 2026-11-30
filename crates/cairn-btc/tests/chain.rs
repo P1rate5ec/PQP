@@ -6,8 +6,9 @@
 mod support;
 
 use cairn_btc::chain::{
-    check_pow, header_work, merkle_branch, merkle_root, mine, root_from_branch, target_from_compact,
-    verify_tx_in_block, ChainError, ChainParams, Header, HeaderChain, MerkleError, ProofError, U256,
+    check_pow, header_work, merkle_branch, merkle_root, mine, root_from_branch,
+    target_from_compact, verify_tx_in_block, ChainError, ChainParams, Header, HeaderChain,
+    MerkleError, ProofError, U256,
 };
 use cairn_btc::codec::MAX_BRANCH;
 use cairn_btc::tx::Transaction;
@@ -25,7 +26,10 @@ fn header_bytes(file: &str, prefix: &str) -> [u8; 80] {
     hex(&field(file, prefix, "header")).try_into().unwrap()
 }
 
-fn block(height: u32) -> (Header, Vec<Transaction>, Vec<[u8; 32]>, Vec<Vec<[u8; 32]>>) {
+/// A block's header, transactions, txids and the branch of each.
+type Block = (Header, Vec<Transaction>, Vec<[u8; 32]>, Vec<Vec<[u8; 32]>>);
+
+fn block(height: u32) -> Block {
     let p = format!("block {height}");
     let header = Header::parse(&header_bytes(BLOCKS, &p));
     let count: usize = field(BLOCKS, &p, "count").parse().unwrap();
@@ -36,7 +40,11 @@ fn block(height: u32) -> (Header, Vec<Transaction>, Vec<[u8; 32]>, Vec<Vec<[u8; 
         txs.push(Transaction::parse(&hex(&field(BLOCKS, &p, &format!("tx {k}")))).unwrap());
         txids.push(hex32(&field(BLOCKS, &p, &format!("txid {k}"))));
         let b = field(BLOCKS, &p, &format!("branch {k}"));
-        branches.push(if b == "-" { vec![] } else { b.split(',').map(hex32).collect() });
+        branches.push(if b == "-" {
+            vec![]
+        } else {
+            b.split(',').map(hex32).collect()
+        });
     }
     (header, txs, txids, branches)
 }
@@ -45,14 +53,32 @@ fn block(height: u32) -> (Header, Vec<Transaction>, Vec<[u8; 32]>, Vec<Vec<[u8; 
 fn regtest_parameters_are_the_copied_ones() {
     let p = ChainParams::regtest();
     assert_eq!(p.genesis, header_bytes(GENESIS, "regtest"));
-    assert_eq!(p.genesis_hash(), display(&field(GENESIS, "regtest", "hash_display")));
-    assert_eq!(p.pow_limit, U256::from_be_bytes(&hex32(&field(GENESIS, "regtest", "pow_limit"))));
-    assert_eq!(p.required_bits, u32::from_str_radix(&field(GENESIS, "regtest", "bits"), 16).unwrap());
+    assert_eq!(
+        p.genesis_hash(),
+        display(&field(GENESIS, "regtest", "hash_display"))
+    );
+    assert_eq!(
+        p.pow_limit,
+        U256::from_be_bytes(&hex32(&field(GENESIS, "regtest", "pow_limit")))
+    );
+    assert_eq!(
+        p.required_bits,
+        u32::from_str_radix(&field(GENESIS, "regtest", "bits"), 16).unwrap()
+    );
     let g = Header::parse(&p.genesis);
     assert_eq!(g.encode(), p.genesis);
-    assert_eq!(g.time, field(GENESIS, "regtest", "time").parse::<u32>().unwrap());
-    assert_eq!(g.nonce, field(GENESIS, "regtest", "nonce").parse::<u32>().unwrap());
-    assert_eq!(g.merkle_root, display(&field(GENESIS, "regtest", "merkle_display")));
+    assert_eq!(
+        g.time,
+        field(GENESIS, "regtest", "time").parse::<u32>().unwrap()
+    );
+    assert_eq!(
+        g.nonce,
+        field(GENESIS, "regtest", "nonce").parse::<u32>().unwrap()
+    );
+    assert_eq!(
+        g.merkle_root,
+        display(&field(GENESIS, "regtest", "merkle_display"))
+    );
     assert!(check_pow(&g, &p.pow_limit));
 }
 
@@ -60,7 +86,10 @@ fn regtest_parameters_are_the_copied_ones() {
 fn regtest_work_is_flagged_as_not_security() {
     assert!(!ChainParams::regtest().work_is_security());
     // Regtest's target is half the hash space: each header is worth 2.
-    assert_eq!(header_work(ChainParams::regtest().required_bits), U256::from_u64(2));
+    assert_eq!(
+        header_work(ChainParams::regtest().required_bits),
+        U256::from_u64(2)
+    );
 }
 
 #[test]
@@ -70,7 +99,11 @@ fn core_test_headers_hash_link_and_meet_their_targets() {
         let bytes = header_bytes(BLOCKS, &p);
         let header = Header::parse(&bytes);
         assert_eq!(header.encode(), bytes);
-        assert_eq!(header.hash(), display(&field(BLOCKS, &p, "hash_display")), "{h}");
+        assert_eq!(
+            header.hash(),
+            display(&field(BLOCKS, &p, "hash_display")),
+            "{h}"
+        );
         assert!(check_pow(&header, &U256::MAX), "{h}");
     }
     let b2 = Header::parse(&header_bytes(BLOCKS, "block 2"));
@@ -89,7 +122,10 @@ fn a_header_with_one_bit_flipped_fails_its_proof_of_work() {
             for bit in 0..8 {
                 let mut b = bytes;
                 b[byte] ^= 1 << bit;
-                assert!(!check_pow(&Header::parse(&b), &U256::MAX), "{h} byte {byte} bit {bit}");
+                assert!(
+                    !check_pow(&Header::parse(&b), &U256::MAX),
+                    "{h} byte {byte} bit {bit}"
+                );
             }
         }
     }
@@ -101,13 +137,22 @@ fn compact_targets_follow_core() {
     assert_eq!(target_from_compact(0x01003456, &lim), None); // zero
     assert_eq!(target_from_compact(0x04923456, &lim), None); // negative
     assert_eq!(target_from_compact(0xff123456, &lim), None); // overflow
-    assert_eq!(target_from_compact(0x01123456, &lim), Some(U256::from_u64(0x12)));
-    assert_eq!(target_from_compact(0x05009234, &lim), Some(U256::from_u64(0x92340000)));
+    assert_eq!(
+        target_from_compact(0x01123456, &lim),
+        Some(U256::from_u64(0x12))
+    );
+    assert_eq!(
+        target_from_compact(0x05009234, &lim),
+        Some(U256::from_u64(0x92340000))
+    );
     let regtest = ChainParams::regtest();
     // 0x207fffff decodes to 0x7fffff followed by 29 zero bytes, below the limit.
     let mut t = [0u8; 32];
     t[..3].copy_from_slice(&[0x7f, 0xff, 0xff]);
-    assert_eq!(target_from_compact(regtest.required_bits, &regtest.pow_limit), Some(U256::from_be_bytes(&t)));
+    assert_eq!(
+        target_from_compact(regtest.required_bits, &regtest.pow_limit),
+        Some(U256::from_be_bytes(&t))
+    );
     // A target above the limit is refused.
     assert_eq!(target_from_compact(0x2100ffff, &regtest.pow_limit), None);
 }
@@ -134,18 +179,33 @@ fn a_bad_branch_is_refused() {
     // Swapped siblings.
     let mut b = branches[1].clone();
     b.swap(0, 1);
-    assert_eq!(verify_tx_in_block(&txs[1], &b, 1, &root), Err(MerkleError::Mismatch));
+    assert_eq!(
+        verify_tx_in_block(&txs[1], &b, 1, &root),
+        Err(MerkleError::Mismatch)
+    );
     // One sibling's bit flipped.
     let mut b = branches[2].clone();
     b[1][0] ^= 1;
-    assert_eq!(verify_tx_in_block(&txs[2], &b, 2, &root), Err(MerkleError::Mismatch));
+    assert_eq!(
+        verify_tx_in_block(&txs[2], &b, 2, &root),
+        Err(MerkleError::Mismatch)
+    );
     // Wrong position.
     assert!(verify_tx_in_block(&txs[2], &branches[2], 3, &root).is_err());
     // Another transaction on this branch.
-    assert_eq!(verify_tx_in_block(&txs[0], &branches[2], 2, &root), Err(MerkleError::Mismatch));
+    assert_eq!(
+        verify_tx_in_block(&txs[0], &branches[2], 2, &root),
+        Err(MerkleError::Mismatch)
+    );
     // Position out of the branch's range, and a branch that is too deep.
-    assert_eq!(verify_tx_in_block(&txs[2], &branches[2], 8, &root), Err(MerkleError::Position));
-    assert_eq!(root_from_branch([0; 32], &vec![[0; 32]; MAX_BRANCH + 1], 0), Err(MerkleError::TooDeep));
+    assert_eq!(
+        verify_tx_in_block(&txs[2], &branches[2], 8, &root),
+        Err(MerkleError::Position)
+    );
+    assert_eq!(
+        root_from_branch([0; 32], &vec![[0; 32]; MAX_BRANCH + 1], 0),
+        Err(MerkleError::TooDeep)
+    );
 }
 
 #[test]
@@ -163,13 +223,25 @@ fn the_duplicated_last_node_cannot_prove_a_phantom_transaction() {
 
 #[test]
 fn a_sixty_four_byte_transaction_is_refused() {
-    let tx = build_tx(&[In { txid: [3; 32], vout: 0, script_sig: vec![], witness: vec![] }], &[(1, vec![0x51; 4])], 0);
+    let tx = build_tx(
+        &[In {
+            txid: [3; 32],
+            vout: 0,
+            script_sig: vec![],
+            witness: vec![],
+        }],
+        &[(1, vec![0x51; 4])],
+        0,
+    );
     assert_eq!(tx.len(), 64);
     let t = Transaction::parse(&tx).unwrap();
     let txids = [[9u8; 32], t.txid()];
     let root = merkle_root(&txids).unwrap();
     let branch = merkle_branch(&txids, 1).unwrap();
-    assert_eq!(verify_tx_in_block(&t, &branch, 1, &root), Err(MerkleError::SixtyFourByteTx));
+    assert_eq!(
+        verify_tx_in_block(&t, &branch, 1, &root),
+        Err(MerkleError::SixtyFourByteTx)
+    );
 }
 
 /// Mine `n` regtest headers on `prev`, each committing to `salt` (so that two
@@ -248,7 +320,10 @@ fn bad_headers_are_refused_and_change_nothing() {
     // A broken link inside the batch.
     let mut broken = hs.clone();
     broken[2][4] ^= 1;
-    assert!(matches!(c.accept(&broken), Err(ChainError::BadLink) | Err(ChainError::Pow)));
+    assert!(matches!(
+        c.accept(&broken),
+        Err(ChainError::BadLink) | Err(ChainError::Pow)
+    ));
     // Bits other than regtest's.
     let params = ChainParams::regtest();
     let mut h = Header::parse(&hs[0]);
@@ -289,14 +364,21 @@ fn the_chain_is_bounded() {
     // A fork below the base cannot be linked.
     let fork = mine_on(Header::parse(&hs[4]).hash(), 1_296_700_000, 30, 2);
     assert_eq!(c.accept(&fork), Err(ChainError::Unlinked));
-    assert_eq!(HeaderChain::regtest(U256::ZERO, 0).err(), Some(ChainError::Capacity));
+    assert_eq!(
+        HeaderChain::regtest(U256::ZERO, 0).err(),
+        Some(ChainError::Capacity)
+    );
 }
 
 #[test]
 fn a_transaction_is_proved_against_the_chain() {
     let params = ChainParams::regtest();
     let mut c = genesis_chain(1000);
-    let pay = build_tx(&[In::segwit([7; 32], 0)], &[(50_000, p2wpkh(0x11).to_vec())], 0);
+    let pay = build_tx(
+        &[In::segwit([7; 32], 0)],
+        &[(50_000, p2wpkh(0x11).to_vec())],
+        0,
+    );
     let tx = Transaction::parse(&pay).unwrap();
     let txids = [[1u8; 32], tx.txid(), [3u8; 32]];
     let mut h = Header {
@@ -313,9 +395,18 @@ fn a_transaction_is_proved_against_the_chain() {
     c.accept(&hs).unwrap();
     let branch = merkle_branch(&txids, 1).unwrap();
     assert_eq!(c.prove(&tx, 1, &branch, 1), Ok((h.hash(), 6)));
-    assert_eq!(c.prove(&tx, 2, &branch, 1), Err(ProofError::Merkle(MerkleError::Mismatch)));
-    assert_eq!(c.prove(&tx, 7, &branch, 1), Err(ProofError::Chain(ChainError::NotInChain)));
+    assert_eq!(
+        c.prove(&tx, 2, &branch, 1),
+        Err(ProofError::Merkle(MerkleError::Mismatch))
+    );
+    assert_eq!(
+        c.prove(&tx, 7, &branch, 1),
+        Err(ProofError::Chain(ChainError::NotInChain))
+    );
     let mut bad = branch.clone();
     bad[0][31] ^= 0x80;
-    assert_eq!(c.prove(&tx, 1, &bad, 1), Err(ProofError::Merkle(MerkleError::Mismatch)));
+    assert_eq!(
+        c.prove(&tx, 1, &bad, 1),
+        Err(ProofError::Merkle(MerkleError::Mismatch))
+    );
 }

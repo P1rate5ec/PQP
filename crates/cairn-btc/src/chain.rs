@@ -218,7 +218,8 @@ pub fn target_from_compact(bits: u32, pow_limit: &U256) -> Option<U256> {
         U256::from_u64(u64::from(word)).shl(8 * (size - 3))
     };
     let negative = word != 0 && bits & 0x0080_0000 != 0;
-    let overflow = word != 0 && (size > 34 || (word > 0xff && size > 33) || (word > 0xffff && size > 32));
+    let overflow =
+        word != 0 && (size > 34 || (word > 0xff && size > 33) || (word > 0xffff && size > 32));
     if negative || overflow || target == U256::ZERO || target > *pow_limit {
         return None;
     }
@@ -285,11 +286,14 @@ const REGTEST_GENESIS_TIME: u32 = 1296688602;
 const REGTEST_GENESIS_NONCE: u32 = 2;
 const REGTEST_GENESIS_BITS: u32 = 0x207fffff;
 const REGTEST_GENESIS_VERSION: u32 = 1;
-const REGTEST_GENESIS_MERKLE: [u8; 32] = hex32_display("4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b");
+const REGTEST_GENESIS_MERKLE: [u8; 32] =
+    hex32_display("4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b");
 /// The regtest genesis hash (internal order); a gateway refuses to start
 /// unless its node reports it.
-pub const REGTEST_GENESIS_HASH: [u8; 32] = hex32_display("0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206");
-const REGTEST_POW_LIMIT: [u8; 32] = hex32("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+pub const REGTEST_GENESIS_HASH: [u8; 32] =
+    hex32_display("0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206");
+const REGTEST_POW_LIMIT: [u8; 32] =
+    hex32("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 
 /// Chain parameters. Only regtest exists in this crate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -430,7 +434,11 @@ pub fn merkle_branch(txids: &[Hash32], index: usize) -> Option<Vec<Hash32>> {
 }
 
 /// Fold a branch from a leaf. Refuses a right child equal to its sibling.
-pub fn root_from_branch(leaf: Hash32, branch: &[Hash32], position: u32) -> Result<Hash32, MerkleError> {
+pub fn root_from_branch(
+    leaf: Hash32,
+    branch: &[Hash32],
+    position: u32,
+) -> Result<Hash32, MerkleError> {
     if branch.len() > MAX_BRANCH {
         return Err(MerkleError::TooDeep);
     }
@@ -507,8 +515,18 @@ impl HeaderChain {
         if !check_pow(&header, &params.pow_limit) {
             return Err(ChainError::Pow);
         }
-        let entry = Entry { header, hash: header.hash(), work: header_work(header.bits) };
-        Ok(HeaderChain { params, base_height: checkpoint_height, entries: alloc::vec![entry], min_work, cap })
+        let entry = Entry {
+            header,
+            hash: header.hash(),
+            work: header_work(header.bits),
+        };
+        Ok(HeaderChain {
+            params,
+            base_height: checkpoint_height,
+            entries: alloc::vec![entry],
+            min_work,
+            cap,
+        })
     }
 
     /// A regtest chain from its genesis.
@@ -534,15 +552,25 @@ impl HeaderChain {
     pub fn accept(&mut self, headers: &[[u8; 80]]) -> Result<Accepted, ChainError> {
         let parsed: Vec<Header> = headers.iter().map(Header::parse).collect();
         let first = parsed.first().ok_or(ChainError::Empty)?;
-        let mut idx = self.entries.iter().position(|e| e.hash == first.prev).ok_or(ChainError::Unlinked)?;
+        let mut idx = self
+            .entries
+            .iter()
+            .position(|e| e.hash == first.prev)
+            .ok_or(ChainError::Unlinked)?;
         // Skip headers already held after the parent.
         let mut i = 0;
-        while i < parsed.len() && idx + 1 < self.entries.len() && self.entries[idx + 1].hash == parsed[i].hash() {
+        while i < parsed.len()
+            && idx + 1 < self.entries.len()
+            && self.entries[idx + 1].hash == parsed[i].hash()
+        {
             i += 1;
             idx += 1;
         }
         if i == parsed.len() {
-            return Ok(Accepted { tip_height: self.tip_height(), reorg: false });
+            return Ok(Accepted {
+                tip_height: self.tip_height(),
+                reorg: false,
+            });
         }
         let mut prev = self.entries[idx].hash;
         let mut work = self.entries[idx].work;
@@ -559,7 +587,11 @@ impl HeaderChain {
             }
             work = work.saturating_add(header_work(h.bits));
             prev = h.hash();
-            new.push(Entry { header: *h, hash: prev, work });
+            new.push(Entry {
+                header: *h,
+                hash: prev,
+                work,
+            });
         }
         if work <= self.tip().work {
             return Err(ChainError::LessWork);
@@ -572,11 +604,15 @@ impl HeaderChain {
             self.entries.drain(..drop);
             self.base_height = self.base_height.saturating_add(drop as u32);
         }
-        Ok(Accepted { tip_height: self.tip_height(), reorg })
+        Ok(Accepted {
+            tip_height: self.tip_height(),
+            reorg,
+        })
     }
 
     pub fn tip_height(&self) -> u32 {
-        self.base_height.saturating_add((self.entries.len() - 1) as u32)
+        self.base_height
+            .saturating_add((self.entries.len() - 1) as u32)
     }
 
     pub fn tip_hash(&self) -> Hash32 {
@@ -627,8 +663,11 @@ impl HeaderChain {
         position: u32,
     ) -> Result<(Hash32, u32), ProofError> {
         self.usable().map_err(ProofError::Chain)?;
-        let header = self.header_at(block_height).ok_or(ProofError::Chain(ChainError::NotInChain))?;
-        verify_tx_in_block(tx, branch, position, &header.merkle_root).map_err(ProofError::Merkle)?;
+        let header = self
+            .header_at(block_height)
+            .ok_or(ProofError::Chain(ChainError::NotInChain))?;
+        verify_tx_in_block(tx, branch, position, &header.merkle_root)
+            .map_err(ProofError::Merkle)?;
         Ok((header.hash(), self.tip_height() - block_height + 1))
     }
 }

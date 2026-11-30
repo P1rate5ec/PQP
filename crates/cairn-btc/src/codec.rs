@@ -272,7 +272,11 @@ fn check_reply(network: Network, r: &ProofReply) -> Result<(), CodecError> {
     let consistent = match r.outcome {
         ProofOutcome::Included => !r.tx.is_empty() && r.block_height >= 1,
         ProofOutcome::Pending | ProofOutcome::Unknown => {
-            no_headers && r.block_height == 0 && r.branch.is_empty() && r.position == 0 && r.tx.is_empty()
+            no_headers
+                && r.block_height == 0
+                && r.branch.is_empty()
+                && r.position == 0
+                && r.tx.is_empty()
         }
         ProofOutcome::Conflict => {
             !r.tx.is_empty() && (r.block_height >= 1 || (r.branch.is_empty() && no_headers))
@@ -330,14 +334,24 @@ impl Message {
                 put_tx(&mut out, tx);
             }
             Body::PayAck { outcome } => out.push(index_of(&AckOutcome::ALL, *outcome)),
-            Body::RelayReport { txid, outcome, mempool_min_feerate, tip_height, tip_hash } => {
+            Body::RelayReport {
+                txid,
+                outcome,
+                mempool_min_feerate,
+                tip_height,
+                tip_hash,
+            } => {
                 out.extend_from_slice(txid);
                 out.push(index_of(&RelayOutcome::ALL, *outcome));
                 out.extend_from_slice(&mempool_min_feerate.to_be_bytes());
                 out.extend_from_slice(&tip_height.to_be_bytes());
                 out.extend_from_slice(tip_hash);
             }
-            Body::ProofRequest { target, best_height, best_hash } => {
+            Body::ProofRequest {
+                target,
+                best_height,
+                best_hash,
+            } => {
                 let (tag, txid, vout) = match target {
                     ProofTarget::Txid(t) => (0x01, t, 0),
                     ProofTarget::Outpoint { txid, vout } => (0x02, txid, *vout),
@@ -364,7 +378,10 @@ impl Message {
                 out.extend_from_slice(&r.position.to_be_bytes());
                 put_tx(&mut out, &r.tx);
             }
-            Body::Headers { start_height, headers } => {
+            Body::Headers {
+                start_height,
+                headers,
+            } => {
                 if headers.is_empty() || headers.len() > MAX_HEADERS {
                     return Err(CodecError::Range);
                 }
@@ -403,8 +420,16 @@ impl Message {
                 if n > MAX_LABEL {
                     return Err(CodecError::Range);
                 }
-                let label = core::str::from_utf8(r.take(n)?).map_err(|_| CodecError::Utf8)?.into();
-                let req = PayRequest { script, amount, min_feerate, expiry, label };
+                let label = core::str::from_utf8(r.take(n)?)
+                    .map_err(|_| CodecError::Utf8)?
+                    .into();
+                let req = PayRequest {
+                    script,
+                    amount,
+                    min_feerate,
+                    expiry,
+                    label,
+                };
                 check_request(&req)?;
                 Body::PayRequest(req)
             }
@@ -420,12 +445,16 @@ impl Message {
                 }
             }
             0x03 => {
-                let o = *AckOutcome::ALL.get(usize::from(r.u8()?)).ok_or(CodecError::Range)?;
+                let o = *AckOutcome::ALL
+                    .get(usize::from(r.u8()?))
+                    .ok_or(CodecError::Range)?;
                 Body::PayAck { outcome: o }
             }
             0x05 => {
                 let txid = r.array()?;
-                let o = *RelayOutcome::ALL.get(usize::from(r.u8()?)).ok_or(CodecError::Range)?;
+                let o = *RelayOutcome::ALL
+                    .get(usize::from(r.u8()?))
+                    .ok_or(CodecError::Range)?;
                 Body::RelayReport {
                     txid,
                     outcome: o,
@@ -443,7 +472,11 @@ impl Message {
                     (0x02, vout) => ProofTarget::Outpoint { txid, vout },
                     _ => return Err(CodecError::Range),
                 };
-                Body::ProofRequest { target, best_height: r.u32()?, best_hash: r.array()? }
+                Body::ProofRequest {
+                    target,
+                    best_height: r.u32()?,
+                    best_hash: r.array()?,
+                }
             }
             0x07 => {
                 let outcome = ProofOutcome::from_byte(r.u8()?).ok_or(CodecError::Range)?;
@@ -467,7 +500,15 @@ impl Message {
                 }
                 let position = r.u32()?;
                 let tx = r.tx(network)?;
-                let reply = ProofReply { outcome, start_height, headers, block_height, branch, position, tx };
+                let reply = ProofReply {
+                    outcome,
+                    start_height,
+                    headers,
+                    block_height,
+                    branch,
+                    position,
+                    tx,
+                };
                 check_reply(network, &reply)?;
                 Body::ProofReply(reply)
             }
@@ -481,7 +522,10 @@ impl Message {
                 for _ in 0..n {
                     headers.push(r.array()?);
                 }
-                Body::Headers { start_height, headers }
+                Body::Headers {
+                    start_height,
+                    headers,
+                }
             }
         };
         if !r.b.is_empty() {

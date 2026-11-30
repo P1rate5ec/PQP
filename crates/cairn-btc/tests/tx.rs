@@ -73,7 +73,11 @@ fn every_bit_flip_is_refused_or_changes_the_hashes() {
                     assert_ne!(t.wtxid(), orig.wtxid(), "{ex} byte {byte} bit {bit}");
                     if t.base_size() == orig.base_size() && t.txid() == orig.txid() {
                         // Only a witness byte may keep the txid.
-                        assert!(t.inputs.iter().zip(&orig.inputs).any(|(a, b)| a.witness != b.witness));
+                        assert!(t
+                            .inputs
+                            .iter()
+                            .zip(&orig.inputs)
+                            .any(|(a, b)| a.witness != b.witness));
                     }
                 }
             }
@@ -108,27 +112,56 @@ fn malformed_serializations_are_refused() {
     assert_eq!(Transaction::parse(&no_out), Err(TxError::NoOutputs));
     let no_in = build_tx(&[], &[(1, spk.clone())], 0);
     assert!(Transaction::parse(&no_in).is_err());
-    let big = build_tx(&[In::segwit([1; 32], 0)], &[(MAX_MONEY + 1, spk.clone())], 0);
+    let big = build_tx(
+        &[In::segwit([1; 32], 0)],
+        &[(MAX_MONEY + 1, spk.clone())],
+        0,
+    );
     assert_eq!(Transaction::parse(&big), Err(TxError::Value));
-    let sum = build_tx(&[In::segwit([1; 32], 0)], &[(MAX_MONEY, spk.clone()), (1, spk.clone())], 0);
+    let sum = build_tx(
+        &[In::segwit([1; 32], 0)],
+        &[(MAX_MONEY, spk.clone()), (1, spk.clone())],
+        0,
+    );
     assert_eq!(Transaction::parse(&sum), Err(TxError::Value));
-    let max = build_tx(&[In::segwit([1; 32], 0)], &[(MAX_MONEY - 1, spk.clone()), (1, spk.clone())], 0);
+    let max = build_tx(
+        &[In::segwit([1; 32], 0)],
+        &[(MAX_MONEY - 1, spk.clone()), (1, spk.clone())],
+        0,
+    );
     assert_eq!(Transaction::parse(&max).unwrap().output_sum(), MAX_MONEY);
-    let dup = build_tx(&[In::segwit([1; 32], 0), In::segwit([1; 32], 0)], &[(1, spk)], 0);
+    let dup = build_tx(
+        &[In::segwit([1; 32], 0), In::segwit([1; 32], 0)],
+        &[(1, spk)],
+        0,
+    );
     assert_eq!(Transaction::parse(&dup), Err(TxError::DuplicateInput));
 }
 
 fn request() -> PayRequest {
-    PayRequest { script: p2wpkh(0x11), amount: 50_000, min_feerate: 1_000, expiry: 1_000, label: "".into() }
+    PayRequest {
+        script: p2wpkh(0x11),
+        amount: 50_000,
+        min_feerate: 1_000,
+        expiry: 1_000,
+        label: "".into(),
+    }
 }
 
 fn offer(outputs: &[(u64, Vec<u8>)]) -> Vec<u8> {
-    build_tx(&[In::segwit([7; 32], 1), In::segwit([8; 32], 0)], outputs, 0)
+    build_tx(
+        &[In::segwit([7; 32], 1), In::segwit([8; 32], 0)],
+        outputs,
+        0,
+    )
 }
 
 #[test]
 fn an_offer_that_pays_the_request_passes_with_feerate_unknown() {
-    let raw = offer(&[(10_000, p2wpkh(0x22).to_vec()), (50_000, p2wpkh(0x11).to_vec())]);
+    let raw = offer(&[
+        (10_000, p2wpkh(0x22).to_vec()),
+        (50_000, p2wpkh(0x11).to_vec()),
+    ]);
     let tx = Transaction::parse(&raw).unwrap();
     let ok = check_offer(&request(), &raw, 1_000, None).unwrap();
     assert_eq!(ok.txid, tx.txid());
@@ -139,49 +172,99 @@ fn an_offer_that_pays_the_request_passes_with_feerate_unknown() {
 #[test]
 fn an_offer_underpaying_by_one_satoshi_is_refused() {
     let raw = offer(&[(49_999, p2wpkh(0x11).to_vec())]);
-    assert_eq!(check_offer(&request(), &raw, 0, None), Err(OfferError::Underpaid));
+    assert_eq!(
+        check_offer(&request(), &raw, 0, None),
+        Err(OfferError::Underpaid)
+    );
     assert_eq!(OfferError::Underpaid.ack(), AckOutcome::Underpaid);
 }
 
 #[test]
 fn an_offer_to_another_script_is_refused() {
     let raw = offer(&[(60_000, p2wpkh(0x12).to_vec())]);
-    assert_eq!(check_offer(&request(), &raw, 0, None), Err(OfferError::WrongScript));
+    assert_eq!(
+        check_offer(&request(), &raw, 0, None),
+        Err(OfferError::WrongScript)
+    );
     assert_eq!(OfferError::WrongScript.ack(), AckOutcome::WrongScript);
 }
 
 #[test]
 fn an_offer_above_max_money_is_refused() {
-    let raw = offer(&[(MAX_MONEY, p2wpkh(0x11).to_vec()), (1, p2wpkh(0x11).to_vec())]);
-    assert_eq!(check_offer(&request(), &raw, 0, None), Err(OfferError::Malformed(TxError::Value)));
-    assert_eq!(OfferError::Malformed(TxError::Value).ack(), AckOutcome::Malformed);
+    let raw = offer(&[
+        (MAX_MONEY, p2wpkh(0x11).to_vec()),
+        (1, p2wpkh(0x11).to_vec()),
+    ]);
+    assert_eq!(
+        check_offer(&request(), &raw, 0, None),
+        Err(OfferError::Malformed(TxError::Value))
+    );
+    assert_eq!(
+        OfferError::Malformed(TxError::Value).ack(),
+        AckOutcome::Malformed
+    );
 }
 
 #[test]
 fn an_expired_request_refuses_the_offer() {
     let raw = offer(&[(50_000, p2wpkh(0x11).to_vec())]);
     assert!(check_offer(&request(), &raw, 1_000, None).is_ok());
-    assert_eq!(check_offer(&request(), &raw, 1_001, None), Err(OfferError::Expired));
+    assert_eq!(
+        check_offer(&request(), &raw, 1_001, None),
+        Err(OfferError::Expired)
+    );
     assert_eq!(OfferError::Expired.ack(), AckOutcome::Expired);
 }
 
 #[test]
 fn legacy_serialization_legacy_inputs_and_coinbases_are_refused() {
     let out = vec![(50_000, p2wpkh(0x11).to_vec())];
-    let legacy = build_tx(&[In { txid: [7; 32], vout: 0, script_sig: vec![0x51], witness: vec![] }], &out, 0);
-    assert_eq!(check_offer(&request(), &legacy, 0, None), Err(OfferError::NotSegwit));
-    let mixed = build_tx(
-        &[In::segwit([7; 32], 0), In { txid: [8; 32], vout: 0, script_sig: vec![0x51], witness: vec![] }],
+    let legacy = build_tx(
+        &[In {
+            txid: [7; 32],
+            vout: 0,
+            script_sig: vec![0x51],
+            witness: vec![],
+        }],
         &out,
         0,
     );
-    assert_eq!(check_offer(&request(), &mixed, 0, None), Err(OfferError::LegacyInput));
+    assert_eq!(
+        check_offer(&request(), &legacy, 0, None),
+        Err(OfferError::NotSegwit)
+    );
+    let mixed = build_tx(
+        &[
+            In::segwit([7; 32], 0),
+            In {
+                txid: [8; 32],
+                vout: 0,
+                script_sig: vec![0x51],
+                witness: vec![],
+            },
+        ],
+        &out,
+        0,
+    );
+    assert_eq!(
+        check_offer(&request(), &mixed, 0, None),
+        Err(OfferError::LegacyInput)
+    );
     // BIP-143's native example has a P2PK input with no witness.
     let native = hex(&field(BIP143, "native_p2wpkh", "tx"));
-    assert_eq!(check_offer(&request(), &native, 0, None), Err(OfferError::LegacyInput));
+    assert_eq!(
+        check_offer(&request(), &native, 0, None),
+        Err(OfferError::LegacyInput)
+    );
     let coinbase = build_tx(&[In::segwit([0; 32], u32::MAX)], &out, 0);
-    assert_eq!(check_offer(&request(), &coinbase, 0, None), Err(OfferError::Coinbase));
-    assert_eq!(check_offer(&request(), &[1, 2, 3], 0, None), Err(OfferError::Malformed(TxError::Truncated)));
+    assert_eq!(
+        check_offer(&request(), &coinbase, 0, None),
+        Err(OfferError::Coinbase)
+    );
+    assert_eq!(
+        check_offer(&request(), &[1, 2, 3], 0, None),
+        Err(OfferError::Malformed(TxError::Truncated))
+    );
 }
 
 #[test]
@@ -199,8 +282,14 @@ fn feerate_is_checked_when_the_input_amounts_are_known() {
     );
     assert_eq!(OfferError::FeerateTooLow.ack(), AckOutcome::FeerateTooLow);
     // Inputs below outputs, wrong count, sum above MAX_MONEY.
-    assert_eq!(check_offer(&request(), &raw, 0, Some(&[1, 2])), Err(OfferError::InputAmounts));
-    assert_eq!(check_offer(&request(), &raw, 0, Some(&[60_000])), Err(OfferError::InputAmounts));
+    assert_eq!(
+        check_offer(&request(), &raw, 0, Some(&[1, 2])),
+        Err(OfferError::InputAmounts)
+    );
+    assert_eq!(
+        check_offer(&request(), &raw, 0, Some(&[60_000])),
+        Err(OfferError::InputAmounts)
+    );
     assert_eq!(
         check_offer(&request(), &raw, 0, Some(&[MAX_MONEY, 1])),
         Err(OfferError::InputAmounts)

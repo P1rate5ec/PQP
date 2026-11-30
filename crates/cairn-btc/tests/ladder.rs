@@ -11,7 +11,10 @@ use cairn_btc::tx::{Feerate, OfferError, Transaction};
 use proptest::prelude::*;
 use support::{build_tx, p2wpkh, In, TestChain};
 
-const POLICY: Policy = Policy { funding_depth: 2, final_depth: 3 };
+const POLICY: Policy = Policy {
+    funding_depth: 2,
+    final_depth: 3,
+};
 
 /// The scenario: a funding transaction F with two outputs (30,000 and
 /// 25,000), the payment P spending both and paying 50,000 to the payee's
@@ -28,16 +31,37 @@ fn txid(raw: &[u8]) -> [u8; 32] {
 }
 
 fn world() -> World {
-    let f = build_tx(&[In::segwit([0xF0; 32], 0)], &[(30_000, p2wpkh(0x33).to_vec()), (25_000, p2wpkh(0x34).to_vec())], 0);
+    let f = build_tx(
+        &[In::segwit([0xF0; 32], 0)],
+        &[
+            (30_000, p2wpkh(0x33).to_vec()),
+            (25_000, p2wpkh(0x34).to_vec()),
+        ],
+        0,
+    );
     let fid = txid(&f);
-    let p = build_tx(&[In::segwit(fid, 0), In::segwit(fid, 1)], &[(50_000, p2wpkh(0x11).to_vec())], 0);
+    let p = build_tx(
+        &[In::segwit(fid, 0), In::segwit(fid, 1)],
+        &[(50_000, p2wpkh(0x11).to_vec())],
+        0,
+    );
     let c = build_tx(&[In::segwit(fid, 1)], &[(24_000, p2wpkh(0x66).to_vec())], 0);
-    let u = build_tx(&[In::segwit([0xAB; 32], 3)], &[(1_000, p2wpkh(0x77).to_vec())], 0);
+    let u = build_tx(
+        &[In::segwit([0xAB; 32], 3)],
+        &[(1_000, p2wpkh(0x77).to_vec())],
+        0,
+    );
     World { f, p, c, u }
 }
 
 fn request(min_feerate: u32) -> PayRequest {
-    PayRequest { script: p2wpkh(0x11), amount: 50_000, min_feerate, expiry: 1_000, label: "".into() }
+    PayRequest {
+        script: p2wpkh(0x11),
+        amount: 50_000,
+        min_feerate,
+        expiry: 1_000,
+        label: "".into(),
+    }
 }
 
 fn offered(w: &World) -> Payment {
@@ -55,7 +79,10 @@ fn an_offer_is_offered_and_a_bad_one_is_refused() {
     assert_eq!(p.feerate(), Feerate::Unknown);
     let mut r = request(1_000);
     r.amount = 50_001;
-    assert_eq!(Payment::offer(7, r, &w.p, 10).err(), Some(LadderError::Offer(OfferError::Underpaid)));
+    assert_eq!(
+        Payment::offer(7, r, &w.p, 10).err(),
+        Some(LadderError::Offer(OfferError::Underpaid))
+    );
 }
 
 #[test]
@@ -86,26 +113,44 @@ fn funding_evidence_is_checked() {
     t.mine_empty(2);
     let mut p = offered(&w);
     let (branch, pos) = t.branch(h, uid);
-    assert_eq!(p.on_funding_proof(&t.chain, &w.u, h, &branch, pos), Err(LadderError::NotFunding));
+    assert_eq!(
+        p.on_funding_proof(&t.chain, &w.u, h, &branch, pos),
+        Err(LadderError::NotFunding)
+    );
     let (branch, pos) = t.branch(h, fid);
     assert_eq!(
         p.on_funding_proof(&t.chain, &w.f, h + 1, &branch, pos),
-        Err(LadderError::Proof(ProofError::Merkle(cairn_btc::chain::MerkleError::Mismatch)))
+        Err(LadderError::Proof(ProofError::Merkle(
+            cairn_btc::chain::MerkleError::Mismatch
+        )))
     );
     assert_eq!(
         p.on_funding_proof(&t.chain, &w.f, h + 9, &branch, pos),
-        Err(LadderError::Proof(ProofError::Chain(ChainError::NotInChain)))
+        Err(LadderError::Proof(ProofError::Chain(
+            ChainError::NotInChain
+        )))
     );
     assert_eq!(p.step(&t.chain, &POLICY), Step::Offered);
     // A funding transaction with too few outputs for the spent vout.
-    let short = build_tx(&[In::segwit([0xF0; 32], 0)], &[(30_000, p2wpkh(0x33).to_vec())], 0);
+    let short = build_tx(
+        &[In::segwit([0xF0; 32], 0)],
+        &[(30_000, p2wpkh(0x33).to_vec())],
+        0,
+    );
     let sid = txid(&short);
     let fid2 = sid;
-    let p2 = build_tx(&[In::segwit(fid2, 1)], &[(50_000, p2wpkh(0x11).to_vec())], 0);
+    let p2 = build_tx(
+        &[In::segwit(fid2, 1)],
+        &[(50_000, p2wpkh(0x11).to_vec())],
+        0,
+    );
     let mut q = Payment::offer(8, request(0), &p2, 10).unwrap();
     let h2 = t.mine_block(&[sid]);
     let (branch, pos) = t.branch(h2, sid);
-    assert_eq!(q.on_funding_proof(&t.chain, &short, h2, &branch, pos), Err(LadderError::NotFunding));
+    assert_eq!(
+        q.on_funding_proof(&t.chain, &short, h2, &branch, pos),
+        Err(LadderError::NotFunding)
+    );
 }
 
 #[test]
@@ -118,7 +163,10 @@ fn a_funding_proof_that_shows_a_low_feerate_is_refused() {
     // Fee is 5,000 sat on a ~200 vB transaction: about 25,000 sat/kvB.
     let mut p = Payment::offer(7, request(1_000_000), &w.p, 10).unwrap();
     let (branch, pos) = t.branch(h, fid);
-    assert_eq!(p.on_funding_proof(&t.chain, &w.f, h, &branch, pos), Err(LadderError::FeerateTooLow));
+    assert_eq!(
+        p.on_funding_proof(&t.chain, &w.f, h, &branch, pos),
+        Err(LadderError::FeerateTooLow)
+    );
     assert_eq!(p.step(&t.chain, &POLICY), Step::Offered);
     assert_eq!(p.feerate(), Feerate::Unknown);
 }
@@ -128,8 +176,12 @@ fn a_gateway_report_gives_relayed_and_never_confirmed() {
     let w = world();
     let mut t = TestChain::new();
     let mut p = offered(&w);
-    assert_eq!(p.on_relay_report([1; 32], RelayOutcome::Accepted), Err(LadderError::WrongTx));
-    p.on_relay_report(p.txid(), RelayOutcome::RefusedFeerate).unwrap();
+    assert_eq!(
+        p.on_relay_report([1; 32], RelayOutcome::Accepted),
+        Err(LadderError::WrongTx)
+    );
+    p.on_relay_report(p.txid(), RelayOutcome::RefusedFeerate)
+        .unwrap();
     assert_eq!(p.step(&t.chain, &POLICY), Step::Offered);
     p.on_relay_report(p.txid(), RelayOutcome::Accepted).unwrap();
     assert_eq!(p.step(&t.chain, &POLICY), Step::Relayed);
@@ -140,7 +192,8 @@ fn a_gateway_report_gives_relayed_and_never_confirmed() {
     assert!(p.conflict_reported());
     assert_eq!(p.step(&t.chain, &POLICY), Step::Relayed);
     let mut q = offered(&w);
-    q.on_relay_report(q.txid(), RelayOutcome::AlreadyKnown).unwrap();
+    q.on_relay_report(q.txid(), RelayOutcome::AlreadyKnown)
+        .unwrap();
     assert_eq!(q.step(&t.chain, &POLICY), Step::Relayed);
 }
 
@@ -154,8 +207,12 @@ fn confirmed_then_final_from_a_checked_proof_and_back_on_a_reorganisation() {
     let mut p = offered(&w);
     let (branch, pos) = t.branch(h, pid);
     // Another transaction's bytes on this branch: refused.
-    assert_eq!(p.on_inclusion_proof(&t.chain, &w.u, h, &branch, pos), Err(LadderError::WrongTx));
-    p.on_inclusion_proof(&t.chain, &w.p, h, &branch, pos).unwrap();
+    assert_eq!(
+        p.on_inclusion_proof(&t.chain, &w.u, h, &branch, pos),
+        Err(LadderError::WrongTx)
+    );
+    p.on_inclusion_proof(&t.chain, &w.p, h, &branch, pos)
+        .unwrap();
     assert_eq!(p.step(&t.chain, &POLICY), Step::Confirmed(1));
     assert_eq!(p.step(&t.chain, &POLICY).label(), "Confirmed 1");
     t.mine_empty(1);
@@ -204,21 +261,38 @@ fn a_conflict_proof_at_every_step_is_terminal() {
         let hc = t.mine_block(&[cid, txid(&w.u)]);
         // The payment itself and an unrelated transaction are not conflicts.
         let (b, pos) = t.branch(hc, txid(&w.u));
-        assert_eq!(p.on_conflict_proof(&t.chain, &w.u, hc, &b, pos), Err(LadderError::NotAConflict));
+        assert_eq!(
+            p.on_conflict_proof(&t.chain, &w.u, hc, &b, pos),
+            Err(LadderError::NotAConflict)
+        );
         let (b, pos) = t.branch(hc, cid);
-        assert_eq!(p.on_conflict_proof(&t.chain, &w.p, hc, &b, pos), Err(LadderError::NotAConflict));
+        assert_eq!(
+            p.on_conflict_proof(&t.chain, &w.p, hc, &b, pos),
+            Err(LadderError::NotAConflict)
+        );
         // A bad branch is not evidence.
-        assert!(p.on_conflict_proof(&t.chain, &w.c, hc, &b, pos ^ 1).is_err());
+        assert!(p
+            .on_conflict_proof(&t.chain, &w.c, hc, &b, pos ^ 1)
+            .is_err());
         assert_ne!(p.step(&t.chain, &POLICY), Step::Conflicted);
         p.on_conflict_proof(&t.chain, &w.c, hc, &b, pos).unwrap();
         assert_eq!(p.step(&t.chain, &POLICY), Step::Conflicted, "at step {at}");
         // Nothing after.
-        assert_eq!(p.on_relay_report(pid, RelayOutcome::Accepted), Err(LadderError::Terminal));
+        assert_eq!(
+            p.on_relay_report(pid, RelayOutcome::Accepted),
+            Err(LadderError::Terminal)
+        );
         let (bf, pf) = t.branch(hf, fid);
-        assert_eq!(p.on_funding_proof(&t.chain, &w.f, hf, &bf, pf), Err(LadderError::Terminal));
+        assert_eq!(
+            p.on_funding_proof(&t.chain, &w.f, hf, &bf, pf),
+            Err(LadderError::Terminal)
+        );
         let hp = t.mine_block(&[pid]);
         let (bp, pp) = t.branch(hp, pid);
-        assert_eq!(p.on_inclusion_proof(&t.chain, &w.p, hp, &bp, pp), Err(LadderError::Terminal));
+        assert_eq!(
+            p.on_inclusion_proof(&t.chain, &w.p, hp, &bp, pp),
+            Err(LadderError::Terminal)
+        );
         t.mine_empty(5);
         assert_eq!(p.step(&t.chain, &POLICY), Step::Conflicted);
     }
@@ -226,37 +300,81 @@ fn a_conflict_proof_at_every_step_is_terminal() {
 
 #[test]
 fn no_label_says_paid_or_settled_below_final() {
-    for s in [Step::Offered, Step::FundedAt(5), Step::Relayed, Step::Confirmed(2), Step::Final, Step::Conflicted] {
+    for s in [
+        Step::Offered,
+        Step::FundedAt(5),
+        Step::Relayed,
+        Step::Confirmed(2),
+        Step::Final,
+        Step::Conflicted,
+    ] {
         let text = format!("{} {}", s.label(), s.evidence()).to_lowercase();
         assert!(!s.label().is_empty() && !s.evidence().is_empty());
         if s != Step::Final {
-            assert!(!text.contains("paid") && !text.contains("settled"), "{text}");
+            assert!(
+                !text.contains("paid") && !text.contains("settled"),
+                "{text}"
+            );
         }
     }
     assert_eq!(Step::Offered.label(), "Offered");
     assert_eq!(Step::Relayed.label(), "Relayed");
     assert_eq!(Step::Final.label(), "Final");
     assert_eq!(Step::Conflicted.label(), "Conflicted");
-    assert!(Step::FundedAt(5).evidence().to_lowercase().contains("not"), "Funded must say what it does not mean");
+    assert!(
+        Step::FundedAt(5).evidence().to_lowercase().contains("not"),
+        "Funded must say what it does not mean"
+    );
 }
 
 #[test]
 fn the_ladder_is_bounded_and_takes_one_record_per_request() {
-    assert_eq!(Ladder::new(Policy { funding_depth: 0, final_depth: 3 }, 4).err(), Some(LadderError::Policy));
-    assert_eq!(Ladder::new(Policy { funding_depth: 1, final_depth: 0 }, 4).err(), Some(LadderError::Policy));
+    assert_eq!(
+        Ladder::new(
+            Policy {
+                funding_depth: 0,
+                final_depth: 3
+            },
+            4
+        )
+        .err(),
+        Some(LadderError::Policy)
+    );
+    assert_eq!(
+        Ladder::new(
+            Policy {
+                funding_depth: 1,
+                final_depth: 0
+            },
+            4
+        )
+        .err(),
+        Some(LadderError::Policy)
+    );
     assert_eq!(Ladder::new(POLICY, 0).err(), Some(LadderError::Policy));
     let w = world();
     let t = TestChain::new();
     let mut l = Ladder::new(POLICY, 2).unwrap();
     assert_eq!(l.policy(), POLICY);
-    l.add(Payment::offer(1, request(0), &w.p, 0).unwrap()).unwrap();
-    assert_eq!(l.add(Payment::offer(1, request(0), &w.p, 0).unwrap()), Err(LadderError::Duplicate));
-    l.add(Payment::offer(2, request(0), &w.p, 0).unwrap()).unwrap();
-    assert_eq!(l.add(Payment::offer(3, request(0), &w.p, 0).unwrap()), Err(LadderError::Full));
+    l.add(Payment::offer(1, request(0), &w.p, 0).unwrap())
+        .unwrap();
+    assert_eq!(
+        l.add(Payment::offer(1, request(0), &w.p, 0).unwrap()),
+        Err(LadderError::Duplicate)
+    );
+    l.add(Payment::offer(2, request(0), &w.p, 0).unwrap())
+        .unwrap();
+    assert_eq!(
+        l.add(Payment::offer(3, request(0), &w.p, 0).unwrap()),
+        Err(LadderError::Full)
+    );
     assert_eq!(l.step(1, &t.chain), Ok(Step::Offered));
     assert_eq!(l.step(9, &t.chain), Err(LadderError::UnknownId));
     assert!(l.get(2).is_some() && l.get(3).is_none());
-    l.get_mut(2).unwrap().on_relay_report(txid(&w.p), RelayOutcome::Accepted).unwrap();
+    l.get_mut(2)
+        .unwrap()
+        .on_relay_report(txid(&w.p), RelayOutcome::Accepted)
+        .unwrap();
     assert_eq!(l.step(2, &t.chain), Ok(Step::Relayed));
 }
 
