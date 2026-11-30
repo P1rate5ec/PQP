@@ -15,8 +15,8 @@
 
 use alloc::vec::Vec;
 
-use crate::codec::{AckOutcome, PayRequest};
-use crate::hash::Hash32;
+use crate::codec::{AckOutcome, PayRequest, MAX_MONEY};
+use crate::hash::{sha256d, sha256d_parts, Hash32};
 
 /// A previous output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,8 +76,84 @@ pub enum TxError {
 
 impl Transaction {
     /// Parse one whole transaction. Never panics.
-    pub fn parse(_bytes: &[u8]) -> Result<Transaction, TxError> {
-        Err(TxError::Truncated)
+    pub fn parse(bytes: &[u8]) -> Result<Transaction, TxError> {
+        let mut r = Reader { b: bytes, at: 0 };
+        let version = r.u32()?;
+        let segwit = r.peek()? == 0x00;
+        if segwit {
+            r.take(1)?;
+            if r.u8()? != 0x01 {
+                return Err(TxError::BadFlag);
+            }
+        }
+        let body_start = r.at;
+        let n_in = r.compact()?;
+        if n_in == 0 {
+            return Err(TxError::NoInputs);
+        }
+        let mut inputs = Vec::new();
+        for _ in 0..n_in {
+            let txid = r.array()?;
+            let vout = r.u32()?;
+            let n = r.compact()?;
+            let script_sig = r.take(n)?.to_vec();
+            let sequence = r.u32()?;
+            inputs.push(TxIn { prevout: OutPoint { txid, vout }, script_sig, sequence, witness: Vec::new() });
+        }
+        let n_out = r.compact()?;
+        if n_out == 0 {
+            return Err(TxError::NoOutputs);
+        }
+        let mut outputs = Vec::new();
+        let mut sum: u64 = 0;
+        for _ in 0..n_out {
+            let value = r.u64()?;
+            if value > MAX_MONEY {
+                return Err(TxError::Value);
+            }
+            sum = sum.checked_add(value).filter(|s| *s <= MAX_MONEY).ok_or(TxError::Value)?;
+            let n = r.compact()?;
+            outputs.push(TxOut { value, script_pubkey: r.take(n)?.to_vec() });
+        }
+        let body_end = r.at;
+        if segwit {
+            let mut any = false;
+            for input in inputs.iter_mut() {
+                let items = r.compact()?;
+                for _ in 0..items {
+                    let n = r.compact()?;
+                    input.witness.push(r.take(n)?.to_vec());
+                }
+                any |= items != 0;
+            }
+            if !any {
+                return Err(TxError::SuperfluousWitness);
+            }
+        }
+        let lock_time = r.u32()?;
+        if r.at != bytes.len() {
+            return Err(TxError::Trailing);
+        }
+        let mut seen: Vec<OutPoint> = inputs.iter().map(|i| i.prevout).collect();
+        seen.sort_unstable();
+        if seen.windows(2).any(|w| w[0] == w[1]) {
+            return Err(TxError::DuplicateInput);
+        }
+        let end = bytes.len();
+        let body = &bytes[body_start..body_end];
+        let txid = sha256d_parts(&[&bytes[..4], body, &bytes[end - 4..]]);
+        let wtxid = if segwit { sha256d(bytes) } else { txid };
+        Ok(Transaction {
+            version,
+            inputs,
+            outputs,
+            lock_time,
+            segwit,
+            txid,
+            wtxid,
+            base_size: 8 + body.len(),
+            total_size: end,
+        })
     }
 
     /// Hash of the serialization without witness (internal byte order).
@@ -107,22 +183,30 @@ impl Transaction {
 
     /// BIP-141 weight: base size × 3 + total size.
     pub fn weight(&self) -> usize {
-        0
+        self.base_size * 3 + self.total_size
     }
 
     /// BIP-141 virtual size: weight / 4, rounded up.
     pub fn vsize(&self) -> usize {
-        0
+        self.weight().div_ceil(4)
     }
 
     /// Sum of the output values (within `MAX_MONEY`, checked at parse).
     pub fn output_sum(&self) -> u64 {
-        0
+        self.outputs.iter().map(|o| o.value).sum()
     }
 
     /// Whether this is a coinbase (one input spending the null outpoint).
     pub fn is_coinbase(&self) -> bool {
-        false
+        self.inputs.len() == 1
+            && self.inputs[0].prevout.txid == [0u8; 32]
+            && self.inputs[0].prevout.vout == u32::MAX
+    }
+
+    /// Whether any input of `self` spends an outpoint that an input of
+    /// `other` spends.
+    pub fn conflicts_with(&self, other: &Transaction) -> bool {
+        self.inputs.iter().any(|a| other.inputs.iter().any(|b| a.prevout == b.prevout))
     }
 }
 
@@ -168,7 +252,13 @@ pub enum OfferError {
 impl OfferError {
     /// The PayAck outcome a payee sends for this refusal.
     pub fn ack(self) -> AckOutcome {
-        AckOutcome::Malformed
+        match self {
+            OfferError::WrongScript => AckOutcome::WrongScript,
+            OfferError::Underpaid => AckOutcome::Underpaid,
+            OfferError::Expired => AckOutcome::Expired,
+            OfferError::FeerateTooLow => AckOutcome::FeerateTooLow,
+            _ => AckOutcome::Malformed,
+        }
     }
 }
 
@@ -176,10 +266,127 @@ impl OfferError {
 /// `prevout_amounts`, when known (from funding proofs), are the amounts of
 /// the outputs the inputs spend, in input order.
 pub fn check_offer(
-    _request: &PayRequest,
-    _tx: &[u8],
-    _now: u32,
-    _prevout_amounts: Option<&[u64]>,
+    request: &PayRequest,
+    tx: &[u8],
+    now: u32,
+    prevout_amounts: Option<&[u64]>,
 ) -> Result<OfferCheck, OfferError> {
-    Err(OfferError::Malformed(TxError::Truncated))
+    let tx = Transaction::parse(tx).map_err(OfferError::Malformed)?;
+    check_parsed_offer(request, &tx, now, prevout_amounts)
+}
+
+/// [`check_offer`] on a transaction already parsed.
+pub fn check_parsed_offer(
+    request: &PayRequest,
+    tx: &Transaction,
+    now: u32,
+    prevout_amounts: Option<&[u64]>,
+) -> Result<OfferCheck, OfferError> {
+    if !tx.is_segwit() {
+        return Err(OfferError::NotSegwit);
+    }
+    if tx.is_coinbase() {
+        return Err(OfferError::Coinbase);
+    }
+    if tx.inputs.iter().any(|i| i.witness.is_empty()) {
+        return Err(OfferError::LegacyInput);
+    }
+    if now > request.expiry {
+        return Err(OfferError::Expired);
+    }
+    let paying = |o: &TxOut| o.script_pubkey.as_slice() == request.script.as_slice();
+    if !tx.outputs.iter().any(paying) {
+        return Err(OfferError::WrongScript);
+    }
+    let output = tx
+        .outputs
+        .iter()
+        .position(|o| paying(o) && o.value >= request.amount)
+        .ok_or(OfferError::Underpaid)?;
+    let feerate = match prevout_amounts {
+        None => Feerate::Unknown,
+        Some(amounts) => {
+            let rate = feerate_of(tx, amounts).ok_or(OfferError::InputAmounts)?;
+            if rate.fee_x1000 < u128::from(request.min_feerate) * rate.vsize {
+                return Err(OfferError::FeerateTooLow);
+            }
+            Feerate::Known((rate.fee_x1000 / rate.vsize) as u64)
+        }
+    };
+    Ok(OfferCheck { txid: tx.txid(), output, feerate })
+}
+
+struct Rate {
+    fee_x1000: u128,
+    vsize: u128,
+}
+
+/// Fee × 1000 and vsize, or None when the amounts do not fit the inputs.
+fn feerate_of(tx: &Transaction, amounts: &[u64]) -> Option<Rate> {
+    if amounts.len() != tx.inputs.len() {
+        return None;
+    }
+    let mut sum: u64 = 0;
+    for a in amounts {
+        sum = sum.checked_add(*a).filter(|s| *s <= MAX_MONEY)?;
+    }
+    let fee = sum.checked_sub(tx.output_sum())?;
+    Some(Rate { fee_x1000: u128::from(fee) * 1000, vsize: tx.vsize().max(1) as u128 })
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], TxError> {
+        let end = self.at.checked_add(n).filter(|e| *e <= self.b.len()).ok_or(TxError::Truncated)?;
+        let s = &self.b[self.at..end];
+        self.at = end;
+        Ok(s)
+    }
+
+    fn peek(&self) -> Result<u8, TxError> {
+        self.b.get(self.at).copied().ok_or(TxError::Truncated)
+    }
+
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], TxError> {
+        let mut a = [0u8; N];
+        a.copy_from_slice(self.take(N)?);
+        Ok(a)
+    }
+
+    fn u8(&mut self) -> Result<u8, TxError> {
+        Ok(self.array::<1>()?[0])
+    }
+
+    fn u32(&mut self) -> Result<u32, TxError> {
+        Ok(u32::from_le_bytes(self.array()?))
+    }
+
+    fn u64(&mut self) -> Result<u64, TxError> {
+        Ok(u64::from_le_bytes(self.array()?))
+    }
+
+    /// A compact size in its shortest form, at most the bytes left (every
+    /// counted element takes at least one byte), so no count can make a
+    /// large allocation.
+    fn compact(&mut self) -> Result<usize, TxError> {
+        let first = self.u8()?;
+        let (v, min) = match first {
+            0xFD => (u64::from(u16::from_le_bytes(self.array()?)), 0xFD),
+            0xFE => (u64::from(u32::from_le_bytes(self.array()?)), 0x1_0000),
+            0xFF => (u64::from_le_bytes(self.array()?), 0x1_0000_0000),
+            n => return Ok(usize::from(n)),
+        };
+        if v < min {
+            return Err(TxError::NonCanonical);
+        }
+        let left = (self.b.len() - self.at) as u64;
+        if v > left {
+            return Err(TxError::Truncated);
+        }
+        Ok(v as usize)
+    }
 }
