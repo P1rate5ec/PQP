@@ -4,12 +4,15 @@
 //! The figure is data, `last_merged.txt`, one line per suite:
 //! `NAME MESSAGES CONVERSATIONS DATE`. `last_merged_report(suite, messages,
 //! conversations, file)` gives the lines a suite run prints before its
-//! `accept suite NAME: exit N` line, or the error lines of a faulty file, on
-//! which the run exits 1.
+//! `accept suite NAME: exit N` line. `Ok` leaves the exit code as it is; `Err`
+//! holds lines to print on which the run exits 1: the errors of a faulty file,
+//! or the figure and the RISE line (the CTO's ruling of 04:57: a run above the
+//! last merged figure is a regression, exit 1, never 3). A run below it says
+//! so and does not change the file.
 //!
 //! Not reachable here: that a suite run calls the function and where it
-//! prints (a suite is too slow for a test), and that a file error makes the
-//! run exit 1.
+//! prints (a suite is too slow for a test), that an `Err` makes the run exit
+//! 1, and that no run writes the file.
 #![forbid(unsafe_code)]
 
 use std::process::Command;
@@ -28,6 +31,26 @@ const ACCEPT_LINE: &str =
 
 fn ok(lines: &[&str]) -> Result<Vec<String>, Vec<String>> {
     Ok(lines.iter().map(|line| (*line).to_string()).collect())
+}
+
+/// The lines of a rise: the run exits 1.
+fn rise(figure: &str, messages: u64, conversations: u64) -> Result<Vec<String>, Vec<String>> {
+    Err(vec![
+        figure.to_string(),
+        format!(
+            "RISE OVER THE LAST MERGED FIGURE: {messages} messages in {conversations} conversations"
+        ),
+    ])
+}
+
+/// The lines of a run below the figure: the exit code is unchanged.
+fn below(figure: &str, messages: u64, conversations: u64) -> Result<Vec<String>, Vec<String>> {
+    Ok(vec![
+        figure.to_string(),
+        format!(
+            "BELOW THE LAST MERGED FIGURE: {messages} messages in {conversations} conversations"
+        ),
+    ])
 }
 
 /// The error lines of a faulty file; every one starts with the same words.
@@ -55,42 +78,59 @@ fn each_suite_prints_its_last_merged_figure() {
     );
 }
 
-/// Below the figure, in either number or both, and at no loss at all: the
-/// figure only.
+/// Below the figure in messages, in conversations or both, with neither above:
+/// the figure, then the BELOW line with this run's figures; the exit code is
+/// unchanged.
 #[test]
-fn no_rise_line_at_or_below_the_figure() {
-    for (messages, conversations) in [(0, 0), (845, 38), (846, 37), (1, 1)] {
+fn a_run_below_the_figure_says_so() {
+    for (messages, conversations) in [(0, 0), (845, 38), (846, 37), (845, 37), (1, 1)] {
         assert_eq!(
             last_merged_report("smoke", messages, conversations, FILE),
-            ok(&[SMOKE_LINE]),
+            below(SMOKE_LINE, messages, conversations),
             "{messages} in {conversations}"
         );
     }
 }
 
-/// Above in messages or in conversations, even when the other fell: a second
-/// line with this run's figures.
+/// Above in messages or in conversations, even when the other fell: the figure
+/// and the RISE line, as an `Err` (exit 1), and no BELOW line.
 #[test]
-fn a_rise_in_either_number_adds_a_line() {
+fn a_rise_in_either_number_is_an_error() {
     for (messages, conversations) in [(847, 38), (846, 39), (900, 40), (900, 30), (800, 39)] {
-        let rise = format!(
-            "RISE OVER THE LAST MERGED FIGURE: {messages} messages in {conversations} conversations"
-        );
         assert_eq!(
             last_merged_report("smoke", messages, conversations, FILE),
-            ok(&[SMOKE_LINE, &rise]),
+            rise(SMOKE_LINE, messages, conversations),
             "{messages} in {conversations}"
         );
     }
 }
 
-/// Each suite is held against its own line, not the other's.
+/// Each suite is held against its own line, not the other's: 900 in 40 is a
+/// rise for smoke and below for accept.
 #[test]
 fn a_rise_is_judged_against_the_suites_own_line() {
     assert_eq!(
         last_merged_report("accept", 900, 40, FILE),
-        ok(&[ACCEPT_LINE])
+        below(ACCEPT_LINE, 900, 40)
     );
+    assert_eq!(
+        last_merged_report("accept", 7103, 275, FILE),
+        rise(ACCEPT_LINE, 7103, 275)
+    );
+}
+
+/// A faulty file gives its errors only, whatever the run's figures: no figure,
+/// RISE or BELOW line is made from it.
+#[test]
+fn a_faulty_file_gives_no_figure_line() {
+    let file = format!("{FILE}smoke 846 38\n");
+    for (messages, conversations) in [(900, 40), (846, 38), (0, 0)] {
+        assert_eq!(
+            last_merged_report("smoke", messages, conversations, &file),
+            Err(vec!["LAST MERGED FILE ERROR: smoke 846 38".to_string()]),
+            "{messages} in {conversations}"
+        );
+    }
 }
 
 /// The order of the lines, blank lines, `#` comments and surrounding spaces do
@@ -175,10 +215,16 @@ fn a_suite_given_twice_is_an_error() {
 #[test]
 fn the_compiled_file_is_good_for_both_suites() {
     for suite in ["smoke", "accept"] {
+        // A run of nothing is at or below any figure, so a good file is `Ok`.
         let lines = last_merged_report(suite, 0, 0, COMPILED).expect("a good file");
-        assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(
             lines[0].starts_with("LAST MERGED FIGURE: silent loss, "),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1..]
+                .iter()
+                .all(|line| line.starts_with("BELOW THE LAST MERGED FIGURE: ")),
             "{lines:?}"
         );
     }
@@ -199,7 +245,7 @@ fn a_single_cell_run_prints_no_last_merged_line() {
         let text = String::from_utf8_lossy(&output.stdout);
         assert_eq!(output.status.code(), Some(0), "{text}");
         assert!(text.contains("conversations with violations"), "{text}");
-        for absent in ["LAST MERGED", "RISE OVER"] {
+        for absent in ["LAST MERGED", "RISE OVER", "BELOW THE LAST"] {
             assert!(!text.contains(absent), "{absent}:\n{text}");
         }
     }
@@ -248,8 +294,9 @@ fn edge_forms_are_errors() {
     errors("Smoke", FILE);
 }
 
-/// The ends of the range: no run rises over the largest figure, and any
-/// never-read message rises over a figure of none.
+/// The ends of the range: no run rises over the largest figure, a run of
+/// nothing is below it, and any never-read message rises over a figure of
+/// none.
 #[test]
 fn the_ends_of_the_range() {
     let max = u64::MAX;
@@ -258,13 +305,11 @@ fn the_ends_of_the_range() {
         "LAST MERGED FIGURE: silent loss, {max} messages in {max} conversations (2026-11-30)"
     );
     assert_eq!(last_merged_report("smoke", max, max, &file), ok(&[&smoke]));
+    assert_eq!(
+        last_merged_report("smoke", 0, 0, &file),
+        below(&smoke, 0, 0)
+    );
     let none = "LAST MERGED FIGURE: silent loss, 0 messages in 0 conversations (2026-11-30)";
     assert_eq!(last_merged_report("accept", 0, 0, &file), ok(&[none]));
-    assert_eq!(
-        last_merged_report("accept", 1, 1, &file),
-        ok(&[
-            none,
-            "RISE OVER THE LAST MERGED FIGURE: 1 messages in 1 conversations"
-        ])
-    );
+    assert_eq!(last_merged_report("accept", 1, 1, &file), rise(none, 1, 1));
 }
