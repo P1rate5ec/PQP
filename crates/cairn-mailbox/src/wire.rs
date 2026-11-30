@@ -18,6 +18,10 @@ pub const OP_PUT: u8 = 0x02;
 pub const OP_FETCH: u8 = 0x03;
 /// DELETE (draft 4.2 "Frame: DELETE", op 0x04).
 pub const OP_DELETE: u8 = 0x04;
+/// CLOSE (draft 4.2 "Frame: CLOSE and DESTROY", op 0x05).
+pub const OP_CLOSE: u8 = 0x05;
+/// DESTROY (draft 4.2 "Frame: CLOSE and DESTROY", op 0x06).
+pub const OP_DESTROY: u8 = 0x06;
 
 // Statuses: draft 4.4, the first column of the responses table.
 pub const ST_CREATED: u8 = 0x81;
@@ -49,6 +53,8 @@ pub const PUT_FIXED_LEN: usize = 49;
 pub const FETCH_LEN: usize = 58;
 /// DELETE without its entries (draft 4.2: "Total: 50 plus 40 per entry").
 pub const DELETE_FIXED_LEN: usize = 50;
+/// CLOSE and DESTROY (draft 4.2: "Total: 49").
+pub const CLOSE_LEN: usize = 49;
 /// One DELETE entry: seq u64 and digest (draft 4.2: "40 x count").
 pub const DELETE_ENTRY_LEN: usize = 40;
 /// The longest creation token (draft 4.2 CREATE `token_len`: "0 to 64").
@@ -147,6 +153,26 @@ pub fn delete_request(
         out.extend_from_slice(digest);
     }
     Some(out)
+}
+
+/// Builds a CLOSE request (draft 4.2): op, `recv_id`, `recv_cap`.
+#[must_use]
+pub fn close_request(recv_id: &[u8; 16], recv_cap: &[u8; 32]) -> Vec<u8> {
+    id_cap_request(OP_CLOSE, recv_id, recv_cap)
+}
+
+/// Builds a DESTROY request (draft 4.2): op, `recv_id`, `recv_cap`.
+#[must_use]
+pub fn destroy_request(recv_id: &[u8; 16], recv_cap: &[u8; 32]) -> Vec<u8> {
+    id_cap_request(OP_DESTROY, recv_id, recv_cap)
+}
+
+fn id_cap_request(op: u8, recv_id: &[u8; 16], recv_cap: &[u8; 32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(CLOSE_LEN);
+    out.push(op);
+    out.extend_from_slice(recv_id);
+    out.extend_from_slice(recv_cap);
+    out
 }
 
 /// A parsed response (draft 4.4).

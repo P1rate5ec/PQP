@@ -37,7 +37,13 @@ impl Q {
     }
 }
 
-pub fn create(r: &mut Relay<MemStore>, tag: u8, quota: u16, retention_s: u32, lifetime_s: u32) -> Q {
+pub fn create(
+    r: &mut Relay<MemStore>,
+    tag: u8,
+    quota: u16,
+    retention_s: u32,
+    lifetime_s: u32,
+) -> Q {
     let recv_cap = [tag; 32];
     let keys = CellKeys::derive(&SecretBytes::new([tag ^ 0xA5; 32])).unwrap();
     let request = wire::create_request(&CreateFields {
@@ -50,8 +56,9 @@ pub fn create(r: &mut Relay<MemStore>, tag: u8, quota: u16, retention_s: u32, li
         token: Vec::new(),
     })
     .unwrap();
-    let Response::Created { recv_id, send_id, .. } =
-        wire::parse_response(&r.handle(&request).unwrap(), CL).unwrap()
+    let Response::Created {
+        recv_id, send_id, ..
+    } = wire::parse_response(&r.handle(&request).unwrap(), CL).unwrap()
     else {
         panic!("not created");
     };
@@ -60,7 +67,10 @@ pub fn create(r: &mut Relay<MemStore>, tag: u8, quota: u16, retention_s: u32, li
         send_id,
         recv_cap,
         keys,
-        shape: QueueShape { send_id, cell_len: CL },
+        shape: QueueShape {
+            send_id,
+            cell_len: CL,
+        },
     }
 }
 

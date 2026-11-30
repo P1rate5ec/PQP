@@ -286,6 +286,45 @@ impl QueueClient {
         Ok(())
     }
 
+    /// CLOSE (draft 4.2, 4.3): the relay refuses every later PUT; FETCH and
+    /// DELETE still work. `Ok` only on DONE, which the relay sends after its
+    /// commit; CLOSE is idempotent.
+    ///
+    /// # Errors
+    /// `Link` when the request or its answer was lost; `BadResponse` for any
+    /// other answer (NOQUEUE included: the queue is not known to be closed).
+    pub fn close(&self, link: &mut dyn Transport) -> Result<(), ClientError> {
+        let mut request = wire::close_request(&self.queue.recv_id, self.queue.recv_cap.expose());
+        let answer = link.exchange(&request);
+        request.zeroize();
+        match wire::parse_response(&answer?, self.queue.shape.cell_len) {
+            Ok(Response::Done { n: 0 }) => Ok(()),
+            _ => Err(ClientError::BadResponse),
+        }
+    }
+
+    /// DESTROY (draft 4.2, 4.3): the relay erases the queue and every cell.
+    /// `Ok` on DONE and on NOQUEUE ("the client treats NOQUEUE after its own
+    /// DESTROY as done", draft 4.3).
+    ///
+    /// # Errors
+    /// `Link` when the request or its answer was lost; `BadResponse` otherwise.
+    pub fn destroy(&self, link: &mut dyn Transport) -> Result<(), ClientError> {
+        let mut request = wire::destroy_request(&self.queue.recv_id, self.queue.recv_cap.expose());
+        let answer = link.exchange(&request);
+        request.zeroize();
+        match wire::parse_response(&answer?, self.queue.shape.cell_len) {
+            Ok(Response::Done { n: 0 } | Response::NoQueue) => Ok(()),
+            _ => Err(ClientError::BadResponse),
+        }
+    }
+
+    /// The queue's receive identifier.
+    #[must_use]
+    pub fn recv_id(&self) -> [u8; 16] {
+        self.queue.recv_id
+    }
+
     /// Whether the digest is in the deleted-digest set.
     #[must_use]
     pub fn deleted_set_contains(&self, digest: &[u8; 32]) -> bool {

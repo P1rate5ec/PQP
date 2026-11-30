@@ -1,9 +1,9 @@
-//! The relay: the four requests of plan unit S1-U1, each with the ordered
-//! checks of draft section 4.3.
+//! The relay: the six requests of draft section 4.2 (CREATE, PUT, FETCH,
+//! DELETE from plan unit S1-U1; CLOSE and DESTROY from unit S1-REST), each
+//! with the ordered checks of draft section 4.3.
 //!
-//! Experimental: do not rely on this for safety. No link, no CLOSE or DESTROY,
-//! no retention or lifetime, no rate policy. The relay sees which queue each
-//! request names and when.
+//! Experimental: do not rely on this for safety. No link, no rate policy. The
+//! relay sees which queue each request names and when.
 
 use crate::store::{Change, CreateRequest, QueueRecord, Store, StoreError, StoredCell};
 use cairn_mailbox::wire::{self, CreateFields};
@@ -51,6 +51,8 @@ pub struct Relay<S: Store> {
     ids: Box<dyn IdSource + Send>,
     policy: Policy,
     dead: bool,
+    /// The relay's clock, seconds; starts at 0 and never goes back.
+    now_s: u64,
 }
 
 /// What a state-changing step returns: the answer, or the relay's death.
@@ -100,6 +102,7 @@ impl<S: Store> Relay<S> {
             ids,
             policy: Policy::default(),
             dead: false,
+            now_s: 0,
         }
     }
 
@@ -134,13 +137,14 @@ impl<S: Store> Relay<S> {
             return Err(RelayError::Crashed);
         }
         // "Any request": an unknown first byte, or a request shorter than its
-        // operation's fixed part, is SIZE. Operations 0x05 (CLOSE) and 0x06
-        // (DESTROY) are not built in S1-U1 and are refused the same way.
+        // operation's fixed part, is SIZE.
         let (fixed, handler): (usize, Handler<S>) = match request.first() {
             Some(&wire::OP_CREATE) => (wire::CREATE_FIXED_LEN, Self::create),
             Some(&wire::OP_PUT) => (wire::PUT_FIXED_LEN, Self::put),
             Some(&wire::OP_FETCH) => (wire::FETCH_LEN, Self::fetch),
             Some(&wire::OP_DELETE) => (wire::DELETE_FIXED_LEN, Self::delete),
+            Some(&wire::OP_CLOSE) => (wire::CLOSE_LEN, Self::close),
+            Some(&wire::OP_DESTROY) => (wire::CLOSE_LEN, Self::destroy),
             _ => return Ok(status_only(wire::ST_SIZE)),
         };
         if request.len() < fixed {
@@ -181,7 +185,18 @@ impl<S: Store> Relay<S> {
 
     // ------------------------------------------------------------------ CREATE
 
-    fn created(record: &QueueRecord) -> Vec<u8> {
+    /// Seconds of lifetime left: 0 once closed or past the lifetime (draft 4.4).
+    fn remaining_s(&self, record: &QueueRecord) -> u32 {
+        if record.closed {
+            return 0;
+        }
+        let end = record
+            .created_s
+            .saturating_add(u64::from(record.lifetime_s));
+        u32::try_from(end.saturating_sub(self.now_s)).unwrap_or(u32::MAX)
+    }
+
+    fn created(&self, record: &QueueRecord) -> Vec<u8> {
         let mut out = Vec::with_capacity(wire::CREATED_LEN);
         out.push(wire::ST_CREATED);
         out.extend_from_slice(&record.recv_id);
@@ -190,8 +205,7 @@ impl<S: Store> Relay<S> {
         out.extend_from_slice(&record.quota_cells.to_be_bytes());
         out.extend_from_slice(&record.retention_s.to_be_bytes());
         out.extend_from_slice(&record.lifetime_s.to_be_bytes());
-        // No clock in S1-U1: the lifetime left is the whole lifetime.
-        out.extend_from_slice(&record.lifetime_s.to_be_bytes());
+        out.extend_from_slice(&self.remaining_s(record).to_be_bytes());
         out
     }
 
@@ -243,7 +257,7 @@ impl<S: Store> Relay<S> {
         };
         if let Some(existing) = self.store.find_by_recv_verifier(&fields.recv_verifier) {
             return Ok(if existing.requested == requested {
-                Self::created(existing)
+                self.created(existing)
             } else {
                 status_only(wire::ST_CONFLICT)
             });
@@ -271,8 +285,11 @@ impl<S: Store> Relay<S> {
             requested,
             next_seq: wire::FIRST_SEQ,
             cells: Vec::new(),
+            closed: false,
+            created_s: self.now_s,
+            expired_total: 0,
         };
-        let answer = Self::created(&record);
+        let answer = self.created(&record);
         if let Some(busy) = self.commit(vec![Change::CreateQueue(record)])? {
             return Ok(busy);
         }
@@ -292,6 +309,10 @@ impl<S: Store> Relay<S> {
             return noqueue();
         };
         if !same_verifier(&queue.send_verifier, &presented) {
+            return noqueue();
+        }
+        // Closed, or past its lifetime: the same NOQUEUE (draft 4.3 PUT step 1).
+        if self.remaining_s(queue) == 0 {
             return noqueue();
         }
         // P2: a length other than 49 + cell_len.
@@ -315,6 +336,7 @@ impl<S: Store> Relay<S> {
             recv_id: queue.recv_id,
             cell: StoredCell {
                 seq: queue.next_seq,
+                stored_s: self.now_s,
                 digest,
                 cell: cell.to_vec(),
             },
@@ -352,7 +374,7 @@ impl<S: Store> Relay<S> {
             return Ok(status_only(wire::ST_NOQUEUE));
         };
         // F3: the stored cells above after_seq, lowest first, at most max_cells.
-        // Nothing changes. `expired_total` stays 0: no retention in S1-U1.
+        // Nothing changes.
         let page: Vec<&StoredCell> = queue
             .cells
             .iter()
@@ -364,8 +386,8 @@ impl<S: Store> Relay<S> {
             wire::CELLS_FIXED_LEN + page.len() * (wire::SEQ_LEN + usize::from(queue.cell_len)),
         );
         out.push(wire::ST_CELLS);
-        out.extend_from_slice(&queue.lifetime_s.to_be_bytes());
-        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(&self.remaining_s(queue).to_be_bytes());
+        out.extend_from_slice(&queue.expired_total.to_be_bytes());
         out.push(count);
         for cell in page {
             out.extend_from_slice(&cell.seq.to_be_bytes());
@@ -422,5 +444,44 @@ impl<S: Store> Relay<S> {
             return Ok(busy);
         }
         Ok(vec![wire::ST_DONE, erased])
+    }
+
+    // ------------------------------------------------------- CLOSE and DESTROY
+
+    fn close(&mut self, request: &[u8]) -> Answer {
+        // 1: a length other than 49.
+        if request.len() != wire::CLOSE_LEN {
+            return Ok(status_only(wire::ST_SIZE));
+        }
+        // 2: look up; NOQUEUE.
+        let Some(queue) = self.find_recv(request) else {
+            return Ok(status_only(wire::ST_NOQUEUE));
+        };
+        // 3: closed for PUT; idempotent; DONE 0 after the commit.
+        if queue.closed {
+            return Ok(vec![wire::ST_DONE, 0]);
+        }
+        let recv_id = queue.recv_id;
+        if let Some(busy) = self.commit(vec![Change::CloseQueue { recv_id }])? {
+            return Ok(busy);
+        }
+        Ok(vec![wire::ST_DONE, 0])
+    }
+
+    fn destroy(&mut self, request: &[u8]) -> Answer {
+        // 1: a length other than 49.
+        if request.len() != wire::CLOSE_LEN {
+            return Ok(status_only(wire::ST_SIZE));
+        }
+        // 2: look up; NOQUEUE.
+        let Some(queue) = self.find_recv(request) else {
+            return Ok(status_only(wire::ST_NOQUEUE));
+        };
+        // 3: erase the queue and every cell; DONE 0 after the commit.
+        let recv_id = queue.recv_id;
+        if let Some(busy) = self.commit(vec![Change::DestroyQueue { recv_id }])? {
+            return Ok(busy);
+        }
+        Ok(vec![wire::ST_DONE, 0])
     }
 }

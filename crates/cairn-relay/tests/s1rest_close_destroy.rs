@@ -60,7 +60,10 @@ fn a_closed_queue_refuses_put_but_still_fetches_and_deletes() {
     // Idempotent.
     assert_eq!(answer(&mut r, &close), Response::Done { n: 0 });
     assert_eq!(put(&mut r, &q, 2), Response::NoQueue);
-    let Response::Cells { remaining_s, cells, .. } = fetch(&mut r, &q) else {
+    let Response::Cells {
+        remaining_s, cells, ..
+    } = fetch(&mut r, &q)
+    else {
         panic!("not cells");
     };
     assert_eq!(remaining_s, 0, "a closed queue reports remaining_s = 0");
@@ -176,7 +179,12 @@ fn the_client_closes_then_destroys_its_queue() {
         Ok(Response::NoQueue)
     );
     assert_eq!(client.destroy(&mut link), Ok(()));
-    assert!(shared.lock().unwrap().store().find_by_recv_id(&recv_id).is_none());
+    assert!(shared
+        .lock()
+        .unwrap()
+        .store()
+        .find_by_recv_id(&recv_id)
+        .is_none());
     // NOQUEUE after its own DESTROY is done.
     assert_eq!(client.destroy(&mut link), Ok(()));
     // CLOSE of a queue that is gone is not done.
