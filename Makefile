@@ -1,4 +1,4 @@
-.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check
+.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -220,3 +220,15 @@ planted-faults:
 
 planted-faults-check:
 	python3.11 scripts/planted_faults.py check
+
+# Contacts (Phase 2 draft v0.4, plan unit P2-ORACLE): introduction and cold
+# contact. Not part of `model`, because model/expected.json is protected; own
+# expected-results file, as model-roles. Each file takes under a minute.
+# See model/README.md ("Contacts (Phase 2, draft v0.4)").
+CONTACTS_MODELS = model/contacts_intro.pv model/contacts_cold.pv
+MODEL_CONTACTS_TIMEOUT_S ?= 1800
+
+.PHONY: model-contacts
+model-contacts:
+	@command -v "$(PROVERIF)" >/dev/null 2>&1 || { echo "model-contacts: ProVerif not found ('$(PROVERIF)'); see model/README.md"; exit 1; }
+	python3.11 scripts/check_model.py run --proverif "$(PROVERIF)" --timeout-s $(MODEL_CONTACTS_TIMEOUT_S) --log target/model/contacts/run.log --results model/results_contacts.txt model/expected_contacts.json $(CONTACTS_MODELS)

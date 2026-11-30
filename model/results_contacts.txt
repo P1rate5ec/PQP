@@ -1,0 +1,15 @@
+# Written by scripts/check_model.py run; one line per model file and query ID:
+# file, ID, ProVerif results in order, seconds for the file.
+# checker verdict: MATCH
+contacts_intro.pv IN1 true,true 0.3 s
+contacts_intro.pv IN2 true,true 0.3 s
+contacts_intro.pv IN3 false 0.3 s
+contacts_intro.pv X_reach_intro false,false 0.3 s
+contacts_cold.pv CC1 true,true 0.1 s
+contacts_cold.pv CC2 true,true 0.1 s
+contacts_cold.pv CC3 true 0.1 s
+contacts_cold.pv CC4 false 0.1 s
+contacts_cold.pv CC5 false 0.1 s
+contacts_cold.pv CC6 false 0.1 s
+contacts_cold.pv CC7 false 0.1 s
+contacts_cold.pv X_reach_cold false,false 0.1 s

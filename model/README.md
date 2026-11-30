@@ -88,6 +88,8 @@ stops with a one-line message.
 | `pairing_p3_roles.pv` | scenario S_H, optical mode, each device in both roles | P3, X_reach_pairing |
 | `messages.pv` | §7.1 to §7.5, §7.7, §9.1 epoch 0 | M1, M2, X_M1_lazy, X_reach_messages |
 | `healing.pv` | §9.1, §9.2, §10.1 to §10.6 | H1a, H1b, H2, H2b, X_reach_healing |
+| `contacts_intro.pv` | draft v0.4 contacts §17.7 (introduction); `make model-contacts` | IN1, IN2, IN3, X_reach_intro |
+| `contacts_cold.pv` | draft v0.4 contacts §17.6, §17.8 (cold contact); `make model-contacts` | CC1 to CC7, X_reach_cold |
 | `expected.json` | per query ID: the expected result and how many sub-queries each file has | |
 | `results.txt` | written by `make model`: one line per file and query ID with results and seconds | |
 
@@ -857,3 +859,35 @@ Anything about real cryptography; the 20-bit SAS bound; role confusion with
 both roles at once in these scenarios; an attacker that injects before a party
 has completed the second post-capture step; healing schedules other than the
 one above; that a user notices which identity the phone shows.
+
+## Contacts (Phase 2, draft v0.4)
+
+AI-written, no human review (plan unit P2-ORACLE, 2026-11-30). Run with
+`make model-contacts` (not part of `make model`, because `expected.json` is protected; the
+expected results are in `expected_contacts.json` and the last results in
+`results_contacts.txt`, as for the role-mixed runs). The two files model the
+draft `docs/spec-drafts/v0.4/contacts.md`, not the frozen specification; their query IDs
+and expected results are the draft's §17.12 table. Each file states its abstractions at
+the top. In short: X-Wing is one sound KEM (a ciphertext not made for the key makes
+decapsulation fail, a weakening of implicit rejection); Combine, Expand and the transcript
+hash are free functions; the AEAD is symbolic encryption and the empty-plaintext tags are
+MACs; the identity signature (Ed25519 with ML-DSA-65) is one sound signature; unboundedly
+many sessions.
+
+- `contacts_intro.pv`: the introducer Alice is honest when she introduces Bob and Carol
+  (her paired links are private channels) and publishes every seed at once (compromised
+  afterwards); she also introduces each of them to devices the attacker names. Bob and
+  Carol each run I and R. IN3 shows "introducer can read": the early root is known to
+  whoever has the seed. IN1 and IN2 show that the handshake root does not depend on the
+  seed staying secret.
+- `contacts_cold.pv`: Ann sends to any card and medium-term key object the attacker
+  hands her; Ben takes any card in a first message. A second recipient, Ben2, exists only
+  as a published card and medium-term key object whose medium-term secret is published;
+  it runs no process. With an honest Ben2 process as well, saturation did not finish in
+  10 minutes (stated bound). CC4 to CC7 are the draft's stated limits (§17.8.6) and are
+  expected false. CC4 is stated for Ann's own card, so it is not false merely because an
+  attacker can use its own card.
+
+Not modelled: time, expiry, rotation, the replay cache (so CC5 is false here, where the
+implementation bounds replays by the cache), revocation, the contact table, simultaneous
+cold contacts, groups, and any computational bound.

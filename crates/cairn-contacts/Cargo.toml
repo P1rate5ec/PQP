@@ -1,0 +1,21 @@
+[package]
+name = "cairn-contacts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cairn contacts (Phase 2): revocation, medium-term key, introductions, cold contact and small groups (draft v0.4 contacts; oracle stage)"
+
+[lints]
+workspace = true
+
+[dependencies]
+cairn-core = { path = "../cairn-core", version = "=0.0.0" }
+cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
+subtle = { version = "2", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# Test-only identity that signs certificates and medium-term key objects; signing keys
+# never enter this crate's library. Same pinned versions cairn-sim already uses.
+ed25519-dalek = { version = "=3.0.0", default-features = false }
+ml-dsa = { version = "=0.1.2", default-features = false }

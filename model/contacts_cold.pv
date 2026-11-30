@@ -1,0 +1,173 @@
+(* Cairn symbolic model: cold contact (draft docs/spec-drafts/v0.4/contacts.md §17.6, §17.8).
+   AI-written, no human review. Plan unit P2-ORACLE, 2026-11-30.
+
+   Abstractions (stated):
+   - X-Wing is one sound KEM, as in contacts_intro.pv (a ciphertext not made for the key
+     makes decapsulation fail: a stated weakening of implicit rejection).
+   - Combine, Expand and the transcript hash are free functions; the AEAD is symbolic
+     encryption senc(key, plaintext) (its associated data is bound because every key is
+     derived from the ciphertext it travels with); a tag over the empty plaintext is
+     mac(key, ad).
+   - The identity signature (Ed25519 with ML-DSA-65) is one sound signature. A card is
+     (static public key, identity verification key); fp = fpr(card). The medium-term key
+     object is (fp, mtk public key, signature). Serials, times, rotation and the replay
+     cache are not modelled (the replay cache is why CC5 is a stated limit, not a flaw).
+   - Honest devices: Ann (sender, any number of sessions, to any card and medium-term key
+     object the attacker hands her) and Ben (recipient, any number of sessions, medium-term
+     key not captured, takes any card in a first message). Ben2 is a published card and
+     medium-term key object whose medium-term secret is published (the capture of stated
+     limit 3); Ben2 runs no process, so CC6 and CC7 show what the attacker does with the
+     capture alone. With an honest Ben2 process as well, saturation did not finish in 10
+     minutes (stated bound). The attacker may make its own cards and keys. Unboundedly many
+     sessions. *)
+
+free c: channel.
+free skA, idA, skB, idB, mtkB, skB2, idB2, mtkB2: bitstring [private].
+free sF, sF2, sA, sB: bitstring [private].
+
+fun pk(bitstring): bitstring.
+fun kct(bitstring, bitstring): bitstring.
+fun kss(bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, r: bitstring; kdec(sk, kct(pk(sk), r)) = kss(pk(sk), r).
+
+fun spk(bitstring): bitstring.
+fun sign(bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring; checksign(spk(k), m, sign(k, m)) = true.
+
+fun fpr(bitstring): bitstring.
+fun combine(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+fun hexpand(bitstring, bitstring): bitstring.
+fun h(bitstring, bitstring): bitstring.
+fun mac(bitstring, bitstring): bitstring.
+fun senc(bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring; sdec(k, senc(k, m)) = m.
+
+(* Saturation hints, as the pairing files use for their KEM keys: never select a hypothesis
+   that the attacker knows some public key or verification key (it can make any). *)
+nounif x: bitstring; attacker(pk(x)).
+nounif x: bitstring; attacker(spk(x)).
+
+(* §17.2 labels and §17.1 frame types. *)
+const L_first, L_reply, L_root, L_th, L_conf: bitstring.
+const C1T, C2T, C3T, ZERO, SERIAL: bitstring.
+
+event ASentFirst(bitstring, bitstring, bitstring).
+event BGotFirst(bitstring, bitstring, bitstring).
+event ADone(bitstring, bitstring, bitstring).
+event ADoneH(bitstring, bitstring, bitstring).
+event ADoneH2(bitstring, bitstring, bitstring).
+event BRunning(bitstring, bitstring, bitstring).
+event BDoneH(bitstring, bitstring, bitstring).
+
+query x: bitstring, y: bitstring, k: bitstring, m: bitstring;
+  (* QUERY CC1 *)
+  (* The root Ann derives with Ben is secret. *)
+  attacker(sA);
+  (* QUERY CC1 *)
+  (* ... and the root Ben derives with Ann after COLD_CONFIRM. *)
+  attacker(sB);
+  (* QUERY CC2 *)
+  (* Ann's completion with Ben had Ben's reply with the same fp_A, fp_B and root, injectively. *)
+  inj-event(ADoneH(x, y, k)) ==> inj-event(BRunning(x, y, k));
+  (* QUERY CC2 *)
+  (* Ben's completion with Ann had Ann's completion, injectively. *)
+  inj-event(BDoneH(x, y, k)) ==> inj-event(ADone(x, y, k));
+  (* QUERY CC3 *)
+  (* The content of Ann's first message to Ben is secret. *)
+  attacker(sF);
+  (* QUERY CC4 *)
+  (* Stated limit (expected false): a first message to a recipient carrying Ann's (public) card need not come from Ann. *)
+  event(BGotFirst(fpr((pk(skA), spk(idA))), y, m)) ==> event(ASentFirst(fpr((pk(skA), spk(idA))), y, m));
+  (* QUERY CC5 *)
+  (* Stated limit (expected false): Ann's own first message to Ben is not injectively agreed (replay). *)
+  inj-event(BGotFirst(x, y, sF)) ==> inj-event(ASentFirst(x, y, sF));
+  (* QUERY CC6 *)
+  (* Stated limit (expected false): with Ben2's medium-term secret captured, the first content to Ben2 is not secret. *)
+  attacker(sF2);
+  (* QUERY CC7 *)
+  (* Stated limit (expected false): with that secret captured, Ann completes with "Ben2" without Ben2. *)
+  event(ADoneH2(x, y, k)) ==> event(BRunning(x, y, k));
+  (* QUERY X_reach_cold *)
+  (* Model sanity check (expected false): Ann completes with Ben. *)
+  event(ADoneH(x, y, k));
+  (* QUERY X_reach_cold *)
+  (* ... and Ben completes with Ann. *)
+  event(BDoneH(x, y, k)).
+
+(* §17.8.2 to §17.8.4, Ann's side after her checks of §17.8.1. *)
+let AnnRun(cardA: bitstring, fpA: bitstring, fpP: bitstring, mpk: bitstring,
+           content: bitstring, fpb: bitstring, fpb2: bitstring) =
+  new r1: bitstring;
+  let ct1 = kct(mpk, r1) in
+  let ss1 = kss(mpk, r1) in
+  let k1 = combine(L_first, ZERO, fpP, ZERO, SERIAL, (ss1, ct1, mpk)) in
+  let cc1 = (C1T, ct1, senc(k1, (cardA, content))) in
+  event ASentFirst(fpA, fpP, content);
+  out(c, cc1);
+  in(c, (=C2T, ct2: bitstring, c2: bitstring));
+  let ss2 = kdec(skA, ct2) in
+  let th = h(L_th, (cc1, (C2T, ct2))) in
+  let comps = (ss1, ct1, mpk, ss2, ct2, pk(skA)) in
+  let k2 = combine(L_reply, fpA, fpP, th, SERIAL, comps) in
+  let root = combine(L_root, fpA, fpP, th, SERIAL, comps) in
+  let reply = sdec(k2, c2) in
+  event ADone(fpA, fpP, root);
+  out(c, (C3T, mac(hexpand(root, L_conf), th)));
+  if fpP = fpb then
+    ( event ADoneH(fpA, fpP, root); out(c, senc(root, sA)) )
+  else if fpP = fpb2 then
+    event ADoneH2(fpA, fpP, root).
+
+(* §17.8.1: Ann takes any card and medium-term key object and checks the signature. *)
+let Ann(cardA: bitstring, fpb: bitstring, fpb2: bitstring) =
+  let fpA = fpr(cardA) in
+  in(c, (cardP: bitstring, mtkobj: bitstring));
+  let (pkP: bitstring, idpkP: bitstring) = cardP in
+  let fpP = fpr(cardP) in
+  let (=fpP, mpk: bitstring, sg: bitstring) = mtkobj in
+  if checksign(idpkP, (fpP, mpk), sg) = true then
+  if fpP = fpb then AnnRun(cardA, fpA, fpP, mpk, sF, fpb, fpb2)
+  else if fpP = fpb2 then AnnRun(cardA, fpA, fpP, mpk, sF2, fpb, fpb2)
+  else ( new m1: bitstring; AnnRun(cardA, fpA, fpP, mpk, m1, fpb, fpb2) ).
+
+(* §17.8.2 receipt, §17.8.3 reply, §17.8.4 confirmation, recipient's side. *)
+let Ben(skR: bitstring, cardR: bitstring, mtk: bitstring, fpa: bitstring) =
+  let fpR = fpr(cardR) in
+  in(c, (=C1T, ct1: bitstring, c1: bitstring));
+  let ss1 = kdec(mtk, ct1) in
+  let k1 = combine(L_first, ZERO, fpR, ZERO, SERIAL, (ss1, ct1, pk(mtk))) in
+  let (cardX: bitstring, content: bitstring) = sdec(k1, c1) in
+  let (pkX: bitstring, idpkX: bitstring) = cardX in
+  let fpX = fpr(cardX) in
+  event BGotFirst(fpX, fpR, content);
+  new r2: bitstring;
+  let ct2 = kct(pkX, r2) in
+  let ss2 = kss(pkX, r2) in
+  let th = h(L_th, ((C1T, ct1, c1), (C2T, ct2))) in
+  let comps = (ss1, ct1, pk(mtk), ss2, ct2, pkX) in
+  let k2 = combine(L_reply, fpX, fpR, th, SERIAL, comps) in
+  let root = combine(L_root, fpX, fpR, th, SERIAL, comps) in
+  event BRunning(fpX, fpR, root);
+  new rep: bitstring;
+  out(c, (C2T, ct2, senc(k2, rep)));
+  in(c, (=C3T, t3: bitstring));
+  if t3 = mac(hexpand(root, L_conf), th) then
+  if fpX = fpa then
+  event BDoneH(fpX, fpR, root);
+  out(c, senc(root, sB)).
+
+process
+  let cardA = (pk(skA), spk(idA)) in
+  let cardB = (pk(skB), spk(idB)) in
+  let cardB2 = (pk(skB2), spk(idB2)) in
+  let fpa = fpr(cardA) in
+  let fpb = fpr(cardB) in
+  let fpb2 = fpr(cardB2) in
+  out(c, cardA);
+  out(c, cardB);
+  out(c, cardB2);
+  out(c, (fpb, pk(mtkB), sign(idB, (fpb, pk(mtkB)))));
+  out(c, (fpb2, pk(mtkB2), sign(idB2, (fpb2, pk(mtkB2)))));
+  out(c, mtkB2);
+  ( !Ann(cardA, fpb, fpb2)
+  | !Ben(skB, cardB, mtkB, fpa) )
