@@ -1,0 +1,131 @@
+(* Cairn symbolic model: introduction (draft docs/spec-drafts/v0.4/contacts.md §17.7).
+   AI-written, no human review. Plan unit P2-ORACLE, 2026-11-30.
+
+   Abstractions (stated, as in model/README.md for the pairing files):
+   - X-Wing is one sound KEM: decapsulation needs the secret key; a ciphertext not made
+     for that key makes decapsulation fail (the real KEM returns a pseudorandom key,
+     implicit rejection; a stated weakening).
+   - Combine (v0.3 §4.2), Expand and the SHA-256 transcript hash are free functions; the
+     AEAD tag over the empty plaintext with associated data is a MAC, mac(key, ad).
+   - A radio card is modelled by its static public key, the fingerprint by fpr(card).
+   - The introducer Alice is honest when she introduces (her paired sessions with Bob and
+     with Carol are private channels), then compromised: every seed she makes is
+     published at once. She also introduces Bob, and Carol, to devices the attacker names.
+   - Bob and Carol each play I and R, against each other and against attacker devices.
+     The draft fixes the role by fingerprint order; both orders are covered.
+   - Unboundedly many sessions. Time, revocation and the contact table are not modelled. *)
+
+free c: channel.
+free ab, ac: channel [private].
+free skB, skC: bitstring [private].
+free sI, sR, sE: bitstring [private].
+
+fun pk(bitstring): bitstring.
+fun kct(bitstring, bitstring): bitstring.
+fun kss(bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, r: bitstring; kdec(sk, kct(pk(sk), r)) = kss(pk(sk), r).
+
+fun fpr(bitstring): bitstring.
+fun combine(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+fun hexpand(bitstring, bitstring): bitstring.
+fun h(bitstring, bitstring): bitstring.
+fun mac(bitstring, bitstring): bitstring.
+fun senc(bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring; sdec(k, senc(k, m)) = m.
+
+(* §17.2 labels and §17.1 frame types. *)
+const L_early, L_h1, L_root, L_th, L_ci, L_cr: bitstring.
+const H1T, H2T, H3T, ZERO, FPA: bitstring.
+
+event IRunning(bitstring, bitstring, bitstring).
+event IDoneH(bitstring, bitstring, bitstring).
+event RRunning(bitstring, bitstring, bitstring).
+event RDoneH(bitstring, bitstring, bitstring).
+
+query x: bitstring, y: bitstring, k: bitstring;
+  (* QUERY IN1 *)
+  (* The root an honest I derives with honest R is secret, though every seed is public. *)
+  attacker(sI);
+  (* QUERY IN1 *)
+  (* ... and the root an honest R derives with honest I. *)
+  attacker(sR);
+  (* QUERY IN2 *)
+  (* An honest I that completes with honest R (fp_I, fp_R, root) had R run with it, injectively. *)
+  inj-event(IDoneH(x, y, k)) ==> inj-event(RRunning(x, y, k));
+  (* QUERY IN2 *)
+  (* An honest R that completes with honest I had I complete with it, injectively. *)
+  inj-event(RDoneH(x, y, k)) ==> inj-event(IRunning(x, y, k));
+  (* QUERY IN3 *)
+  (* Stated limit (expected false): the early root is known to whoever holds the seed. *)
+  attacker(sE);
+  (* QUERY X_reach_intro *)
+  (* Model sanity check (expected false): an honest I completes with honest R. *)
+  event(IDoneH(x, y, k));
+  (* QUERY X_reach_intro *)
+  (* ... and an honest R with honest I. *)
+  event(RDoneH(x, y, k)).
+
+(* §17.7.4, side I. fph is the fingerprint of the honest partner of this device. *)
+let Init(skm: bitstring, chan: channel, fph: bitstring) =
+  in(chan, (fpp: bitstring, seed: bitstring));
+  let fpm = fpr(pk(skm)) in
+  (if fpp = fph then out(c, senc(combine(L_early, fpm, fpp, ZERO, FPA, seed), sE))) |
+  (
+  in(c, pkp: bitstring);
+  if fpr(pkp) = fpp then
+  new r: bitstring;
+  let ctr = kct(pkp, r) in
+  let ssr = kss(pkp, r) in
+  let k1 = combine(L_h1, fpm, fpp, ZERO, FPA, (seed, ssr, ctr, pkp)) in
+  let h1 = (H1T, ctr, mac(k1, (H1T, ctr))) in
+  out(c, h1);
+  in(c, (=H2T, cti: bitstring, t2: bitstring));
+  let ssi = kdec(skm, cti) in
+  let th = h(L_th, (h1, (H2T, cti))) in
+  let root = combine(L_root, fpm, fpp, th, FPA, (seed, ssr, ctr, pkp, ssi, cti, pk(skm))) in
+  if t2 = mac(hexpand(root, L_cr), th) then
+  event IRunning(fpm, fpp, root);
+  out(c, (H3T, mac(hexpand(root, L_ci), th)));
+  if fpp = fph then
+  event IDoneH(fpm, fpp, root);
+  out(c, senc(root, sI))
+  ).
+
+(* §17.7.4, side R. *)
+let Resp(skm: bitstring, chan: channel, fph: bitstring) =
+  in(chan, (fpp: bitstring, seed: bitstring));
+  let fpm = fpr(pk(skm)) in
+  in(c, pkp: bitstring);
+  if fpr(pkp) = fpp then
+  in(c, (=H1T, ctr: bitstring, t1: bitstring));
+  let ssr = kdec(skm, ctr) in
+  let k1 = combine(L_h1, fpp, fpm, ZERO, FPA, (seed, ssr, ctr, pk(skm))) in
+  if t1 = mac(k1, (H1T, ctr)) then
+  new r: bitstring;
+  let cti = kct(pkp, r) in
+  let ssi = kss(pkp, r) in
+  let th = h(L_th, ((H1T, ctr, t1), (H2T, cti))) in
+  let root = combine(L_root, fpp, fpm, th, FPA, (seed, ssr, ctr, pk(skm), ssi, cti, pkp)) in
+  event RRunning(fpp, fpm, root);
+  out(c, (H2T, cti, mac(hexpand(root, L_cr), th)));
+  in(c, (=H3T, t3: bitstring));
+  if t3 = mac(hexpand(root, L_ci), th) then
+  if fpp = fph then
+  event RDoneH(fpp, fpm, root);
+  out(c, senc(root, sR)).
+
+(* §17.7.1: Alice introduces Bob and Carol, and each to devices the attacker names; every
+   seed is published (the introducer is compromised after the introduction). *)
+let Alice(fpb: bitstring, fpc: bitstring) =
+  ( !( new seed: bitstring; out(c, seed); out(ab, (fpc, seed)); out(ac, (fpb, seed)) ) )
+  | ( !( in(c, fpx: bitstring); new seed: bitstring; out(c, seed); out(ab, (fpx, seed)) ) )
+  | ( !( in(c, fpx: bitstring); new seed: bitstring; out(c, seed); out(ac, (fpx, seed)) ) ).
+
+process
+  let fpb = fpr(pk(skB)) in
+  let fpc = fpr(pk(skC)) in
+  out(c, pk(skB));
+  out(c, pk(skC));
+  ( Alice(fpb, fpc)
+  | !Init(skB, ab, fpc) | !Resp(skB, ab, fpc)
+  | !Init(skC, ac, fpb) | !Resp(skC, ac, fpb) )
