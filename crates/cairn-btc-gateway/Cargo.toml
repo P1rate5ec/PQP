@@ -1,0 +1,15 @@
+[package]
+name = "cairn-btc-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gateway logic for offline bitcoin over Cairn, with an in-memory mock chain (regtest only, AI-written, unreviewed)"
+
+[lints]
+workspace = true
+
+[dependencies]
+cairn-btc = { path = "../cairn-btc", version = "=0.0.0" }
+
+[dev-dependencies]
+proptest = "=1.12.0"
