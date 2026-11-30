@@ -1,4 +1,4 @@
-.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k
+.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -208,3 +208,15 @@ accept-10k:
 	done; \
 	echo "accept-10k: exit $$status (a cell passes only at exit 0)"; \
 	exit $$status
+
+# The planted-fault run (plan U11): faults A01 to A28 of the M7 reviews, each
+# applied in turn to a copy of the committed tree; the gate (accept-smoke, the
+# cairn-core tests, conformance-done) must catch every one, and the clean tree
+# must pass it. A missed fault, or one that no longer applies, fails the run.
+# Hours of building: run it alone under the machine lock. `planted-faults-check`
+# only checks that every fault still applies (seconds). See the script's header.
+planted-faults:
+	python3.11 scripts/planted_faults.py run
+
+planted-faults-check:
+	python3.11 scripts/planted_faults.py check
