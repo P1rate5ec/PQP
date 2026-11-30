@@ -203,6 +203,7 @@ dependencies = [
  "cairn-primitives",
  "ed25519-dalek",
  "ml-dsa",
+ "subtle",
  "zeroize",
 ]
 

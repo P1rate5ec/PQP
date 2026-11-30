@@ -1,9 +1,11 @@
 # cairn-contacts
 
-> **Oracle stage. AI-written, no human review; nothing here is built, reviewed or
-> claimed secure.** The public API and constants are fixed and every operation is a stub
-> that returns `ContactError::Unbuilt`. The tests under `tests/` are the oracle a builder
-> session makes pass; they are red by design until then.
+> **Built against the oracle (plan unit P2-BUILD, 2026-11-30). AI-written, no human
+> review; nothing here is reviewed or claimed secure.** The public API and constants are
+> the oracle's; the tests under `tests/` pass. The `Unbuilt` error of the oracle stage is
+> gone. X-Wing decapsulation never fails (ML-KEM implicit rejection): a changed
+> ciphertext gives an unrelated secret and no tag opens, so there is no separate KEM
+> failure path.
 
 Phase 2 contacts (plan unit P2-ORACLE, 2026-11-30): device certificates and radio cards in
 use with a platform time, revocation by a 32-byte preimage, the rotating medium-term key,
@@ -33,6 +35,7 @@ Regenerate the known answers with
 |---|---|
 | `cairn-core` =0.0.0 | Certificate parsing and checks (v0.3 §5), the §4.2 combiner, `Fingerprint`, `Role` and the label registry the new labels must not collide with. |
 | `cairn-primitives` =0.0.0 | X-Wing, AES-256-GCM-SIV, HKDF-SHA-256, SHA-256, Ed25519 and ML-DSA-65 verification, `Entropy`, `SecretBytes`. No new cryptographic dependency. |
+| `subtle` 2 | Constant-time comparison of fingerprints, keys, tags and hashes; already in the tree through `cairn-primitives`, same requirement. |
 | `zeroize` =1.9.2 | Wipes derived keys and seeds in the built crate; the version the core uses. |
 | `ed25519-dalek` =3.0.0 (dev only, BSD-3-Clause) | Test identity signs certificates and medium-term key objects; already in the lock file. |
 | `ml-dsa` =0.1.2 (dev only, Apache-2.0 OR MIT) | Deterministic ML-DSA-65 signing for the test identity; already in the lock file. |

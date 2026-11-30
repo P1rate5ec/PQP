@@ -4,10 +4,9 @@
 //! medium-term key, introductions, cold contact and small sender-key groups.
 //!
 //! The normative text is `docs/spec-drafts/v0.4/contacts.md` (draft §17, AI-written, not
-//! reviewed). This crate is at the **oracle stage**: the public API and constants are
-//! fixed; every operation is a stub that returns [`ContactError::Unbuilt`]. The tests under
-//! `tests/` are the oracle a builder makes pass. No cryptographic size here is typed from
-//! memory: each constant cites the draft line that cites v0.3 or the primitives crate.
+//! reviewed). Built against the oracle under `tests/` (plan unit P2-BUILD, AI-written, no
+//! human review, not claimed secure). No cryptographic size here is typed from memory: each
+//! constant cites the draft line that cites v0.3 or the primitives crate.
 //!
 //! A node only verifies signatures; no signing key exists in this crate.
 
@@ -152,9 +151,6 @@ pub static LABELS: &[&str] = &[
 /// carries plaintext or key material.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContactError {
-    /// Oracle stage only: the operation is not built yet. Never a valid outcome of the
-    /// built crate; the builder removes it.
-    Unbuilt,
     /// CT-01: card or certificate of the wrong length, version or suite.
     Malformed,
     /// CT-02: certificate identity fingerprint mismatch.
@@ -227,7 +223,6 @@ impl ContactError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            ContactError::Unbuilt => "UNBUILT",
             ContactError::Malformed => "CT-01",
             ContactError::IdentityMismatch => "CT-02",
             ContactError::BadSignature => "CT-03",
@@ -358,7 +353,17 @@ pub enum GroupEvent {
 /// The REVOKE frame for a preimage (§17.5).
 ///
 /// # Errors
-/// Never in the built crate; [`ContactError::Unbuilt`] at the oracle stage.
-pub fn revocation_frame(_preimage: &[u8; 32]) -> Result<Vec<u8>, ContactError> {
-    Err(ContactError::Unbuilt)
+/// None; the `Result` keeps the oracle's interface.
+pub fn revocation_frame(preimage: &[u8; 32]) -> Result<Vec<u8>, ContactError> {
+    let mut out = Vec::with_capacity(REVOKE_LEN);
+    out.push(T_REVOKE);
+    out.extend_from_slice(preimage);
+    Ok(out)
+}
+
+/// Constant-time equality of two byte strings of the same public length (fingerprints,
+/// keys, hashes). Strings of different lengths are unequal.
+pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    use subtle::ConstantTimeEq;
+    a.len() == b.len() && bool::from(a.ct_eq(b))
 }
