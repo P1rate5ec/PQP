@@ -1,0 +1,1031 @@
+//! The mailbox layer of one session (unit S1-REST): the mailbox state and its
+//! generations (draft `docs/spec-drafts/v0.4/internet-slice.md` section 2.3),
+//! queue creation (4.1), rotation with a bounded overlap (6.3), the sender's
+//! rule (2.3, 6.2), the retention report (Q-07) and the mailbox session record
+//! (7.4), committed through a [`Region`] at the points of 7.5.
+//!
+//! **Experimental: do not rely on this for safety.** AI-written, no human
+//! review. Not built here: withdrawal (M4), forced rotation (Q-05, Q-10), the
+//! persistent delete list (M8), a deleted or replaced session (M9, M10), D-09,
+//! D-10, the RAM send queue (7.2), resend intervals.
+
+use crate::cell::{recv_verifier, send_verifier, CellKeys, QueueShape};
+use crate::client::{put_frame, ClientError, CoreSink, CycleEnd, PutError, PutOutcome};
+use crate::client::{QueueClient, RecvQueue};
+use crate::control::{
+    self, read_addr, read_descriptor, state_digest, write_addr, Addr, ControlError, ControlMessage,
+    Descriptor, MailboxState, NO_UPPER_BOUND, SUITE,
+};
+use crate::transport::Transport;
+use crate::wire::{self, CreateFields, Malformed, Reader, Response};
+use alloc::vec::Vec;
+use cairn_primitives::SecretBytes;
+use zeroize::Zeroize;
+
+/// Rotation margin: rotate when a queue's lifetime left is below 7 days
+/// (draft 6.3, Decision (v0.4 draft)).
+pub const ROTATION_MARGIN_S: u32 = 7 * 86_400;
+/// Overlap bound: 72 hours (draft 6.3, Decision (v0.4 draft)).
+pub const OVERLAP_BOUND_S: u32 = 72 * 3_600;
+/// A queue is abandoned when `create_attempts` reaches 16 with no CREATED
+/// (draft 4.1, Decision (v0.4 draft)).
+pub const CREATE_ATTEMPTS_MAX: u8 = 16;
+/// At most two receive queues per session (draft 6.3).
+pub const QUEUES_MAX: usize = 2;
+/// Mailbox session record version (draft 7.4: "0x01").
+const RECORD_VERSION: u8 = 0x01;
+/// `peer_state` "none yet" (draft 7.4).
+const PEER_NONE_YET: u8 = 0x00;
+
+/// The mailbox region (draft 7.4): one record per session, replaced whole by
+/// each commit.
+pub trait Region {
+    /// Writes `record` durably, or refuses with nothing written.
+    ///
+    /// # Errors
+    /// `Refused` with nothing written; `PowerLost` when the device lost power
+    /// in the commit (the record may or may not have landed; the caller stops
+    /// and the next boot reads what the region holds).
+    fn commit(&mut self, record: &[u8]) -> Result<(), RegionError>;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RegionError {
+    Refused,
+    PowerLost,
+}
+
+/// The node's checked source, for `recv_cap` and `queue_secret` (draft 1.3:
+/// a 32-byte draw that refuses while the RNG test has failed).
+pub trait Draw32 {
+    fn draw32(&mut self) -> Option<SecretBytes<32>>;
+}
+
+/// What a new queue is asked for (draft 4.2 CREATE, 4.5) and where it is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct QueueConfig {
+    /// The relay's pin, from this side's own configuration (draft 5.1).
+    pub relay_key_hash: [u8; 32],
+    pub addr: Addr,
+    pub cell_len: u16,
+    pub quota_cells: u16,
+    pub retention_s: u32,
+    pub lifetime_s: u32,
+    pub token: Vec<u8>,
+}
+
+/// A receive queue's state (draft 7.4 "Frame: mailbox queue entry").
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum QueueState {
+    Creating = 0x01,
+    Live = 0x02,
+    Overlap = 0x03,
+    Closing = 0x04,
+    Destroying = 0x05,
+}
+
+impl QueueState {
+    fn from_byte(b: u8) -> Option<QueueState> {
+        Some(match b {
+            0x01 => QueueState::Creating,
+            0x02 => QueueState::Live,
+            0x03 => QueueState::Overlap,
+            0x04 => QueueState::Closing,
+            0x05 => QueueState::Destroying,
+            _ => return None,
+        })
+    }
+}
+
+/// Why a step of the layer stopped. Every error changes nothing in the region
+/// unless it says so.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MbxError {
+    /// D-01 or D-02 (draft 8.1).
+    Control(ControlError),
+    /// D-03: an older generation, or an equal one with other fields.
+    D03,
+    /// D-06: the own generation cannot move.
+    D06,
+    /// A planned rotation waits while a queue is not `Live` (draft 6.3 guard).
+    RotationWaits,
+    /// The checked source refused a draw.
+    Draw,
+    /// The queue configuration is out of the draft's range.
+    Config,
+    /// The region refused the commit; nothing changed.
+    Store,
+    /// Power was lost in a commit: stop; boot again from the region.
+    PowerLost,
+    /// A request or its answer was lost.
+    Link,
+    /// RATE or BUSY (Q-04).
+    Backoff,
+    /// A malformed or unexpected answer (Q-01).
+    BadResponse,
+    /// The stored record cannot be read (draft 7.4): unavailable, never reset.
+    Unreadable,
+    /// No queue is `Creating`.
+    NoCreating,
+    /// CONFLICT or REFUSED (Q-08): the queue and its secrets were erased.
+    CreateRefused,
+    /// 16 attempts with no CREATED (Q-09): the queue was erased.
+    CreateAbandoned,
+    /// The frame cannot be sealed (too short, or a primitive refused).
+    Frame,
+}
+
+impl From<ClientError> for MbxError {
+    fn from(e: ClientError) -> Self {
+        match e {
+            ClientError::Link => MbxError::Link,
+            ClientError::BadResponse => MbxError::BadResponse,
+        }
+    }
+}
+
+/// What accepting a valid control message did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Accepted {
+    /// D-05: this side's region went back; the own generation moved past the
+    /// peer's acknowledgement. Show: "messages sent to this device through
+    /// the mailbox before now may have been lost".
+    pub own_rollback: bool,
+}
+
+/// What a put came to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Put {
+    /// STORED (`dup` when the relay already held the cell): the frame is taken.
+    Stored { dup: bool },
+    /// Not taken; the frame stays with the sender.
+    Wait(Wait),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wait {
+    /// The peer's highest accepted state is NONE, or none yet.
+    NoDescriptor,
+    /// Marked unusable by Q-02 or D-03 until a higher generation is accepted.
+    Unusable,
+    /// The sender's clock is past the descriptor's `not_after`.
+    Expired,
+    /// NOQUEUE (Q-02): the descriptor is marked unusable from now on.
+    NoQueue,
+    /// QUOTA (Q-03).
+    Quota,
+    /// RATE or BUSY (Q-04).
+    Backoff,
+    /// Longer than `cell_len - 30`: never put into this queue.
+    FrameTooLong,
+}
+
+/// One poll of every receive queue.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct PollReport {
+    /// Cells the relay confirmed erased.
+    pub deleted: usize,
+    /// Q-07: messages that "may have been lost at the mailbox", shown now.
+    pub lost_shown: u32,
+    /// The `Live` queue's lifetime left is below the rotation margin.
+    pub rotation_due: bool,
+    /// A frame came back `NotCommitted`; the poll stopped (draft 4.6 step 4).
+    pub not_committed: bool,
+}
+
+/// One receive queue as the record holds it (draft 7.4).
+#[derive(Debug)]
+struct OwnQueue {
+    state: QueueState,
+    create_attempts: u8,
+    recv_cap: SecretBytes<32>,
+    queue_secret: SecretBytes<32>,
+    recv_id: [u8; 16],
+    send_id: [u8; 16],
+    cell_len: u16,
+    quota_cells: u16,
+    retention_s: u32,
+    lifetime_s: u32,
+    expired_seen: u32,
+    relay_key_hash: [u8; 32],
+    token: Vec<u8>,
+    addr: Addr,
+}
+
+/// The mailbox session record (draft 7.4).
+#[derive(Debug)]
+struct Record {
+    peer_fp: [u8; 32],
+    th: [u8; 32],
+    own_gen: u32,
+    acked: u32,
+    own_state: MailboxState,
+    peer_gen: u32,
+    /// `None`: none yet (generation 0).
+    peer_state: Option<MailboxState>,
+    queues: Vec<OwnQueue>,
+}
+
+fn write_state(state: &MailboxState, out: &mut Vec<u8>) {
+    out.push(state.kind());
+    state.write_fields(out);
+}
+
+fn read_state(r: &mut Reader<'_>, tag: u8) -> Result<MailboxState, Malformed> {
+    match tag {
+        control::KIND_NONE => Ok(MailboxState::None),
+        control::KIND_DESCRIPTOR => Ok(MailboxState::Descriptor(read_descriptor(r)?)),
+        _ => Err(Malformed),
+    }
+}
+
+fn secret(r: &mut Reader<'_>) -> Result<SecretBytes<32>, Malformed> {
+    let mut raw: [u8; 32] = r.array()?;
+    let s = SecretBytes::new(raw);
+    raw.zeroize();
+    Ok(s)
+}
+
+impl Record {
+    /// The record's bytes (draft 7.4). They hold secrets: the caller wipes them.
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(512);
+        out.push(RECORD_VERSION);
+        out.extend_from_slice(&self.peer_fp);
+        out.extend_from_slice(&self.th);
+        out.extend_from_slice(&self.own_gen.to_be_bytes());
+        out.extend_from_slice(&self.acked.to_be_bytes());
+        write_state(&self.own_state, &mut out);
+        out.extend_from_slice(&self.peer_gen.to_be_bytes());
+        match &self.peer_state {
+            None => out.push(PEER_NONE_YET),
+            Some(state) => write_state(state, &mut out),
+        }
+        out.push(u8::try_from(self.queues.len()).unwrap_or(u8::MAX));
+        for q in &self.queues {
+            out.push(q.state as u8);
+            out.push(q.create_attempts);
+            out.extend_from_slice(q.recv_cap.expose());
+            out.extend_from_slice(q.queue_secret.expose());
+            out.extend_from_slice(&q.recv_id);
+            out.extend_from_slice(&q.send_id);
+            out.extend_from_slice(&q.cell_len.to_be_bytes());
+            out.extend_from_slice(&q.quota_cells.to_be_bytes());
+            out.extend_from_slice(&q.retention_s.to_be_bytes());
+            out.extend_from_slice(&q.lifetime_s.to_be_bytes());
+            out.extend_from_slice(&q.expired_seen.to_be_bytes());
+            out.extend_from_slice(&q.relay_key_hash);
+            out.push(u8::try_from(q.token.len()).unwrap_or(u8::MAX));
+            out.extend_from_slice(&q.token);
+            write_addr(&q.addr, &mut out);
+        }
+        // pending_delete: the M8 list is not built in this unit; always empty.
+        out.push(0);
+        out
+    }
+
+    /// Strict: anything this build cannot read is refused (draft 7.4).
+    fn decode(bytes: &[u8]) -> Result<Record, Malformed> {
+        let mut r = Reader::new(bytes);
+        if r.u8()? != RECORD_VERSION {
+            return Err(Malformed);
+        }
+        let peer_fp = r.array()?;
+        let th = r.array()?;
+        let own_gen = r.u32()?;
+        let acked = r.u32()?;
+        let tag = r.u8()?;
+        let own_state = read_state(&mut r, tag)?;
+        let peer_gen = r.u32()?;
+        let peer_state = match r.u8()? {
+            PEER_NONE_YET => None,
+            tag => Some(read_state(&mut r, tag)?),
+        };
+        // Generations: own 1 or more, acked not above own, peer state iff peer_gen.
+        if own_gen == 0 || acked > own_gen || (peer_gen == 0) != peer_state.is_none() {
+            return Err(Malformed);
+        }
+        let count = usize::from(r.u8()?);
+        if count > QUEUES_MAX {
+            return Err(Malformed);
+        }
+        let mut queues = Vec::with_capacity(count);
+        for _ in 0..count {
+            let state = QueueState::from_byte(r.u8()?).ok_or(Malformed)?;
+            let create_attempts = r.u8()?;
+            let recv_cap = secret(&mut r)?;
+            let queue_secret = secret(&mut r)?;
+            let recv_id = r.array()?;
+            let send_id = r.array()?;
+            let cell_len = r.u16()?;
+            let quota_cells = r.u16()?;
+            let retention_s = r.u32()?;
+            let lifetime_s = r.u32()?;
+            let expired_seen = r.u32()?;
+            let relay_key_hash = r.array()?;
+            let token_len = usize::from(r.u8()?);
+            if token_len > wire::TOKEN_MAX {
+                return Err(Malformed);
+            }
+            let token = r.take(token_len)?.to_vec();
+            let addr = read_addr(&mut r)?;
+            queues.push(OwnQueue {
+                state,
+                create_attempts,
+                recv_cap,
+                queue_secret,
+                recv_id,
+                send_id,
+                cell_len,
+                quota_cells,
+                retention_s,
+                lifetime_s,
+                expired_seen,
+                relay_key_hash,
+                token,
+                addr,
+            });
+        }
+        if r.u8()? != 0 {
+            return Err(Malformed);
+        }
+        r.finished()?;
+        Ok(Record {
+            peer_fp,
+            th,
+            own_gen,
+            acked,
+            own_state,
+            peer_gen,
+            peer_state,
+            queues,
+        })
+    }
+
+    /// A second copy, through the encoding (so every record held is one the
+    /// region could hold).
+    fn duplicate(&self) -> Result<Record, MbxError> {
+        let mut bytes = self.encode();
+        let out = Record::decode(&bytes).map_err(|_| MbxError::Unreadable);
+        bytes.zeroize();
+        out
+    }
+}
+
+/// The mailbox layer of one session.
+pub struct Mailbox {
+    session: u32,
+    rec: Record,
+    /// RAM: the peer acknowledged the own generation with a matching digest
+    /// in this boot (draft 2.3).
+    confirmed: bool,
+    /// RAM: the peer's descriptor is marked unusable (Q-02, D-03).
+    peer_unusable: bool,
+    /// RAM: the `Creating` queue's committed attempt has not been sent yet.
+    create_fresh: bool,
+    /// RAM: when each `Overlap` queue entered the overlap (restarted at boot).
+    overlap_since: Vec<([u8; 16], u32)>,
+    /// RAM: one client per queue with identifiers (the deleted-digest sets).
+    clients: Vec<QueueClient>,
+}
+
+impl core::fmt::Debug for Mailbox {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Mailbox")
+            .field("session", &self.session)
+            .field("own_gen", &self.rec.own_gen)
+            .field("peer_gen", &self.rec.peer_gen)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Mailbox {
+    /// A session the layer first sees: own state NONE at generation 1, owed
+    /// (draft 2.3, Creation), committed before it is returned.
+    ///
+    /// # Errors
+    /// `Store` or `PowerLost` from the commit.
+    pub fn create(
+        session: u32,
+        peer_fp: [u8; 32],
+        th: [u8; 32],
+        region: &mut dyn Region,
+    ) -> Result<Mailbox, MbxError> {
+        let rec = Record {
+            peer_fp,
+            th,
+            own_gen: 1,
+            acked: 0,
+            own_state: MailboxState::None,
+            peer_gen: 0,
+            peer_state: None,
+            queues: Vec::new(),
+        };
+        let mut mbx = Mailbox::from_record(session, rec, 0)?;
+        let next = mbx.rec.duplicate()?;
+        mbx.commit(region, next)?;
+        Ok(mbx)
+    }
+
+    /// The layer after a boot, from the region's record. `now` restarts the
+    /// overlap bound of an `Overlap` queue (RAM only, draft 7.4).
+    ///
+    /// # Errors
+    /// `Unreadable` for a record this build cannot read: the session's mailbox
+    /// is unavailable, never reset to generation 1 (draft 7.4).
+    pub fn boot(session: u32, record: &[u8], now: u32) -> Result<Mailbox, MbxError> {
+        let rec = Record::decode(record).map_err(|_| MbxError::Unreadable)?;
+        Mailbox::from_record(session, rec, now)
+    }
+
+    fn from_record(session: u32, rec: Record, now: u32) -> Result<Mailbox, MbxError> {
+        let overlap_since = rec
+            .queues
+            .iter()
+            .filter(|q| q.state == QueueState::Overlap)
+            .map(|q| (q.recv_id, now))
+            .collect();
+        let mut mbx = Mailbox {
+            session,
+            rec,
+            confirmed: false,
+            peer_unusable: false,
+            create_fresh: false,
+            overlap_since,
+            clients: Vec::new(),
+        };
+        mbx.sync_clients().map_err(|_| MbxError::Unreadable)?;
+        Ok(mbx)
+    }
+
+    /// Keeps one client per queue that has identifiers, keeping existing
+    /// clients (their deleted-digest sets) and dropping those of removed queues.
+    fn sync_clients(&mut self) -> Result<(), MbxError> {
+        let live: Vec<[u8; 16]> = self
+            .rec
+            .queues
+            .iter()
+            .filter(|q| q.state != QueueState::Creating)
+            .map(|q| q.recv_id)
+            .collect();
+        self.clients.retain(|c| live.contains(&c.recv_id()));
+        for q in &self.rec.queues {
+            if q.state == QueueState::Creating
+                || self.clients.iter().any(|c| c.recv_id() == q.recv_id)
+            {
+                continue;
+            }
+            let keys = CellKeys::derive(&q.queue_secret).map_err(|_| MbxError::Frame)?;
+            self.clients.push(QueueClient::new(
+                RecvQueue {
+                    session: self.session,
+                    recv_id: q.recv_id,
+                    recv_cap: SecretBytes::new(*q.recv_cap.expose()),
+                    keys,
+                    shape: QueueShape {
+                        send_id: q.send_id,
+                        cell_len: q.cell_len,
+                    },
+                },
+                wire::MAX_PAGE,
+            ));
+        }
+        self.overlap_since.retain(|(id, _)| {
+            self.rec
+                .queues
+                .iter()
+                .any(|q| q.recv_id == *id && q.state == QueueState::Overlap)
+        });
+        Ok(())
+    }
+
+    /// Commits `next` and only then makes it the layer's state (commit before
+    /// anything is acted on, draft 7.5).
+    fn commit(&mut self, region: &mut dyn Region, next: Record) -> Result<(), MbxError> {
+        let mut bytes = next.encode();
+        let result = region.commit(&bytes);
+        bytes.zeroize();
+        match result {
+            Ok(()) => {
+                self.rec = next;
+                self.sync_clients()
+            }
+            Err(RegionError::Refused) => Err(MbxError::Store),
+            Err(RegionError::PowerLost) => Err(MbxError::PowerLost),
+        }
+    }
+
+    #[must_use]
+    pub fn own_generation(&self) -> u32 {
+        self.rec.own_gen
+    }
+
+    #[must_use]
+    pub fn acked(&self) -> u32 {
+        self.rec.acked
+    }
+
+    #[must_use]
+    pub fn peer_generation(&self) -> u32 {
+        self.rec.peer_gen
+    }
+
+    /// The receive queues' states, in the record's order.
+    #[must_use]
+    pub fn queue_states(&self) -> Vec<QueueState> {
+        self.rec.queues.iter().map(|q| q.state).collect()
+    }
+
+    /// The own state is owed while the peer has not acknowledged the own
+    /// generation, or has not confirmed it in this boot (draft 2.3).
+    #[must_use]
+    pub fn owed(&self) -> bool {
+        self.rec.acked < self.rec.own_gen || !self.confirmed
+    }
+
+    /// The control message this side sends now: its own state, with the
+    /// acknowledgement of the peer's (draft 2.1, 2.3). It holds the own
+    /// `queue_secret`: the caller sends it inside the session only, and wipes it.
+    #[must_use]
+    pub fn control_message(&self) -> Vec<u8> {
+        let ack_digest = match &self.rec.peer_state {
+            Some(state) => state_digest(self.rec.peer_gen, state),
+            None => [0; 8],
+        };
+        control::encode(&ControlMessage {
+            wants_ack: self.owed(),
+            generation: self.rec.own_gen,
+            ack_generation: self.rec.peer_gen,
+            ack_digest,
+            state: self.rec.own_state.duplicate(),
+        })
+    }
+
+    /// Accepts a peer's control message (draft 2.2, 2.3 steps 1 to 4).
+    ///
+    /// # Errors
+    /// `Control(D01 | D02)` and nothing changes; `D03` (an own rollback found
+    /// in the same message is still committed first); `D06`; `Store` or
+    /// `PowerLost` from the commit, and then nothing is acted on.
+    pub fn accept_control(
+        &mut self,
+        region: &mut dyn Region,
+        bytes: &[u8],
+    ) -> Result<Accepted, MbxError> {
+        let msg = control::parse(bytes).map_err(MbxError::Control)?;
+        let mut next = self.rec.duplicate()?;
+        let a = msg.ack_generation;
+        // Step 1: own rollback.
+        let own_digest = state_digest(next.own_gen, &next.own_state);
+        let digest_matches = SecretBytes::new(own_digest) == SecretBytes::new(msg.ack_digest);
+        let mut own_rollback = false;
+        let mut confirm = false;
+        if a > next.own_gen || (a == next.own_gen && !digest_matches) {
+            if a == u32::MAX {
+                return Err(MbxError::D06);
+            }
+            next.own_gen = a + 1;
+            next.acked = a;
+            own_rollback = true;
+        } else if a == next.own_gen {
+            confirm = true;
+        }
+        // Step 2: order.
+        let g = msg.generation;
+        let conflict = g == next.peer_gen
+            && next
+                .peer_state
+                .as_ref()
+                .is_some_and(|s| !s.same_fields(&msg.state));
+        let refused = g < next.peer_gen || conflict;
+        let mut higher = false;
+        if !refused {
+            // Step 3.
+            if g > next.peer_gen {
+                next.peer_gen = g;
+                next.peer_state = Some(msg.state);
+                higher = true;
+            }
+            if a > next.acked && a <= next.own_gen {
+                next.acked = a;
+            }
+        }
+        // Step 4: commit before anything is acted on.
+        let changed = {
+            let mut old = self.rec.encode();
+            let mut new = next.encode();
+            let changed = old != new;
+            old.zeroize();
+            new.zeroize();
+            changed
+        };
+        if changed {
+            self.commit(region, next)?;
+        }
+        if own_rollback {
+            self.confirmed = false;
+        } else if confirm {
+            self.confirmed = true;
+        }
+        if higher {
+            self.peer_unusable = false;
+        }
+        if conflict {
+            self.peer_unusable = true;
+        }
+        if refused {
+            return Err(MbxError::D03);
+        }
+        Ok(Accepted { own_rollback })
+    }
+
+    /// Step 1 of a planned rotation (draft 6.3), or the first queue: draws
+    /// `recv_cap` and `queue_secret` and commits the new queue `Creating` with
+    /// `create_attempts` = 1 (M1).
+    ///
+    /// # Errors
+    /// `RotationWaits` while a queue is not `Live`; `D06` at the last
+    /// generation; `Config`; `Draw`; `Store` or `PowerLost`.
+    pub fn begin_rotation(
+        &mut self,
+        region: &mut dyn Region,
+        draw: &mut dyn Draw32,
+        cfg: &QueueConfig,
+    ) -> Result<(), MbxError> {
+        if self.rec.queues.len() >= QUEUES_MAX
+            || self.rec.queues.iter().any(|q| q.state != QueueState::Live)
+        {
+            return Err(MbxError::RotationWaits);
+        }
+        if self.rec.own_gen == u32::MAX {
+            return Err(MbxError::D06);
+        }
+        if cfg.cell_len < wire::MIN_CELL_LEN
+            || cfg.quota_cells == 0
+            || cfg.retention_s == 0
+            || cfg.lifetime_s == 0
+            || cfg.token.len() > wire::TOKEN_MAX
+        {
+            return Err(MbxError::Config);
+        }
+        let recv_cap = draw.draw32().ok_or(MbxError::Draw)?;
+        let queue_secret = draw.draw32().ok_or(MbxError::Draw)?;
+        let mut next = self.rec.duplicate()?;
+        next.queues.push(OwnQueue {
+            state: QueueState::Creating,
+            create_attempts: 1,
+            recv_cap,
+            queue_secret,
+            recv_id: [0; 16],
+            send_id: [0; 16],
+            cell_len: cfg.cell_len,
+            quota_cells: cfg.quota_cells,
+            retention_s: cfg.retention_s,
+            lifetime_s: cfg.lifetime_s,
+            expired_seen: 0,
+            relay_key_hash: cfg.relay_key_hash,
+            token: cfg.token.clone(),
+            addr: cfg.addr.clone(),
+        });
+        self.commit(region, next)?;
+        self.create_fresh = true;
+        Ok(())
+    }
+
+    fn creating(&self) -> Option<usize> {
+        self.rec
+            .queues
+            .iter()
+            .position(|q| q.state == QueueState::Creating)
+    }
+
+    /// Erases the `Creating` queue and its secrets in one commit (Q-08, Q-09).
+    fn abandon(&mut self, region: &mut dyn Region, index: usize) -> Result<(), MbxError> {
+        let mut next = self.rec.duplicate()?;
+        if index < next.queues.len() {
+            next.queues.remove(index);
+        }
+        self.commit(region, next)
+    }
+
+    /// Step 2 of a rotation (draft 4.1, 6.3): CREATE for the `Creating` queue.
+    /// Every request after the first commits `create_attempts` + 1 before it is
+    /// sent. On CREATED, one commit (M2): the queue `Live`, the old `Live` queue
+    /// `Overlap`, and the own state DESCRIPTOR of the new queue at generation
+    /// + 1, with `not_after` the clock plus the lifetime left.
+    ///
+    /// # Errors
+    /// `NoCreating`; `Link` or `Backoff` (retry later); `CreateRefused` and
+    /// `CreateAbandoned` (the queue was erased); `BadResponse`; `Store` or
+    /// `PowerLost`.
+    pub fn create_queue(
+        &mut self,
+        region: &mut dyn Region,
+        link: &mut dyn Transport,
+        now: u32,
+    ) -> Result<(), MbxError> {
+        let index = self.creating().ok_or(MbxError::NoCreating)?;
+        if !self.create_fresh {
+            let attempts = self.rec.queues.get(index).map_or(0, |q| q.create_attempts);
+            if attempts >= CREATE_ATTEMPTS_MAX {
+                self.abandon(region, index)?;
+                return Err(MbxError::CreateAbandoned);
+            }
+            let mut next = self.rec.duplicate()?;
+            if let Some(q) = next.queues.get_mut(index) {
+                q.create_attempts = attempts + 1;
+            }
+            self.commit(region, next)?;
+        }
+        self.create_fresh = false;
+        let q = self.rec.queues.get(index).ok_or(MbxError::NoCreating)?;
+        let keys = CellKeys::derive(&q.queue_secret).map_err(|_| MbxError::Frame)?;
+        let requested = (q.cell_len, q.quota_cells, q.retention_s, q.lifetime_s);
+        let attempts = q.create_attempts;
+        let mut request = wire::create_request(&CreateFields {
+            recv_verifier: recv_verifier(&q.recv_cap),
+            send_verifier: send_verifier(keys.send_cap()),
+            cell_len: q.cell_len,
+            quota_cells: q.quota_cells,
+            retention_s: q.retention_s,
+            lifetime_s: q.lifetime_s,
+            token: q.token.clone(),
+        })
+        .ok_or(MbxError::Config)?;
+        let answer = link.exchange(&request);
+        request.zeroize();
+        let retry = |this: &mut Mailbox, region: &mut dyn Region, e: MbxError| {
+            if attempts >= CREATE_ATTEMPTS_MAX {
+                this.abandon(region, index)?;
+                return Err(MbxError::CreateAbandoned);
+            }
+            Err(e)
+        };
+        let Ok(answer) = answer else {
+            return retry(self, region, MbxError::Link);
+        };
+        match wire::parse_response(&answer, requested.0) {
+            Ok(Response::Created {
+                recv_id,
+                send_id,
+                cell_len,
+                quota_cells,
+                retention_s,
+                lifetime_s,
+                remaining_s,
+            }) => {
+                // The relay never raises a value and never changes cell_len.
+                if cell_len != requested.0
+                    || quota_cells == 0
+                    || quota_cells > requested.1
+                    || retention_s > requested.2
+                    || lifetime_s > requested.3
+                    || recv_id == send_id
+                {
+                    return Err(MbxError::BadResponse);
+                }
+                self.created(region, index, recv_id, send_id, remaining_s, now)
+            }
+            Ok(Response::Conflict | Response::Refused) => {
+                self.abandon(region, index)?;
+                Err(MbxError::CreateRefused)
+            }
+            Ok(Response::Busy | Response::Rate { .. }) => retry(self, region, MbxError::Backoff),
+            _ => Err(MbxError::BadResponse),
+        }
+    }
+
+    /// M2 (draft 7.5).
+    fn created(
+        &mut self,
+        region: &mut dyn Region,
+        index: usize,
+        recv_id: [u8; 16],
+        send_id: [u8; 16],
+        remaining_s: u32,
+        now: u32,
+    ) -> Result<(), MbxError> {
+        let mut next = self.rec.duplicate()?;
+        let mut old_live = None;
+        for (i, q) in next.queues.iter_mut().enumerate() {
+            if i != index && q.state == QueueState::Live {
+                q.state = QueueState::Overlap;
+                old_live = Some(q.recv_id);
+            }
+        }
+        let q = next.queues.get_mut(index).ok_or(MbxError::NoCreating)?;
+        q.state = QueueState::Live;
+        q.create_attempts = 0;
+        q.recv_id = recv_id;
+        q.send_id = send_id;
+        let not_after = now.saturating_add(remaining_s).clamp(1, NO_UPPER_BOUND - 1);
+        next.own_state = MailboxState::Descriptor(Descriptor {
+            not_after,
+            suite: SUITE,
+            cell_len: q.cell_len,
+            relay_key_hash: q.relay_key_hash,
+            send_id,
+            queue_secret: SecretBytes::new(*q.queue_secret.expose()),
+            addr: q.addr.clone(),
+        });
+        next.own_gen = next.own_gen.checked_add(1).ok_or(MbxError::D06)?;
+        self.commit(region, next)?;
+        if let Some(id) = old_live {
+            self.overlap_since.push((id, now));
+        }
+        Ok(())
+    }
+
+    /// One poll (draft 4.6, 6.3 steps 4 to 6): a fetch cycle on every queue
+    /// that is `Live`, `Overlap` or `Closing`; Q-07; then CLOSE of an `Overlap`
+    /// queue once the peer acknowledged the own generation or the overlap
+    /// bound passed (M5); `Destroying` for a `Closing` queue found empty (M6);
+    /// DESTROY and removal (M7).
+    ///
+    /// # Errors
+    /// `Link` or `BadResponse` from a request; `Store` or `PowerLost` from a
+    /// commit. What was committed before the error stays.
+    pub fn poll(
+        &mut self,
+        region: &mut dyn Region,
+        link: &mut dyn Transport,
+        core: &mut dyn CoreSink,
+        now: u32,
+    ) -> Result<PollReport, MbxError> {
+        let mut report = PollReport::default();
+        let fetched: Vec<([u8; 16], QueueState)> = self
+            .rec
+            .queues
+            .iter()
+            .filter(|q| {
+                matches!(
+                    q.state,
+                    QueueState::Live | QueueState::Overlap | QueueState::Closing
+                )
+            })
+            .map(|q| (q.recv_id, q.state))
+            .collect();
+        for (recv_id, state) in fetched {
+            let client = self
+                .clients
+                .iter_mut()
+                .find(|c| c.recv_id() == recv_id)
+                .ok_or(MbxError::Unreadable)?;
+            let cycle = client.poll(link, core)?;
+            report.deleted += cycle.deleted;
+            if cycle.end == CycleEnd::NotServed {
+                continue;
+            }
+            self.note_expired(region, &recv_id, cycle.expired_total, &mut report)?;
+            if state == QueueState::Live && cycle.remaining_s.is_some_and(|r| r < ROTATION_MARGIN_S)
+            {
+                report.rotation_due = true;
+            }
+            if cycle.end == CycleEnd::NotCommitted {
+                report.not_committed = true;
+                return Ok(report);
+            }
+            // Draft 6.3 step 5: fetched until CELLS returns 0 cells. Read
+            // strictly: the queue held no cell at all when the cycle began, so a
+            // kept frame is never destroyed with its queue (it waits for its
+            // turn or for retention).
+            if state == QueueState::Closing && cycle.end == CycleEnd::Drained && cycle.fetched == 0
+            {
+                self.set_state(region, &recv_id, QueueState::Destroying)?;
+            }
+        }
+        // Step 4: CLOSE the old queue, then commit Closing (M5).
+        let acknowledged = self.rec.acked >= self.rec.own_gen;
+        let overlapping: Vec<[u8; 16]> = self
+            .rec
+            .queues
+            .iter()
+            .filter(|q| q.state == QueueState::Overlap)
+            .map(|q| q.recv_id)
+            .collect();
+        for recv_id in overlapping {
+            let since = self
+                .overlap_since
+                .iter()
+                .find(|(id, _)| *id == recv_id)
+                .map_or(now, |(_, t)| *t);
+            if !acknowledged && now < since.saturating_add(OVERLAP_BOUND_S) {
+                continue;
+            }
+            self.client(&recv_id)?.close(link)?;
+            self.set_state(region, &recv_id, QueueState::Closing)?;
+        }
+        // Step 6: DESTROY, then erase the queue and its secrets (M7).
+        let destroying: Vec<[u8; 16]> = self
+            .rec
+            .queues
+            .iter()
+            .filter(|q| q.state == QueueState::Destroying)
+            .map(|q| q.recv_id)
+            .collect();
+        for recv_id in destroying {
+            self.client(&recv_id)?.destroy(link)?;
+            let mut next = self.rec.duplicate()?;
+            next.queues.retain(|q| q.recv_id != recv_id);
+            self.commit(region, next)?;
+        }
+        Ok(report)
+    }
+
+    fn client(&self, recv_id: &[u8; 16]) -> Result<&QueueClient, MbxError> {
+        self.clients
+            .iter()
+            .find(|c| c.recv_id() == *recv_id)
+            .ok_or(MbxError::Unreadable)
+    }
+
+    fn set_state(
+        &mut self,
+        region: &mut dyn Region,
+        recv_id: &[u8; 16],
+        state: QueueState,
+    ) -> Result<(), MbxError> {
+        let mut next = self.rec.duplicate()?;
+        for q in &mut next.queues {
+            if q.recv_id == *recv_id && q.state != QueueState::Creating {
+                q.state = state;
+            }
+        }
+        self.commit(region, next)
+    }
+
+    /// Q-07: shows the rise of `expired_total` over `expired_seen`, then
+    /// commits `expired_seen` (a power loss shows a loss twice, never not at all).
+    fn note_expired(
+        &mut self,
+        region: &mut dyn Region,
+        recv_id: &[u8; 16],
+        expired_total: Option<u32>,
+        report: &mut PollReport,
+    ) -> Result<(), MbxError> {
+        let Some(total) = expired_total else {
+            return Ok(());
+        };
+        let seen = self
+            .rec
+            .queues
+            .iter()
+            .find(|q| q.recv_id == *recv_id)
+            .map_or(total, |q| q.expired_seen);
+        if total <= seen {
+            return Ok(());
+        }
+        report.lost_shown = report.lost_shown.saturating_add(total - seen);
+        let mut next = self.rec.duplicate()?;
+        for q in &mut next.queues {
+            if q.recv_id == *recv_id {
+                q.expired_seen = total;
+            }
+        }
+        self.commit(region, next)
+    }
+
+    /// Puts one frame into the queue of the peer's highest accepted DESCRIPTOR
+    /// (draft 2.3 "The sender never goes back", 3.3, 6.2), if it may be used.
+    /// No commit: a cell is a function of the frame and the queue (draft 7.5).
+    ///
+    /// # Errors
+    /// `Frame` for a frame that cannot be sealed (too short, a primitive);
+    /// `Link`; `BadResponse`.
+    pub fn put(
+        &mut self,
+        link: &mut dyn Transport,
+        frame: &[u8],
+        now: u32,
+    ) -> Result<Put, MbxError> {
+        let Some(MailboxState::Descriptor(d)) = &self.rec.peer_state else {
+            return Ok(Put::Wait(Wait::NoDescriptor));
+        };
+        if d.not_after != NO_UPPER_BOUND && now > d.not_after {
+            return Ok(Put::Wait(Wait::Expired));
+        }
+        if self.peer_unusable {
+            return Ok(Put::Wait(Wait::Unusable));
+        }
+        let keys = CellKeys::derive(&d.queue_secret).map_err(|_| MbxError::Frame)?;
+        let shape = QueueShape {
+            send_id: d.send_id,
+            cell_len: d.cell_len,
+        };
+        match put_frame(link, &shape, &keys, frame) {
+            Ok(PutOutcome::Stored { dup }) => Ok(Put::Stored { dup }),
+            Ok(PutOutcome::NoQueue) => {
+                self.peer_unusable = true;
+                Ok(Put::Wait(Wait::NoQueue))
+            }
+            Ok(PutOutcome::Quota) => Ok(Put::Wait(Wait::Quota)),
+            Ok(PutOutcome::Backoff) => Ok(Put::Wait(Wait::Backoff)),
+            Err(PutError::FrameTooLong) => Ok(Put::Wait(Wait::FrameTooLong)),
+            Err(PutError::Link) => Err(MbxError::Link),
+            Err(PutError::BadResponse) => Err(MbxError::BadResponse),
+            Err(PutError::FrameTooShort | PutError::CellLen | PutError::Primitive) => {
+                Err(MbxError::Frame)
+            }
+        }
+    }
+}

@@ -285,6 +285,56 @@ pub fn unread_outcome(
     (i32::from(other_violations || !cases.is_empty()), lines)
 }
 
+/// The cells of the held-out file, in its order (U11-EXIT-PREP).
+const HELDOUT_CELLS: [&str; 6] = [
+    "loss20-independent",
+    "loss20-bursty",
+    "loss40-independent",
+    "loss40-bursty",
+    "capped",
+    "internet-basic",
+];
+
+/// The six base seeds of `heldout_seeds.txt` (U11-EXIT-PREP), in the order of
+/// its cells: the four lossy cells, then `capped` and `internet-basic`. Lines
+/// that are empty or start with `#` are skipped; every other line is `CELL
+/// SEED`. `Err` names the first fault: a cell out of order, missing or extra,
+/// a seed that is not a decimal `u64`, or a seed given twice (fail closed).
+pub fn heldout_seeds(file: &str) -> Result<[u64; 6], String> {
+    let mut seeds = [0u64; 6];
+    let mut at = 0usize;
+    for line in file.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let [cell, seed] = fields[..] else {
+            return Err(format!("HELD-OUT FILE ERROR: {line}"));
+        };
+        if HELDOUT_CELLS.get(at) != Some(&cell) {
+            return Err(format!("HELD-OUT FILE ERROR: {line}"));
+        }
+        let seed = seed
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| seed.parse::<u64>().ok())
+            .flatten()
+            .ok_or_else(|| format!("HELD-OUT FILE ERROR: {line}"))?;
+        if seeds[..at].contains(&seed) {
+            return Err(format!("HELD-OUT FILE ERROR: seed given twice: {line}"));
+        }
+        seeds[at] = seed;
+        at += 1;
+    }
+    if at != HELDOUT_CELLS.len() {
+        return Err(format!(
+            "HELD-OUT FILE ERROR: {at} cells, {} expected",
+            HELDOUT_CELLS.len()
+        ));
+    }
+    Ok(seeds)
+}
+
 /// The suites the last merged file holds, one line each (U11-BASELINE).
 const LAST_MERGED_SUITES: [&str; 2] = ["smoke", "accept"];
 

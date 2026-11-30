@@ -40,6 +40,33 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   RAM deleted-digest set of the last 256 digests), and `put_frame`. A cell is
   deleted only if its frame returned `Accepted`, its digest is in the set, or
   the envelope refused it; never on `NoTag`, `Kept` or `NotCommitted`.
+- Unit S1-REST (2026-11-30, AI-written, not reviewed; speedrun, to be
+  hardened): `QueueClient::close` and `destroy` (draft 4.2, 4.3; NOQUEUE after
+  its own DESTROY is done), and `CycleReport` now carries `remaining_s`,
+  `expired_total` and the count of cells fetched.
+- `control`: the mailbox control message DESCRIPTOR and NONE (draft 2.1), its
+  checks in the order of 2.2 (D-01, D-02), and the state digest. The digest's
+  SHA-256 domain `cairn/v1/mbx/state` is the draft's (ruling proposal P1); no
+  ruling has adopted it yet.
+- `layer`: one session's mailbox layer over a `Region`. The session record of
+  draft 7.4 (strict decode: an unreadable record is refused, never reset), the
+  accepting rules of 2.3 (own rollback D-05, D-03 for an older generation or an
+  equal one with other fields, D-06; the sender never goes back), queue
+  creation with `create_attempts` committed before every retry (4.1, Q-08,
+  Q-09), rotation with a bounded overlap (6.3: M1, M2 with the old queue in
+  `Overlap`; CLOSE once the peer acknowledged the new generation or 72 hours
+  passed, M5; `Destroying` only when a FETCH finds the closed queue empty, M6;
+  DESTROY and erasure, M7), Q-07 (`expired_seen` committed after it is shown),
+  and the sender's `put` (expired `not_after`, Q-02 unusable mark, quota, frame
+  too long: the frame waits).
+- `invite`: remote single-use invitations (draft section 11, AI-drafted
+  2026-11-30): the token, the inviter's record committed before the token is
+  handed out, the attempt counter committed before the secret is given, single
+  use committed before the new session, expiry and the attempt limit erasing the
+  secret, and `pair_start`, which puts the invitation secret into the existing
+  `PAIR_START` as the optical secret `os` (no change to `cairn-core`).
+- `trust`: the five trust states and the transitions of draft 11.3.
+- The Stage 1 exit test is `crates/cairn-relay/tests/s1_exit.rs`.
 
 ## What it does not give
 
@@ -54,11 +81,31 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   the caller gives. Every FETCH and DELETE carries `recv_cap` in the clear, so
   anyone on the path between client and relay can read every cell's ciphertext
   and delete every cell, and every PUT carries `send_cap`.
-- **No control messages, descriptors or generations**: the caller installs the
-  queue identifiers and `queue_secret`.
-- **No rotation, no CLOSE or DESTROY, no retention or lifetime handling, no
-  mailbox region and no point M8**: the delete list is RAM only, so a cell
-  accepted just before a power loss stays at the relay (draft 4.6 "Residue").
+- **Control messages are not sent through the session**: `send_control`, type
+  0x02 and feature bit 0 (draft 1.1, 1.2) are not in the core, so the layer
+  builds and accepts control messages but the caller carries them. No resend
+  intervals, no "answer owed" mark, no RAM send queue (7.2), no outbox carrier
+  bit (7.1, needs the C9 re-freeze of P11).
+- **No point M8**: the delete list is RAM only, so a cell accepted just before a
+  power loss stays at the relay (draft 4.6 "Residue") until retention erases it,
+  and is then reported "may have been lost" (over-report, never under-report).
+  Such a cell in a closed queue also keeps that queue (and so the next planned
+  rotation) waiting until retention, because a closed queue is destroyed only
+  when found empty (a kept frame may still be needed).
+- **Not built in the layer**: withdrawal (M4), forced rotation after NOQUEUE on
+  FETCH (Q-05, Q-10; such a NOQUEUE is a `BadResponse`), a deleted or replaced
+  session (M9, M10, draft 7.6), D-09, D-10 (the sender does not compare
+  `cell_len` with the peer's statement; a frame too long waits), the pin and
+  KEY_REQUEST (Q-11), and the region marker and `cairn_store::Store` binding of
+  7.4 (the layer takes any `Region`).
+- **Invitations**: the root's mode byte is the optical one, so a remote pairing
+  is not distinguished from an in-person one in the derivation (draft 11.1,
+  "Open gap"); only the trust state holds it, and where that state is stored is
+  not defined. Pairing flights between remote devices (the rendezvous queues)
+  are not built, so no remote pairing has been run end to end.
+- **The exit test uses a model core**, not paired `cairn-core` nodes: the real
+  core's dispositions are tested by S1-U1a and the `cairn-accept` internet
+  cells.
 - **The relay sees who writes to which queue, and when**, and that a put repeats
   an earlier one (deterministic cells). It compares verifiers, not capabilities:
   it never holds a capability, only the hash of one.
@@ -67,8 +114,9 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   target in `stages/02_build/loop/s1/progress.md` lists them), so they stay
   public; no other caller uses them (review S1B-9).
 - A malicious relay can still withhold, reorder or erase cells.
-- No Q-02 to Q-05 handling: a NOQUEUE, BUSY or RATE answer to a FETCH or DELETE
-  is a `BadResponse`; a PUT reports them as `PutOutcome`.
+- No Q-04 or Q-05 handling in `QueueClient::poll`: a NOQUEUE, BUSY or RATE answer
+  to a FETCH or DELETE is a `BadResponse`; a PUT reports them as `PutOutcome`,
+  and the layer's `put` turns NOQUEUE into the Q-02 mark.
 
 ## Dependencies (one line each)
 

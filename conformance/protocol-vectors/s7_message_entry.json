@@ -1,0 +1,91 @@
+{
+ "spec": "cairn-wire-v0.3",
+ "section": "§7",
+ "kind": "message_entry",
+ "source": {
+  "generator": "conformance/protocol-vectors/gen_vectors.py; python 3.11.15 hashlib and hmac; cryptography 44.0.0 (AES-256-GCM-SIV, X25519)",
+  "spec_sha256": "24c5da1cfc63bf0143a427385de54cbe8d01ad7e75f95f7a19009cc9de11a894"
+ },
+ "vectors": [
+  {
+   "id": "message-entry-j0-i0",
+   "inputs": {
+    "chain_key": "0daf76efedbba68b3e20ffb49402b818fc3ef93afac842d0472d560b21c37428",
+    "j": 0,
+    "i": 0
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "bk_j": "0daf76efedbba68b3e20ffb49402b818fc3ef93afac842d0472d560b21c37428",
+     "bk_next": "25bd175a09f59d7dd5072d59622c35ccf8cf74e70fa3539413bff553783af18a",
+     "entry": {
+      "key": "bbf5976f0b5f433e0f9cb7d76232e63f5b188f269bc6c182199eefe48247bc89",
+      "nonce": "8bb0c91984465a9e64ce79d0",
+      "tag": "c0822679"
+     }
+    }
+   }
+  },
+  {
+   "id": "message-entry-j0-i31",
+   "inputs": {
+    "chain_key": "0daf76efedbba68b3e20ffb49402b818fc3ef93afac842d0472d560b21c37428",
+    "j": 0,
+    "i": 31
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "bk_j": "0daf76efedbba68b3e20ffb49402b818fc3ef93afac842d0472d560b21c37428",
+     "bk_next": "25bd175a09f59d7dd5072d59622c35ccf8cf74e70fa3539413bff553783af18a",
+     "entry": {
+      "key": "e6c61a20a100daab1d4092173d69ac326ffa125dfb055a0b120df53cdacab7ea",
+      "nonce": "293ed2bebd8d122903ad3de1",
+      "tag": "e316ad15"
+     }
+    }
+   }
+  },
+  {
+   "id": "message-entry-j1-i0",
+   "inputs": {
+    "chain_key": "0daf76efedbba68b3e20ffb49402b818fc3ef93afac842d0472d560b21c37428",
+    "j": 1,
+    "i": 0
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "bk_j": "25bd175a09f59d7dd5072d59622c35ccf8cf74e70fa3539413bff553783af18a",
+     "bk_next": "9205dd91fcb9bca66bf7fdc9fe2adb27ae0251e57c5ca3a9f1128d2378b70b8b",
+     "entry": {
+      "key": "8e60cc9a9e9162eff1f2b63beebedda5d4d2a3086e599d5844a87c00e3bd7d2f",
+      "nonce": "1e636a88d60ede8af4d4e019",
+      "tag": "afb36764"
+     }
+    }
+   }
+  },
+  {
+   "id": "message-entry-j5-i17",
+   "inputs": {
+    "chain_key": "0daf76efedbba68b3e20ffb49402b818fc3ef93afac842d0472d560b21c37428",
+    "j": 5,
+    "i": 17
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "bk_j": "b7ab93ece7eba3d9cfb7f6dc4342574b8bc27b9e10e8550063a42fdaa6b3720b",
+     "bk_next": "2ebd1495031184916ad8fd8fb9af082c80fce4ecd22865cbd1cd0632a49aed18",
+     "entry": {
+      "key": "6872f956a4f6adda2b64258937c4321aeed3a3e79438b44d791beb8e7d5e82a1",
+      "nonce": "5e255281967134259f0ba7db",
+      "tag": "4653161e"
+     }
+    }
+   }
+  }
+ ]
+}

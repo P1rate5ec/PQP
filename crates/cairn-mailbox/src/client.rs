@@ -69,6 +69,13 @@ pub struct CycleReport {
     pub deleted: usize,
     /// Cells refused by an E-row in this cycle.
     pub envelope_refused: usize,
+    /// Cells the relay returned in this cycle (0 with `Drained`: the queue
+    /// held no cell when the cycle began, unit S1-REST).
+    pub fetched: usize,
+    /// `remaining_s` of the last CELLS answer (draft 4.4); `None` if none came.
+    pub remaining_s: Option<u32>,
+    /// `expired_total` of the last CELLS answer (draft 4.3, Retention).
+    pub expired_total: Option<u32>,
 }
 
 /// Why a poll or put stopped without a complete result.
@@ -94,6 +101,9 @@ pub struct QueueClient {
     max_cells: u8,
     deleted: VecDeque<[u8; 32]>,
 }
+
+/// One CELLS answer: the cells (seq, cell), `remaining_s`, `expired_total`.
+type Page = (Vec<(u64, Vec<u8>)>, u32, u32);
 
 /// One cell of a page that opened and waits for the core.
 struct Candidate {
@@ -128,6 +138,9 @@ impl QueueClient {
             end: CycleEnd::NotServed,
             deleted: 0,
             envelope_refused: 0,
+            fetched: 0,
+            remaining_s: None,
+            expired_total: None,
         };
         // Step 1: a queue of a session the node does not serve is not fetched.
         if !core.serves(self.queue.session) {
@@ -137,7 +150,10 @@ impl QueueClient {
         let mut after_seq = 0u64;
         // Step 2: pages, until one returns no cell.
         for _ in 0..MAX_PAGES_PER_CYCLE {
-            let page = self.fetch_page(link, after_seq)?;
+            let (page, remaining_s, expired_total) = self.fetch_page(link, after_seq)?;
+            report.remaining_s = Some(remaining_s);
+            report.expired_total = Some(expired_total);
+            report.fetched += page.len();
             let Some((last_seq, _)) = page.last() else {
                 return Ok(report);
             };
@@ -151,11 +167,7 @@ impl QueueClient {
     }
 
     /// One FETCH, with the response checks of draft 8.3 Q-01 and Q-06.
-    fn fetch_page(
-        &self,
-        link: &mut dyn Transport,
-        after_seq: u64,
-    ) -> Result<Vec<(u64, Vec<u8>)>, ClientError> {
+    fn fetch_page(&self, link: &mut dyn Transport, after_seq: u64) -> Result<Page, ClientError> {
         let mut request = wire::fetch_request(
             &self.queue.recv_id,
             self.queue.recv_cap.expose(),
@@ -165,8 +177,11 @@ impl QueueClient {
         let answer = link.exchange(&request);
         request.zeroize();
         let answer = answer?;
-        let Ok(Response::Cells { cells, .. }) =
-            wire::parse_response(&answer, self.queue.shape.cell_len)
+        let Ok(Response::Cells {
+            cells,
+            remaining_s,
+            expired_total,
+        }) = wire::parse_response(&answer, self.queue.shape.cell_len)
         else {
             return Err(ClientError::BadResponse);
         };
@@ -182,7 +197,7 @@ impl QueueClient {
             }
             floor = *seq;
         }
-        Ok(cells)
+        Ok((cells, remaining_s, expired_total))
     }
 
     /// Steps 3 to 6 for one page. Returns true when a frame came back
@@ -284,6 +299,45 @@ impl QueueClient {
             self.deleted.push_back(*digest);
         }
         Ok(())
+    }
+
+    /// CLOSE (draft 4.2, 4.3): the relay refuses every later PUT; FETCH and
+    /// DELETE still work. `Ok` only on DONE, which the relay sends after its
+    /// commit; CLOSE is idempotent.
+    ///
+    /// # Errors
+    /// `Link` when the request or its answer was lost; `BadResponse` for any
+    /// other answer (NOQUEUE included: the queue is not known to be closed).
+    pub fn close(&self, link: &mut dyn Transport) -> Result<(), ClientError> {
+        let mut request = wire::close_request(&self.queue.recv_id, self.queue.recv_cap.expose());
+        let answer = link.exchange(&request);
+        request.zeroize();
+        match wire::parse_response(&answer?, self.queue.shape.cell_len) {
+            Ok(Response::Done { n: 0 }) => Ok(()),
+            _ => Err(ClientError::BadResponse),
+        }
+    }
+
+    /// DESTROY (draft 4.2, 4.3): the relay erases the queue and every cell.
+    /// `Ok` on DONE and on NOQUEUE ("the client treats NOQUEUE after its own
+    /// DESTROY as done", draft 4.3).
+    ///
+    /// # Errors
+    /// `Link` when the request or its answer was lost; `BadResponse` otherwise.
+    pub fn destroy(&self, link: &mut dyn Transport) -> Result<(), ClientError> {
+        let mut request = wire::destroy_request(&self.queue.recv_id, self.queue.recv_cap.expose());
+        let answer = link.exchange(&request);
+        request.zeroize();
+        match wire::parse_response(&answer?, self.queue.shape.cell_len) {
+            Ok(Response::Done { n: 0 } | Response::NoQueue) => Ok(()),
+            _ => Err(ClientError::BadResponse),
+        }
+    }
+
+    /// The queue's receive identifier.
+    #[must_use]
+    pub fn recv_id(&self) -> [u8; 16] {
+        self.queue.recv_id
     }
 
     /// Whether the digest is in the deleted-digest set.

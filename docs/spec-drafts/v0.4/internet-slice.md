@@ -745,3 +745,84 @@ Each item is a proposal for the owner (frozen v0.3) or the controller (the C8 dr
 - **P10, C8 §7.8.5 "Over the open pairing link".** Extend from "every frame the node's periodic poll releases" to also the mailbox layer's control frames of the same poll.
 - **P11, R7-C9 (the outbox's carrier rule).** `Carriers::MAILBOX = 0x02` is accepted (§7.1). Round 1 cited it as "R7-C9 O-9"; O-9 is a row of `u6_outbox_design.md` (line 182), not of the ruling, and the rule is also enforced by the frozen unit `c9_accept_commits_before_the_core_is_asked` (`conformance/tests/c9/units.rs` lines 761 to 767: `MESH | 0x02` is refused with `DeliveryError::Carrier`) and by `record::decode_hot`, which refuses any stored `carriers` other than `MESH` (`crates/cairn-delivery/src/record.rs` lines 129 to 131), so a region written with the new bit is unreadable by an older build (S1D-7). **P11 therefore re-freezes the C9 oracle**: it is done in plan unit S1-U6 only, after a session that does not implement it re-freezes `ORACLE_c9` with this proposal as the reason and the controller decides the outbox record format (a new region format version, or an older build that refuses such a region as unavailable). Until then the unit stops as "Blocked: needs a human". Plan unit S1-U1 uses `Carriers::MESH` as a stand-in bit and changes no outbox record or frozen C9 unit.
 - **Not amended:** v0.3 §8 (the mailbox region is not session state, the R7-C9 item 2 precedent); v0.3 §6 (pairing untouched); v0.3 §7.1 frame types (no new type); v0.3 §7.6 (R7-C7 is used as adopted).
+
+## 11. Remote single-use invitations and the five trust states (AI-drafted, 2026-11-30)
+
+**Status: AI-drafted on 2026-11-30 by build unit S1-REST, under the owner's speedrun rulings of that day; no human review, no human cryptographer.** The design note (section 7) outlines remote invitations and leaves them to owner question O10, which is not decided. This section is the minimal definition the build follows, so that the P=QP plan's Stage 1 item ("remote single-use invitations with attempt limits and the five trust states") has a text; it is reversible and changes nothing above it. Policy values are Decision (v0.4 draft). It does not define how pairing flights travel between remote devices (the outline's rendezvous queues): that is not built.
+
+### 11.1 Invitation
+
+- **Issue.** The inviter draws `invite_id` (16 bytes) and `invite_secret` (32 bytes) through the node's checked source (§1.3), sets `not_after` (u32 seconds, as §2.1) and `max_attempts` (1 to 255; Decision (v0.4 draft): 3), and commits the invitation record (11.2) in its own region **before** the token is handed out. The token goes to the invitee over a channel the two people already use. Shown with it: anyone who reads the token can pair in the invitee's place until it is used, expires or is exhausted.
+- **Bound into the pairing root.** Both devices start the v0.3 §6 pairing with `invite_secret` as the optical secret `os`: through the existing pairing interface (`PAIR_START` in optical mode), with no change to the core. `os` is a component of `RK0` (v0.3 §6.3), so a pairing in which the two sides hold different secrets fails key confirmation (P-07) and derives no session. No frozen derivation, label, mode value or flight changes. **Open gap:** the mode byte bound into the root is the optical one, so the root does not tell a remote pairing from an in-person one; the outline's new mode value needs a frozen-text amendment, which is the owner's. Until then the difference is held only in the trust state (11.3), which is never raised silently.
+- **An attempt.** For each pairing attempt that names an invitation, the inviter checks, in this order, the first failing check deciding the row (11.4): the id is its invitation's (compared in constant time), else I-01; the invitation is not used, else I-02; the clock is not past `not_after`, else I-03 (the secret is erased and the record committed `Expired`); fewer than `max_attempts` attempts were made, else I-04. Then it **commits `attempts` + 1 before it answers**, that is before `invite_secret` is given to the pairing. A refused commit is I-05 and gives nothing.
+- **Single use.** When the pairing's key confirmation has succeeded, and before the new session is committed (v0.3 §6.4, the commit whose failure is P-15), the inviter commits the invitation `Used` with its secret erased. A power loss after that commit and before the session's leaves a used invitation and no session: the invitation is lost, never used twice. A refused commit is I-05 and the pairing must not complete.
+- **A failed attempt** stays counted. When `attempts` reaches `max_attempts`, the secret is erased and the record committed `Exhausted`.
+- The invitee erases its token when the pairing completes or fails; single use is enforced at the inviter.
+
+### 11.2 Frames
+
+#### Frame: invitation token
+
+| Field | Bytes | Description |
+|---|---|---|
+| version | 1 | 0x01 |
+| invite_id | 16 | Random, drawn by the inviter |
+| invite_secret | 32 | Random, drawn by the inviter; the optical secret `os` of the pairing |
+| not_after | 4 | u32 seconds since 1970-01-01T00:00:00Z; not 0 |
+
+Total: 53
+
+Arithmetic: 1 + 16 + 32 + 4 = 53.
+
+#### Frame: invitation record
+
+| Field | Bytes | Description |
+|---|---|---|
+| version | 1 | 0x01 |
+| invite_id | 16 | |
+| state | 1 | 0x01 Open, 0x02 Used, 0x03 Exhausted, 0x04 Expired |
+| attempts | 1 | u8, attempts counted |
+| max_attempts | 1 | u8, 1 to 255 |
+| not_after | 4 | u32 |
+| invite_secret | 32 | The secret while Open; all zero otherwise |
+
+Total: 56
+
+Arithmetic: 1 + 16 + 1 + 1 + 1 + 4 + 32 = 56. A record that does not decode exactly is unreadable and the invitation is refused (fail closed), never reset.
+
+### 11.3 Trust states
+
+Five states, shown per session, never raised silently, and `authenticated` is never shown as equal to an in-person pairing.
+
+| State | Meaning |
+|---|---|
+| invited | An invitation exists for this contact; nothing is paired |
+| authenticated | Paired through an invitation; the root holds the invitation secret |
+| verified | Paired in person, or confirmed later in person or by SAS |
+| changed | The peer's fingerprint changed: a new pairing replaced the session |
+| revoked | Deleted, or the invitation expired, was exhausted or was cancelled. Terminal |
+
+| From | Event | To |
+|---|---|---|
+| none | invitation issued | invited |
+| none | paired in person (optical or sas mode) | verified |
+| invited | paired through the invitation | authenticated |
+| changed | paired through an invitation | authenticated |
+| authenticated, changed | confirmed in person or by SAS (the user's action) | verified |
+| authenticated, verified | the peer's fingerprint changed | changed |
+| invited, authenticated, verified, changed | revoked, deleted, or the invitation expired, was exhausted or cancelled | revoked |
+
+Any other pair is refused and the state does not change.
+
+### 11.4 Failure rows
+
+Every row refuses and gives nothing (R9).
+
+| ID | Where | Condition | Action | State change |
+|---|---|---|---|---|
+| I-01 | 11.1 | The attempt names another invitation | Refuse | None |
+| I-02 | 11.1 | The invitation is used | Refuse | None |
+| I-03 | 11.1 | The clock is past `not_after` | Refuse; show "the invitation expired" | Secret erased, `Expired` |
+| I-04 | 11.1 | `attempts` reached `max_attempts` | Refuse; show the count of failed attempts | Secret erased, `Exhausted` |
+| I-05 | 11.1 | The inviter's commit is refused | Refuse; the pairing does not go on | None |
+| I-06 | 11.2 | A token or record that is not exactly its frame (length, version, `not_after` 0, state, `max_attempts` 0) | Refuse | None |

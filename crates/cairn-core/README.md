@@ -138,3 +138,4 @@ cargo clippy -p cairn-core --all-targets --features pairing,test-hooks --locked 
 | `cairn-store` =0.0.0 | The session commits hot and cold records through it. |
 | `zeroize` =1.9.2 | Wipes entry nonces and tags, derived keys, record buffers and plaintext copies. Same crate the primitives use. |
 | `cairn-sim` =0.0.0 (dev only) | The test phone that signs certificates for the pairing tests; signing keys stay out of this crate. |
+| `serde_json` (dev only) | Reads the spec §16 protocol vectors of `conformance/protocol-vectors/` in `tests/protocol_vectors.rs`; already a dev-dependency of `cairn-primitives`. |

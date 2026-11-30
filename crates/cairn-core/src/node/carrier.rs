@@ -471,7 +471,15 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             return;
         }
         let peer = session.peer();
+        // M-08: a promotion commit that stops the store is shown by this tick
+        // (ruling of 2026-11-30). A refusal was shown by the call that
+        // accepted the frame, and a store already stopped by the call that
+        // stopped it: both stay silent here.
+        let running = self.store.poisoned().is_none();
         if self.finish_promotion(index).is_err() {
+            if running && self.store.poisoned().is_some() {
+                outputs.push(shown(peer, Status::StoreError));
+            }
             return;
         }
         self.show_promotion(index, peer, outputs);

@@ -1,4 +1,4 @@
-.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo
+.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -175,3 +175,46 @@ accept-smoke:
 
 accept:
 	$(ACCEPT) --suite accept
+
+# Stage 0 exit gate (plan U11; docs/RESUME.md items 4 to 6). AI-written, no
+# human review. `accept-heldout`: the cells of `accept` from the six held-out
+# base seeds of crates/cairn-accept/heldout_seeds.txt (drawn 2026-11-30, never
+# run by an implementer), no known list, no last merged figure: exit 0 only
+# when every cell is clean; any violation, a never-read case included, is 1.
+accept-heldout:
+	$(ACCEPT) --suite heldout
+
+# The 10,000-per-cell run (RESUME item 5): one cell at a time, the base seeds of
+# the run of 2026-11-29. The judgment: any violation of any kind fails the run,
+# a never-read case included, so a cell passes only at exit 0 (3 is a fail
+# here). Every cell runs even after one fails, so the four cells' figures and
+# probe waits are all printed. ACCEPT_LOCK prefixes each cell, so each takes
+# the machine lock for itself:
+#   make accept-10k ACCEPT_LOCK="lockf -k /tmp/agent-team-gate.lock"
+ACCEPT_LOCK ?=
+ACCEPT_10K_CELLS = 1000000:20:independent 2000000:20:bursty 3000000:40:independent 4000000:40:bursty
+
+accept-10k:
+	@status=0; \
+	for cell in $(ACCEPT_10K_CELLS); do \
+		seed=$${cell%%:*}; rest=$${cell#*:}; loss=$${rest%%:*}; model=$${rest#*:}; \
+		echo "accept-10k: cell $$cell"; \
+		$(ACCEPT_LOCK) $(ACCEPT) --conversations 10000 --base-seed $$seed --loss $$loss --model $$model; \
+		code=$$?; \
+		echo "accept-10k: cell $$cell exit $$code"; \
+		if [ $$code -ne 0 ]; then status=1; fi; \
+	done; \
+	echo "accept-10k: exit $$status (a cell passes only at exit 0)"; \
+	exit $$status
+
+# The planted-fault run (plan U11): faults A01 to A28 of the M7 reviews, each
+# applied in turn to a copy of the committed tree; the gate (accept-smoke, the
+# cairn-core tests, conformance-done) must catch every one, and the clean tree
+# must pass it. A missed fault, or one that no longer applies, fails the run.
+# Hours of building: run it alone under the machine lock. `planted-faults-check`
+# only checks that every fault still applies (seconds). See the script's header.
+planted-faults:
+	python3.11 scripts/planted_faults.py run
+
+planted-faults-check:
+	python3.11 scripts/planted_faults.py check
