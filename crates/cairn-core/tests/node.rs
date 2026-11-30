@@ -70,6 +70,8 @@ fn rng_startup_failure_blocks_key_generation_and_messaging_continues() {
         Some(CoreError::Reject(FailureId::P10))
     );
     feed(&mut r, &frames(&out));
+    // D-BOOT (owner's ruling 2026-11-30): the boot's statement is acknowledged first.
+    complete_exchange(&mut i, &mut r, 0);
     let sent = i.send(&fp(2), b"still works").unwrap();
     let got = feed(&mut r, &frames(&sent));
     assert_eq!(delivered(&got), vec![(fp(1), b"still works".to_vec())]);
@@ -143,6 +145,11 @@ fn a_held_boot_resync_precedes_the_first_message() {
     let (mut i, out) = reboot(i, 2);
     let first = carriers(&out);
     assert_eq!(first.len(), 1);
+    // D-BOOT (owner's ruling 2026-11-30): the peers' acknowledgements of the boot's
+    // statement (generation 2), played by hand, open the gates.
+    for r in 2..4u8 {
+        feed(&mut i, &[forged_statement_after(Role::R, 1, r, 1, 2)]);
+    }
     let other = if first[0].0 == fp(2) { fp(3) } else { fp(2) };
     let sent = carriers(&i.send(&other, b"m").unwrap());
     assert_eq!(sent.len(), 2);

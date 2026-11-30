@@ -114,7 +114,8 @@ fn a_k08_acknowledgement_leaves_acked_alone_and_the_session_loads() {
     let caps = i
         .capabilities(&fp(2))
         .expect("the session still loads after K-08");
-    assert_eq!((caps.own_generation, caps.acked), (1, 0));
+    // D-BOOT: a boot after a sealed statement states generation + 1.
+    assert_eq!((caps.own_generation, caps.acked), (2, 0));
 }
 
 /// K-08 at load (draft §7.8.5 "Change"): a session whose own generation is

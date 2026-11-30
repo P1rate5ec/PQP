@@ -8,8 +8,9 @@ mod caps_support;
 
 use cairn_core::session::{ChainRole, SessionState};
 use cairn_core::{
-    codec, resync_entry, seal_frame, CoreError, EntryRef, FailureId, FullSeed, HaltCause, NoAudit,
-    Plain, RatchetState, Released, ResyncFields, Role, Session, Skipped, MESHTASTIC,
+    codec, resync_entry, seal_frame, CapsFailure, CoreError, EntryRef, FailureId, FullSeed,
+    HaltCause, NoAudit, Plain, RatchetState, Released, ResyncFields, Role, Session, Skipped,
+    MESHTASTIC,
 };
 use cairn_primitives::{x25519, CheckedEntropy, Entropy, PrimError, SecretBytes};
 use cairn_store::mem::MemMedium;
@@ -263,13 +264,24 @@ fn load_resumes_at_the_leased_block_in_every_epoch() {
             false => Side::new(Role::R),
             true => stepped_to_one().1,
         };
-        let (mut side, mut twin) = (pair(), pair());
+        // D-BOOT (owner's ruling 2026-11-30): the rebooted side needs its peer to
+        // acknowledge the boot's statement before it may send; so it has a real peer.
+        let (mut side, mut peer) = match stepped {
+            false => (Side::new(Role::R), Side::new(Role::I)),
+            true => {
+                let (i, r) = stepped_to_one();
+                (r, i)
+            }
+        };
+        let mut twin = pair();
         let mut tags = Vec::new();
         while tags.len() < 33 {
             tags.push(twin.send(b"body").last().unwrap()[1..5].to_vec());
         }
         for tag in &tags[..3] {
-            assert_eq!(side.send(b"body").last().unwrap()[1..5], tag[..]);
+            let frames = side.send(b"body");
+            assert_eq!(frames.last().unwrap()[1..5], tag[..]);
+            peer.take(&frames);
         }
         assert_eq!(side.stored().hot.send.send_lease(), 1, "stepped {stepped}");
         let blank = Store::format_keeping(MemMedium::new(8, 16), &mut side.rng).unwrap();
@@ -290,8 +302,43 @@ fn load_resumes_at_the_leased_block_in_every_epoch() {
         assert_eq!(released.frames.len(), 1, "stepped {stepped}");
         assert_eq!(released.frames[0][0], 0x05, "stepped {stepped}");
         assert_eq!(side.stored().hot.send.send_lease(), 2, "stepped {stepped}");
+        // D-BOOT (owner's ruling 2026-11-30): the send is refused (K-09) until the
+        // peer acknowledges the boot's statement; the refusal writes nothing.
+        let before = side.stored();
+        assert!(matches!(
+            side.session.send_message(
+                &mut side.store,
+                b"after",
+                0,
+                &mut NoAudit,
+                Some(&mut side.rng)
+            ),
+            Err(CoreError::Capability(CapsFailure::K09))
+        ));
+        assert_eq!(
+            side.stored().hot.send.send_lease(),
+            before.hot.send.send_lease()
+        );
+        // The boot RESYNC, the statement and the peer's answer carried both ways.
+        peer.take(&released.frames);
+        let stated = side
+            .session
+            .poll(&mut side.store, 0, &mut NoAudit, Some(&mut side.rng))
+            .unwrap()
+            .frames;
+        // D-BOOT (owner's ruling 2026-11-30): the boot's statement now takes entry (1, 0)
+        // of the leased block; the message after the gate opens is the next entry.
+        assert_eq!(stated[0][1..5], tags[32], "stepped {stepped}: entry (1, 0)");
+        peer.take(&stated);
+        let answer = peer
+            .session
+            .poll(&mut peer.store, 0, &mut NoAudit, Some(&mut peer.rng))
+            .unwrap()
+            .frames;
+        side.take(&answer);
         let after = side.send(b"after");
         assert_eq!(after.len(), 1, "stepped {stepped}");
-        assert_eq!(after[0][1..5], tags[32], "stepped {stepped}: entry (1, 0)");
+        assert_ne!(after[0][1..5], tags[32], "stepped {stepped}: entry (1, 1)");
+        peer.take(&after);
     }
 }

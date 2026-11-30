@@ -160,6 +160,26 @@ impl Side {
         self.try_send(body, true).unwrap().frames
     }
 
+    /// D-BOOT (owner's ruling 2026-11-30): after a boot the session refuses user sends
+    /// (K-09) until the peer has acknowledged the boot's statement. A send that is
+    /// so refused must write nothing; the statement the poll then releases (the
+    /// boot RESYNC and the statement, the proposal when one is due) stands for it.
+    fn send_or_state(&mut self, body: &[u8]) -> Vec<Vec<u8>> {
+        let before = (self.encoded(), self.raw());
+        match self.try_send(body, true) {
+            Ok(released) => released.frames,
+            Err(CoreError::Capability(cairn_core::CapsFailure::K09)) => {
+                assert_eq!(
+                    before,
+                    (self.encoded(), self.raw()),
+                    "a K-09 refusal writes nothing"
+                );
+                self.poll().unwrap().frames
+            }
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+
     fn recv(&mut self, frame: &[u8]) -> Result<Released, CoreError> {
         self.session.on_frame(
             &mut self.store,
@@ -275,6 +295,44 @@ impl Side {
             .unwrap();
         self.reload()
     }
+}
+
+/// D-BOOT (owner's ruling 2026-11-30): carries both sides' polls and every reply both
+/// ways until quiet, so the statements of a boot are acknowledged and the gate is open.
+fn settle(a: &mut Side, b: &mut Side) {
+    // A frame the peer cannot open (M-03: lost earlier frames) is dropped, as on air.
+    fn give(x: &mut Side, frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        for frame in frames {
+            match x.recv(frame) {
+                Ok(released) => out.extend(released.frames),
+                Err(CoreError::Reject(FailureId::M03)) => {}
+                Err(other) => panic!("{other:?}"),
+            }
+        }
+        out
+    }
+    for _ in 0..40 {
+        if a.session.max_user_body().is_some() && b.session.max_user_body().is_some() {
+            return;
+        }
+        // Statements are resent every 60 s while a boot is owed.
+        a.ms += 60_000;
+        b.ms += 60_000;
+        let (to_b, to_a) = (a.poll().unwrap().frames, b.poll().unwrap().frames);
+        let (now_a, now_b) = (give(a, &to_a), give(b, &to_b));
+        let (more_b, more_a) = (give(a, &now_b), give(b, &now_a));
+        assert!(more_a.len() + more_b.len() < 8);
+    }
+}
+
+/// `settle` for the two sides of a conversation; the statements it carried were sealed
+/// and delivered there, so the audit trails of both are emptied.
+fn settle_pair(s: &mut [Side; 2]) {
+    let (a, b) = s.split_at_mut(1);
+    settle(&mut a[0], &mut b[0]);
+    a[0].audit.0.clear();
+    b[0].audit.0.clear();
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -750,11 +808,31 @@ fn a_proposal_for_an_epoch_already_held_is_refused() {
     commit_state(&mut i, &state);
     assert_eq!(i.session.view().ratchet, Some(RatchetState::Turn));
     let before = (i.encoded(), i.raw());
+    // D-BOOT (owner's ruling 2026-11-30): the reload is a boot, so the send is refused
+    // by K-09 first, writing nothing; S-02 cannot be acknowledged away, because the
+    // boot's own statement is the proposal, and the poll that composes it is refused.
     let error = i.try_send(b"proposal", true);
-    assert!(
-        matches!(error, Err(CoreError::Reject(FailureId::S02))),
-        "{error:?}"
-    );
+    if cfg!(feature = "test-hooks") {
+        // The legacy `Session::reload` is no boot: nothing is owed and S-02 answers.
+        assert!(
+            matches!(error, Err(CoreError::Reject(FailureId::S02))),
+            "{error:?}"
+        );
+    } else {
+        assert!(
+            matches!(
+                error,
+                Err(CoreError::Capability(cairn_core::CapsFailure::K09))
+            ),
+            "{error:?}"
+        );
+        assert_eq!(before, (i.encoded(), i.raw()));
+        let error = i.poll();
+        assert!(
+            matches!(error, Err(CoreError::Reject(FailureId::S02))),
+            "{error:?}"
+        );
+    }
     assert_eq!(before, (i.encoded(), i.raw()));
     assert_eq!(roles(&i.stored()), [(ChainRole::Ahead, 1)]);
 }
@@ -777,7 +855,8 @@ fn an_advance_by_two_epochs_retains_the_chain_between() {
     let second = until_proposal_from(&mut r, &mut i);
     i.take(&second);
     assert_eq!(i.session.view().cs, 2);
-    let two = i.send(b"under two").last().unwrap().clone();
+    // D-BOOT (owner's ruling 2026-11-30): I was reloaded too; its first frame under 2 is its statement.
+    let two = i.send_or_state(b"under two").last().unwrap().clone();
     assert_eq!(r.stored().hot.recv.epoch(), 0);
     r.recv(&two).unwrap();
     assert_eq!(r.stored().hot.recv.epoch(), 2);
@@ -788,12 +867,14 @@ fn an_advance_by_two_epochs_retains_the_chain_between() {
 
 /// R's next send is its proposal; nothing else of it is delivered first.
 fn until_proposal_from(r: &mut Side, i: &mut Side) -> Vec<Vec<u8>> {
-    let frames = r.send(b"two");
+    // D-BOOT (owner's ruling 2026-11-30): both sides were reloaded; R's first send
+    // after the boot is its statement, which is the proposal when R holds the turn.
+    let frames = r.send_or_state(b"two");
     if is_rk(&frames) {
         return frames;
     }
     i.take(&frames);
-    let frames = r.send(b"two again");
+    let frames = r.send_or_state(b"two again");
     assert!(is_rk(&frames));
     frames
 }
@@ -1036,8 +1117,15 @@ fn ten_steps_write_the_cold_record_thirty_times_and_erase_what_they_replace() {
         if expect_key {
             let at = (i.log_len(), r.log_len());
             let key = [0xA1 + absorbed as u8; 32];
-            i.queue_key(u64::from(absorbed + 1), key);
-            r.queue_key(u64::from(absorbed + 1), key);
+            // D-BOOT (owner's ruling 2026-11-30): a reload is a boot, and the boot's
+            // statement is owed until acknowledged. The proposer reloads here; the
+            // acceptor reloads just before it accepts, so each side's first frame
+            // after the boot is its statement (the proposal, for the proposer).
+            if step % 2 == 1 {
+                i.queue_key(u64::from(absorbed + 1), key);
+            } else {
+                r.queue_key(u64::from(absorbed + 1), key);
+            }
             // The fixture's own cold writes.
             events += i.cold_programs(at.0) + r.cold_programs(at.1);
         }
@@ -1049,7 +1137,7 @@ fn ten_steps_write_the_cold_record_thirty_times_and_erase_what_they_replace() {
         let mut proposal = None;
         for n in 0..40u8 {
             let before = (p.raw(), p.stored(), p.log_len());
-            let frames = p.send(&[step as u8, n, 1]);
+            let frames = p.send_or_state(&[step as u8, n, 1]);
             if is_rk(&frames) {
                 assert_eq!(p.cold_programs(before.2), 1, "step {step}: the proposal");
                 let (hot, cold) = p.raw();
@@ -1074,9 +1162,18 @@ fn ten_steps_write_the_cold_record_thirty_times_and_erase_what_they_replace() {
         events += 1;
         // A repeat writes none; the acceptance writes one.
         let at = p.log_len();
-        let repeat = p.send(&[step as u8, 99]);
+        // D-BOOT (owner's ruling 2026-11-30): after a boot the repeat is the statement's
+        // resend 60 s later (a poll), the gate being shut until the peer answers.
+        p.ms += 60_000;
+        let repeat = p.send_or_state(&[step as u8, 99]);
         assert!(is_rk(&repeat));
         assert_eq!(p.cold_programs(at), 0, "step {step}: the repeat");
+        let at_q = q.log_len();
+        if expect_key {
+            let key = [0xA1 + absorbed as u8; 32];
+            q.queue_key(u64::from(absorbed + 1), key);
+            events += q.cold_programs(at_q);
+        }
         let (before, at) = ((q.raw(), q.stored()), q.log_len());
         let old = before.1.cold.ratchet.as_ref().unwrap();
         let own = old.own.as_ref().unwrap();
@@ -1104,7 +1201,7 @@ fn ten_steps_write_the_cold_record_thirty_times_and_erase_what_they_replace() {
         q.take(&repeat);
         assert_eq!(q.cold_programs(at), 0, "step {step}: the repeat received");
         // The first frame under the new epoch switches the proposer.
-        let answer = q.send(&[step as u8, 50]);
+        let answer = q.send_or_state(&[step as u8, 50]);
         let (before, at) = (p.stored(), p.log_len());
         p.take(&answer);
         assert_eq!(p.cold_programs(at), 1, "step {step}: the switch");
@@ -1126,6 +1223,7 @@ fn ten_steps_write_the_cold_record_thirty_times_and_erase_what_they_replace() {
         q.take(&under);
         let (hot, _) = q.raw();
         assert!(!contains(&hot, before.hot.recv_rsk.expose()));
+        settle(&mut i, &mut r);
         assert_eq!((i.session.view().cs, r.session.view().cs), (step, step));
     }
     assert_eq!(absorbed, 3);
@@ -1347,6 +1445,7 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
                 let released = s[k].load();
                 net[peer].extend(released.frames.clone());
                 books.released(&mut s[k], &released, &at);
+                settle_pair(&mut s);
                 check_state(&s[k], &mut gone[k], &mut prev[k], &at);
                 continue;
             }
@@ -1360,6 +1459,9 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
                         let booted = x.queue_key(next_key, sha256(&[&next_key.to_be_bytes()]));
                         books.released(x, &booted, &at);
                         net[1 - j].extend(booted.frames);
+                    }
+                    settle_pair(&mut s);
+                    for (j, x) in s.iter().enumerate() {
                         check_state(x, &mut gone[j], &mut prev[j], &at);
                     }
                     next_key += 1;
@@ -1387,7 +1489,16 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
                     s[k].audit.0.is_empty(),
                     "{at}: sealed event of a failed call"
                 );
-                assert_eq!(before, s[k].encoded(), "{at}: {error:?} changed the state");
+                // D-BOOT (owner's ruling 2026-11-30): statements now flow, and a statement
+                // the receiver refuses (K-03: a repeat or an old one) is dropped with its
+                // entry consumed in a commit by design (draft 7.8.5: the commit that
+                // dropped a frame as a row). Nothing is delivered (it is an error), and
+                // RAM and store agree after it; every other error changes nothing.
+                if matches!(error, CoreError::Capability(cairn_core::CapsFailure::K03)) {
+                    assert_eq!(s[k].encoded(), s[k].raw(), "{at}: RAM and store");
+                } else {
+                    assert_eq!(before, s[k].encoded(), "{at}: {error:?} changed the state");
+                }
                 match error {
                     CoreError::Reject(FailureId::M03 | FailureId::M04) => {}
                     CoreError::Reject(FailureId::M08 | FailureId::M09) => {
@@ -1396,6 +1507,12 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
                     }
                     CoreError::Store(_) => books.refused += 1,
                     CoreError::Capped => {}
+                    // D-BOOT (owner's ruling 2026-11-30): a send after a reboot is refused
+                    // until the peer acknowledges the boot's statement; the refusal changed
+                    // nothing (asserted above) and the polls carry the statements.
+                    CoreError::Capability(
+                        cairn_core::CapsFailure::K09 | cairn_core::CapsFailure::K03,
+                    ) => {}
                     other => panic!("{at}: {other:?}"),
                 }
             }
@@ -1405,6 +1522,7 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
             let released = s[k].load();
             net[peer].extend(released.frames.clone());
             books.released(&mut s[k], &released, &at);
+            settle_pair(&mut s);
             check_state(&s[k], &mut gone[k], &mut prev[k], &at);
         } else {
             s[k].store.medium_mut().inner.fail_at(u64::MAX, false);
@@ -1428,6 +1546,14 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
                     released.frames
                 }
                 Err(CoreError::Capped) => s[k].poll().unwrap().frames,
+                // D-BOOT (owner's ruling 2026-11-30): the statement of a boot goes out by
+                // poll until the peer's answer reopens the gate.
+                Err(CoreError::Capability(cairn_core::CapsFailure::K09)) => {
+                    settle_pair(&mut s);
+                    let released = s[k].try_send(&body, true).unwrap();
+                    books.released(&mut s[k], &released, "end");
+                    released.frames
+                }
                 Err(other) => panic!("seed {seed} end {n}: {other:?}"),
             };
             last[k] = false;
@@ -1473,7 +1599,9 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
 fn seeded_conversations_keep_every_session_rule() {
     let (mut steps, mut faults, mut refused, mut rng_failed, mut bodies) = (0, 0, 0, 0, 0);
     for seed in 0..24u64 {
-        let (books, _) = conversation(0xC41B_0000 + seed, 700);
+        // D-BOOT (owner's ruling 2026-11-30): 2000 moves instead of 700, as sends after a
+        // reboot are refused until its statement is acknowledged; the floors are unchanged.
+        let (books, _) = conversation(0xC41B_0000 + seed, 2000);
         steps += books.steps;
         faults += books.faults;
         refused += books.refused;
