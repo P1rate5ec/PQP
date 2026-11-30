@@ -41,7 +41,8 @@ fn rotate(b: &mut Side, link: &mut InProcessLink, d: &mut Draws, lifetime_s: u32
 
 /// `to` accepts `from`'s current control message.
 fn tell(from: &Side, to: &mut Side) -> Result<cairn_mailbox::layer::Accepted, MbxError> {
-    to.mbx.accept_control(&mut to.region, &from.mbx.control_message())
+    to.mbx
+        .accept_control(&mut to.region, &from.mbx.control_message())
 }
 
 fn reboot(s: &mut Side, session: u32, now: u32) {
@@ -137,7 +138,11 @@ fn an_older_descriptor_after_a_newer_one_is_refused() {
         .iter()
         .map(|q| q.cells.len())
         .collect();
-    assert_eq!(held.last(), Some(&1), "the newest queue holds the cell: {held:?}");
+    assert_eq!(
+        held.last(),
+        Some(&1),
+        "the newest queue holds the cell: {held:?}"
+    );
 }
 
 #[test]
@@ -200,7 +205,9 @@ fn rotation_drains_the_old_queue_then_closes_and_destroys_it() {
         Put::Stored { dup: false }
     );
     // Both queues are fetched during the overlap.
-    b.mbx.poll(&mut b.region, &mut link, &mut core, T0 + 20).unwrap();
+    b.mbx
+        .poll(&mut b.region, &mut link, &mut core, T0 + 20)
+        .unwrap();
     assert_eq!(core.delivered, vec![0, 1, 2]);
     assert_eq!(
         b.mbx.queue_states(),
@@ -217,7 +224,9 @@ fn rotation_drains_the_old_queue_then_closes_and_destroys_it() {
     // The acknowledgement closes the old queue; the drain then destroys it.
     let mut polls = 0;
     while b.mbx.queue_states() != vec![QueueState::Live] {
-        b.mbx.poll(&mut b.region, &mut link, &mut core, T0 + 40).unwrap();
+        b.mbx
+            .poll(&mut b.region, &mut link, &mut core, T0 + 40)
+            .unwrap();
         polls += 1;
         assert!(polls < 5, "{:?}", b.mbx.queue_states());
     }
@@ -372,7 +381,11 @@ fn rotation_is_due_when_the_lifetime_left_is_below_the_margin() {
     rotate(&mut b, &mut link, &mut d, 8 * DAY, T0);
     let report = b.mbx.poll(&mut b.region, &mut link, &mut core, T0).unwrap();
     assert!(!report.rotation_due);
-    relay.lock().unwrap().advance_to(u64::from(DAY) + 1).unwrap();
+    relay
+        .lock()
+        .unwrap()
+        .advance_to(u64::from(DAY) + 1)
+        .unwrap();
     let report = b.mbx.poll(&mut b.region, &mut link, &mut core, T0).unwrap();
     assert!(report.rotation_due);
 }

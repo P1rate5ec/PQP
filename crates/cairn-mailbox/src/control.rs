@@ -135,7 +135,7 @@ impl MailboxState {
     }
 }
 
-fn write_addr(addr: &Addr, out: &mut Vec<u8>) {
+pub(crate) fn write_addr(addr: &Addr, out: &mut Vec<u8>) {
     match addr {
         Addr::V4(ip, port) => {
             out.push(ADDR_V4);

@@ -98,10 +98,10 @@ pub fn answer(r: &mut Relay<MemStore>, request: &[u8]) -> Response {
 
 // ------------------------------------------------- the session layer's helpers
 
-use cairn_mailbox::Disposition;
 use cairn_mailbox::control::Addr;
 use cairn_mailbox::layer::{Draw32, QueueConfig, Region, RegionError};
 use cairn_mailbox::CoreSink;
+use cairn_mailbox::Disposition;
 
 /// The mailbox region in memory: it survives a "reboot" (the test drops the
 /// layer and boots a new one from `durable`). It can refuse a commit, or lose
