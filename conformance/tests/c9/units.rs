@@ -159,6 +159,48 @@ fn cfg() -> OutboxConfig {
     OutboxConfig::new(MESHTASTIC)
 }
 
+/// D-BOOT (owner's ruling 2026-11-30, item 1): a node `i` just booted with
+/// `boot_out` and its peer `r` (`fp(2)`). The boot outputs reach `r`, then
+/// both tick, 60 s apart, every frame carried both ways, until `r`
+/// acknowledged `i`'s statement of the boot and `i`'s gate is open again.
+/// `r`'s deliveries are returned.
+fn open_gate_after_boot(i: &mut N, r: &mut N, boot_out: &[Output], start: u64) -> Vec<Vec<u8>> {
+    let mut got = Vec::new();
+    let mut for_r: Vec<Vec<u8>> = carrier_frames(boot_out);
+    let mut now = start;
+    for _ in 0..8 {
+        if i.max_user_body(&fp(2)).is_some() {
+            break;
+        }
+        for_r.extend(carrier_frames(&i.tick(now)));
+        for _ in 0..16 {
+            let mut for_i = Vec::new();
+            for frame in for_r.drain(..) {
+                for output in r.on_carrier(&frame) {
+                    match output {
+                        Output::Deliver { body, .. } => got.push(body),
+                        Output::Carrier { frame, .. } => for_i.push(frame),
+                        _ => {}
+                    }
+                }
+            }
+            for_i.extend(carrier_frames(&r.tick(now)));
+            for frame in for_i {
+                for_r.extend(carrier_frames(&i.on_carrier(&frame)));
+            }
+            if for_r.is_empty() {
+                break;
+            }
+        }
+        now += 60_000;
+    }
+    assert!(
+        i.max_user_body(&fp(2)).is_some(),
+        "D-BOOT: the gate did not open again"
+    );
+    got
+}
+
 fn carrier_frames(outputs: &[Output]) -> Vec<Vec<u8>> {
     outputs
         .iter()
@@ -522,6 +564,62 @@ impl World {
     fn tick(&mut self) {
         let out = self.i.tick(self.now);
         self.exchange(carrier_frames(&out));
+        self.answer_after_boot();
+    }
+
+    /// D-BOOT (owner's ruling 2026-11-30, item 1; draft §7.8.5 "After a
+    /// boot"): after a reboot of I, I's sends are refused (K-09) until a peer
+    /// acknowledges I's statement of that boot. Statements leave only at a
+    /// tick, so while a gate of I is shut after the exchange was once
+    /// completed (R holds a statement of I: a reboot shut it), every receiver
+    /// ticks too and its frames are carried both ways (as `exchange_caps`
+    /// does). Before the first exchange, or with every gate open, nothing
+    /// changes.
+    fn answer_after_boot(&mut self) {
+        let exchanged = self
+            .r
+            .capabilities(&fp(1))
+            .is_some_and(|c| c.peer.is_some());
+        if !exchanged || self.gates_open() {
+            return;
+        }
+        let mut answers = carrier_frames(&self.r.tick(self.now));
+        if let Some(r2) = self.r2.as_mut() {
+            answers.extend(carrier_frames(&r2.tick(self.now)));
+        }
+        let mut back = Vec::new();
+        for frame in answers {
+            for output in self.i.on_carrier(&frame) {
+                if let Output::Carrier { frame, .. } = output {
+                    back.push(frame);
+                }
+            }
+        }
+        self.exchange(back);
+    }
+
+    /// D-BOOT: tick (I, then every receiver while a gate of I is shut) until
+    /// every gate of I is open again after a reboot: I's statement of the
+    /// boot acknowledged. At most 8 ticks, 60 s apart (the statement's base
+    /// interval, draft §7.8.5).
+    fn open_gates_after_boot(&mut self) {
+        for _ in 0..8 {
+            if self.gates_open() {
+                return;
+            }
+            self.tick();
+            self.now += 60_000;
+        }
+        assert!(self.gates_open(), "D-BOOT: I's gates did not open again");
+    }
+
+    /// Every session of I that is Paired has its exchange gate open.
+    fn gates_open(&self) -> bool {
+        self.i
+            .sessions()
+            .iter()
+            .filter(|row| row.status == SessionStatus::Paired)
+            .all(|row| self.i.max_user_body(&row.peer).is_some())
     }
 
     /// R7-C8 adjustment: complete the capability exchange (draft §7.8.5) as
@@ -1244,6 +1342,7 @@ pub fn c9_capped_session_keeps_the_body_and_sends_it_after_recovery() {
     }
     assert!(!row(&w.i, fp(2)).capped(), "premise: I released");
     assert!(w.got.is_empty(), "nothing was sent while capped");
+    w.open_gates_after_boot();
     let pumped = w.pump();
     assert_eq!(pumped.error, None);
     assert_eq!(event_ids(&pumped.events), vec![id]);
@@ -1590,7 +1689,7 @@ pub fn c9_a_region_that_is_not_an_outbox_is_refused() {
         SessionStatus::Paired,
         "the session stays"
     );
-    let mut delivered = Vec::new();
+    let mut delivered = open_gate_after_boot(&mut i, &mut r, &boot_out, 0);
     let mut frames = carrier_frames(&boot_out);
     frames.extend(carrier_frames(&ok(i.send(&fp(2), b"after"), "I sends")));
     for frame in frames {
