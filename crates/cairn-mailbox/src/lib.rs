@@ -1,9 +1,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Experimental mailbox client of the Cairn internet slice (plan unit S1-U1).
+//! Experimental mailbox client of the Cairn internet slice (plan units S1-U1
+//! and S1-REST).
 //!
-//! **Experimental: do not rely on this for safety.** No link, no control
-//! messages, no rotation; never reviewed by a cryptographer. The API target is
+//! **Experimental: do not rely on this for safety.** No link; control messages
+//! are built and accepted but not carried by the core; never reviewed by a
+//! cryptographer or by a human. The API target is
 //! in `stages/02_build/loop/s1/progress.md`.
 
 extern crate alloc;
