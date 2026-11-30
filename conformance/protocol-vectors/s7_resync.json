@@ -1,0 +1,55 @@
+{
+ "spec": "cairn-wire-v0.3",
+ "section": "§7",
+ "kind": "resync",
+ "source": {
+  "generator": "conformance/protocol-vectors/gen_vectors.py; python 3.11.15 hashlib and hmac; cryptography 44.0.0 (AES-256-GCM-SIV, X25519)",
+  "spec_sha256": "24c5da1cfc63bf0143a427385de54cbe8d01ad7e75f95f7a19009cc9de11a894"
+ },
+ "vectors": [
+  {
+   "id": "resync-block-1",
+   "inputs": {
+    "rsk": "7b4df97a09a00dd2919ff7c247a3e0570c6dfd8ca29d5391f36de9c8d44783bc",
+    "j": 1,
+    "epoch": 0,
+    "ack_epoch": 0,
+    "ack_block": 0,
+    "flags": 0
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "entry": {
+      "key": "81cace9d654f788fda77d7d399bd0f4a781a47598ed23cc64964592327228126",
+      "nonce": "7a2820c480b25727b0195820",
+      "tag": "b6c25e33"
+     },
+     "frame": "05b6c25e33d11e42d224f7efa30bfb36a237f74e1018306fe5549de00e061879e6698761d8bc"
+    }
+   }
+  },
+  {
+   "id": "resync-capped",
+   "inputs": {
+    "rsk": "96c10b1a7418f005ce137d6d4573f36e54865397a02fbdaa34e6d2fc62844bc6",
+    "j": 300,
+    "epoch": 2,
+    "ack_epoch": 1,
+    "ack_block": 41,
+    "flags": 1
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "entry": {
+      "key": "b01a3bedf209406469d07029fd8d9f5f8360f26f4a41fc27675d1a70514b0468",
+      "nonce": "cf3c59fb9ae1a4c7cc0b0b0b",
+      "tag": "477b204d"
+     },
+     "frame": "05477b204d2f65ff57312798afc4f14a610a61d51ae3637dc66074af31b2a14e4f515cd30bd6"
+    }
+   }
+  }
+ ]
+}

@@ -23,12 +23,17 @@
 //! of that name in one process: exit 1 if any cell is 1, `last_merged.txt` is
 //! faulty or the run's silent loss rises over its last merged figure, else 3
 //! if any is 3, else 0.
+//!
+//! `accept --suite heldout` (U11-EXIT-PREP, the exit gate's held-out seeds)
+//! runs the cells of `accept` from the six base seeds of `heldout_seeds.txt`
+//! (compiled in), with no known list and no last merged figure: exit 0 when
+//! every cell is clean, else 1. A never-read case is always `NEW` there.
 
 use std::time::Instant;
 
 use cairn_accept::mailbox::HeldClass;
 use cairn_accept::{
-    generate, generate_capped, last_merged_report, run, run_carrier, unread_outcome,
+    generate, generate_capped, heldout_seeds, last_merged_report, run, run_carrier, unread_outcome,
     unread_outcome_unlisted, violation_line_is_printed, Carrier, Cell, UnreadCase, Violation,
 };
 
@@ -38,6 +43,9 @@ const KNOWN_UNREAD: &str = include_str!("../../known_unread.txt");
 /// The last merged figure of each suite (U11-BASELINE), one line per suite;
 /// changed only at a merge.
 const LAST_MERGED: &str = include_str!("../../last_merged.txt");
+
+/// The held-out base seeds of the exit gate (U11-EXIT-PREP), one per cell.
+const HELDOUT: &str = include_str!("../../heldout_seeds.txt");
 
 /// The cells `internet-basic` (the mailbox carrier, plan unit S1-U1) and
 /// `capped`: no loss.
@@ -63,13 +71,16 @@ struct Args {
     base_seed: u64,
     cell: Cell,
     kind: Kind,
+    /// A lossy cell's never-read cases are matched against the known list;
+    /// `false` (the held-out suite) matches them against an empty list.
+    listed: bool,
 }
 
 /// The lossy cells of a suite: conversations, base seed, loss, bursty; then
-/// the conversations of the cell `capped` and of the cell `internet-basic`
-/// (base seed 1 each). As the Makefile's targets `accept-smoke` and `accept`
+/// the conversations and base seed of the cell `capped` and of the cell
+/// `internet-basic`. As the Makefile's targets `accept-smoke` and `accept`
 /// listed them, with the capped cell added.
-type Suite = ([(u64, u64, u32, bool); 4], u64, u64);
+type Suite = ([(u64, u64, u32, bool); 4], (u64, u64), (u64, u64));
 
 const SMOKE: Suite = (
     [
@@ -78,8 +89,8 @@ const SMOKE: Suite = (
         (200, 3000, 40, false),
         (200, 4000, 40, true),
     ],
-    2,
-    50,
+    (2, 1),
+    (50, 1),
 );
 const ACCEPT: Suite = (
     [
@@ -88,18 +99,33 @@ const ACCEPT: Suite = (
         (2000, 30000, 40, false),
         (2000, 40000, 40, true),
     ],
-    8,
-    200,
+    (8, 1),
+    (200, 1),
 );
 
 // A suite never runs the capped cell with no conversations: it would read as
 // a pass, as `--cell capped --conversations 0` would (a usage error). A
 // constant that held 0 there fails the build.
-const _: () = assert!(SMOKE.1 > 0 && ACCEPT.1 > 0);
+const _: () = assert!(SMOKE.1 .0 > 0 && ACCEPT.1 .0 > 0);
+
+/// The suite `heldout`: the cells and conversations of `accept`, each from
+/// its held-out base seed.
+fn heldout_suite() -> Result<Suite, String> {
+    let [a, b, c, d, capped, mailbox] = heldout_seeds(HELDOUT)?;
+    let mut suite = ACCEPT;
+    for (cell, seed) in suite.0.iter_mut().zip([a, b, c, d]) {
+        cell.1 = seed;
+    }
+    suite.1 .1 = capped;
+    suite.2 .1 = mailbox;
+    Ok(suite)
+}
 
 enum Command {
     Cell(Args),
     Suite(&'static str, Suite),
+    /// A suite that cannot be built: its data file is faulty (exit 1).
+    Fault(String),
 }
 
 /// `--suite NAME` alone, or one cell. `None` on anything unknown, repeated or
@@ -109,6 +135,10 @@ fn parse_command(args: &[String]) -> Option<Command> {
         return match args {
             [_, name] if name == "smoke" => Some(Command::Suite("smoke", SMOKE)),
             [_, name] if name == "accept" => Some(Command::Suite("accept", ACCEPT)),
+            [_, name] if name == "heldout" => Some(match heldout_suite() {
+                Ok(suite) => Command::Suite("heldout", suite),
+                Err(fault) => Command::Fault(fault),
+            }),
             _ => None,
         };
     }
@@ -151,6 +181,7 @@ fn parse(args: &[String]) -> Option<Args> {
             base_seed: base_seed?.parse().ok()?,
             cell: NO_LOSS,
             kind,
+            listed: true,
         });
     }
     let loss_pct: u32 = loss?.parse().ok()?;
@@ -164,6 +195,7 @@ fn parse(args: &[String]) -> Option<Args> {
         base_seed: base_seed?.parse().ok()?,
         cell: Cell { loss_pct, bursty },
         kind: Kind::Lossy,
+        listed: true,
     })
 }
 
@@ -189,10 +221,14 @@ fn main() {
     let Some(command) = parse_command(&args) else {
         eprintln!("usage: accept --conversations N --base-seed S --loss {{0,20,40}} --model {{independent,bursty}}");
         eprintln!("   or: accept --conversations N --base-seed S --cell {{internet-basic,capped}}");
-        eprintln!("   or: accept --suite {{smoke,accept}}");
+        eprintln!("   or: accept --suite {{smoke,accept,heldout}}");
         std::process::exit(2);
     };
     match command {
+        Command::Fault(fault) => {
+            println!("{fault}");
+            std::process::exit(1);
+        }
         Command::Cell(args) => {
             let result = run_cell(&args, &mut |line| println!("{line}"));
             if result.unread_conversations > 0 {
@@ -206,7 +242,8 @@ fn main() {
             }
             std::process::exit(result.code);
         }
-        Command::Suite(name, (lossy, capped_n, mailbox_n)) => {
+        Command::Suite(name, (lossy, capped, mailbox)) => {
+            let listed = name != "heldout";
             let mut cells: Vec<Args> = lossy
                 .iter()
                 .map(|&(conversations, base_seed, loss_pct, bursty)| Args {
@@ -214,14 +251,18 @@ fn main() {
                     base_seed,
                     cell: Cell { loss_pct, bursty },
                     kind: Kind::Lossy,
+                    listed,
                 })
                 .collect();
-            for (conversations, kind) in [(capped_n, Kind::Capped), (mailbox_n, Kind::Mailbox)] {
+            for ((conversations, base_seed), kind) in
+                [(capped, Kind::Capped), (mailbox, Kind::Mailbox)]
+            {
                 cells.push(Args {
                     conversations,
-                    base_seed: 1,
+                    base_seed,
                     cell: NO_LOSS,
                     kind,
+                    listed,
                 });
             }
             let (mut any_one, mut any_three) = (false, false);
@@ -245,8 +286,15 @@ fn main() {
             // The last merged figure beside this run (U11-BASELINE): a rise
             // over it and a faulty file are `Err`, printed, and the run is 1;
             // a lower figure is printed and changes nothing. No run writes
-            // the file.
-            match last_merged_report(name, messages, conversations, LAST_MERGED) {
+            // the file. The held-out suite has no figure: any violation is 1.
+            let report = if listed {
+                last_merged_report(name, messages, conversations, LAST_MERGED)
+            } else {
+                Ok(vec![
+                    "HELD-OUT: no known list and no last merged figure; any violation, a never-read case included, exits 1".to_string(),
+                ])
+            };
+            match report {
                 Ok(lines) => {
                     for line in &lines {
                         println!("{line}");
@@ -550,7 +598,7 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
             unread_outcome(
                 &cases,
                 other || never,
-                KNOWN_UNREAD,
+                if args.listed { KNOWN_UNREAD } else { "" },
                 loss_pct as u8,
                 bursty,
                 base..base.wrapping_add(n),

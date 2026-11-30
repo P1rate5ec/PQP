@@ -8,8 +8,8 @@ pub mod mailbox;
 pub mod scenario;
 
 pub use checker::{
-    check, last_merged_report, unread_outcome, unread_outcome_unlisted, violation_line_is_printed,
-    Event, UnreadCase, UnreadClass, Violation,
+    check, heldout_seeds, last_merged_report, unread_outcome, unread_outcome_unlisted,
+    violation_line_is_printed, Event, UnreadCase, UnreadClass, Violation,
 };
 pub use driver::{
     pairing_mode, run, run_carrier, run_faulted, run_mailbox_faulted, run_strict, run_with,
