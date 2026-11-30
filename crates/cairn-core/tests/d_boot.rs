@@ -308,3 +308,33 @@ fn a_k06_during_an_owed_boot_does_not_open_the_gate() {
     i.send(&fp(2), b"after 6")
         .expect("open once 6 is acknowledged");
 }
+
+// ------------------------------------------- where D applies (the node's load)
+
+/// D applies at the node's load (`Session::load_served`, reached by
+/// `Node::boot`; covered by `a_k06_during_an_owed_boot_does_not_open_the_gate`
+/// and `a_lost_boot_resync_gives_no_send_reported_sent_that_the_peer_never_reads`).
+/// The bare `Session::load`, for the oracle and the node's internals, applies
+/// no boot gate (the lead's ruling of 2026-11-30): the same stored session,
+/// loaded there after a power loss, sends at once and states no new
+/// generation for the boot.
+#[test]
+fn the_bare_session_load_applies_no_boot_gate() {
+    let i = alone();
+    let mut rng = CheckedEntropy::new(SeqEntropy { next: 90_000 });
+    let mut store = cairn_store::Store::boot(i.into_medium().reboot(), &mut rng)
+        .unwrap()
+        .0;
+    let mut audit = cairn_core::NoAudit;
+    let (mut s, _) = cairn_core::session::Session::load::<_, SeqEntropy>(
+        &mut store, 0, MESHTASTIC, false, &mut audit, None,
+    )
+    .unwrap();
+    assert_eq!(
+        s.capabilities().unwrap().own_generation,
+        1,
+        "no restatement"
+    );
+    s.send_message::<_, SeqEntropy>(&mut store, b"no gate", 0, &mut audit, Some(&mut rng))
+        .expect("Session::load applies no boot gate");
+}
