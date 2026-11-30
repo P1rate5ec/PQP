@@ -11,9 +11,12 @@
 //! - [`codec`]: the btc application messages (type 0x03 draft,
 //!   `docs/spec-drafts/v0.4/btc-app.md`), strict and versioned.
 //! - [`tx`]: transaction parsing, txid, weight, and the offer check.
+//! - [`chain`]: headers by proof of work, a bounded regtest header chain,
+//!   merkle branches.
 
 extern crate alloc;
 
+pub mod chain;
 pub mod codec;
 pub mod hash;
 pub mod tx;
