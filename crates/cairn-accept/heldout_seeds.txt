@@ -1,0 +1,13 @@
+# Held-out base seeds of the Stage 0 exit gate (plan U11): `accept --suite heldout`, `make accept-heldout`.
+# Drawn on 2026-11-30 at 16:17 EST by an AI implementer session (AI-written, no human review), with:
+#   python3.11 -c "import secrets; print(' '.join(str(secrets.randbelow(2**62)) for _ in range(6)))"
+# No implementer has run these seeds: the drawing session only parsed this file. The first run of
+# the suite is the exit gate's run. Changing a seed makes a new held-out set; say so in the commit.
+# One line per cell, in this order: CELL BASE_SEED. The cells and their conversations are those of
+# `accept --suite accept`: four lossy cells of 2,000, capped 8, internet-basic 200.
+loss20-independent 752622223865595073
+loss20-bursty 2090103046652533478
+loss40-independent 3574901284661775109
+loss40-bursty 3284637152003295871
+capped 1565678158876259340
+internet-basic 3661470154171709559
