@@ -40,7 +40,7 @@ fn load(file: &str, section: &str, kind: &str) -> Vec<Value> {
 
 fn hex(v: &Value) -> Vec<u8> {
     let s = v.as_str().expect("hex string");
-    assert!(s.len() % 2 == 0, "odd hex");
+    assert!(s.len().is_multiple_of(2), "odd hex");
     (0..s.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex"))
@@ -67,6 +67,9 @@ fn entry(v: &Value, resync: bool) -> Entry {
     Entry::from_bytes(&raw, resync)
 }
 
+/// A component as the file gives it: name, ss, ct, pk.
+type Part = (String, Vec<u8>, Vec<u8>, Vec<u8>);
+
 fn hexs(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -75,7 +78,7 @@ fn hexs(bytes: &[u8]) -> String {
 fn s4_combine() {
     for v in load("s4_combine.json", "§4", "combine") {
         let (i, o) = (&v["inputs"], &v["expected"]["outputs"]);
-        let parts: Vec<(String, Vec<u8>, Vec<u8>, Vec<u8>)> = i["components"]
+        let parts: Vec<Part> = i["components"]
             .as_array()
             .expect("components")
             .iter()
