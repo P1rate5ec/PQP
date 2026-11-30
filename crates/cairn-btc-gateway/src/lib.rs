@@ -13,9 +13,14 @@ extern crate alloc;
 
 pub mod mock;
 
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use cairn_btc::codec::{CodecError, Message};
+use cairn_btc::chain::{Header, REGTEST_GENESIS_HASH};
+use cairn_btc::codec::{
+    Body, CodecError, Message, Network, ProofOutcome, ProofReply, ProofTarget, RelayOutcome,
+    MAX_HEADERS,
+};
 use cairn_btc::hash::Hash32;
 use cairn_btc::tx::{OutPoint, Transaction};
 
@@ -48,7 +53,10 @@ pub enum Lookup {
     Unknown,
     /// Replaced, or made invalid, by a conflicting transaction: its bytes,
     /// and its proof when it is in a block.
-    Replaced { by: Vec<u8>, mined: Option<Inclusion> },
+    Replaced {
+        by: Vec<u8>,
+        mined: Option<Inclusion>,
+    },
 }
 
 /// The gateway's view of its own node (a `bitcoind` later; a mock in B0).
@@ -94,15 +102,47 @@ pub enum GatewayError {
     PeerTableFull,
 }
 
+/// Double SHA-256 of a counter: unique placeholder ids for the mock's
+/// coinbases.
+fn sha256d_u32(n: u32) -> Hash32 {
+    cairn_btc::hash::sha256d(&n.to_le_bytes())
+}
+
+struct PeerSlot {
+    peer: u64,
+    window: u64,
+    count: u32,
+}
+
 /// The gateway.
 pub struct Gateway<B: ChainBackend> {
     backend: B,
+    config: GatewayConfig,
+    /// Txids this gateway submitted and its node took (oldest first).
+    seen: VecDeque<Hash32>,
+    peers: Vec<PeerSlot>,
 }
 
 impl<B: ChainBackend> Gateway<B> {
-    pub fn new(backend: B, _config: GatewayConfig) -> Result<Gateway<B>, GatewayError> {
-        let _ = backend;
-        Err(GatewayError::NotRegtest)
+    /// Refuses to start unless the backend reports chain `regtest` and the
+    /// regtest genesis hash (copied from Bitcoin Core, `cairn_btc::chain`).
+    pub fn new(backend: B, config: GatewayConfig) -> Result<Gateway<B>, GatewayError> {
+        if config.per_peer_limit == 0
+            || config.window == 0
+            || config.max_peers == 0
+            || config.max_seen == 0
+        {
+            return Err(GatewayError::Config);
+        }
+        if backend.chain_name() != "regtest" || backend.genesis_hash() != REGTEST_GENESIS_HASH {
+            return Err(GatewayError::NotRegtest);
+        }
+        Ok(Gateway {
+            backend,
+            config,
+            seen: VecDeque::new(),
+            peers: Vec::new(),
+        })
     }
 
     pub fn backend(&self) -> &B {
@@ -113,9 +153,206 @@ impl<B: ChainBackend> Gateway<B> {
         &mut self.backend
     }
 
-    /// One message from `peer` at `now`; the reply to send back, if any.
-    pub fn on_message(&mut self, _peer: u64, _now: u64, _bytes: &[u8]) -> Result<Vec<u8>, GatewayError> {
-        let _ = Message::decode;
-        Err(GatewayError::UnexpectedKind)
+    /// Count one request from `peer`; false when over its limit.
+    fn admit(&mut self, peer: u64, now: u64) -> Result<bool, GatewayError> {
+        let window = now / self.config.window;
+        let slot = match self.peers.iter().position(|p| p.peer == peer) {
+            Some(k) => &mut self.peers[k],
+            None => {
+                if self.peers.len() >= self.config.max_peers {
+                    return Err(GatewayError::PeerTableFull);
+                }
+                self.peers.push(PeerSlot {
+                    peer,
+                    window,
+                    count: 0,
+                });
+                let last = self.peers.len() - 1;
+                &mut self.peers[last]
+            }
+        };
+        if slot.window != window {
+            slot.window = window;
+            slot.count = 0;
+        }
+        if slot.count >= self.config.per_peer_limit {
+            return Ok(false);
+        }
+        slot.count += 1;
+        Ok(true)
+    }
+
+    fn report(
+        &self,
+        network: Network,
+        id: u64,
+        txid: Hash32,
+        outcome: RelayOutcome,
+    ) -> Result<Vec<u8>, GatewayError> {
+        let (tip_height, tip_hash) = self.backend.tip();
+        let body = Body::RelayReport {
+            txid,
+            outcome,
+            mempool_min_feerate: self.backend.mempool_min_feerate(),
+            tip_height,
+            tip_hash,
+        };
+        Message { network, id, body }
+            .encode()
+            .map_err(GatewayError::Decode)
+    }
+
+    /// One message from `peer` at `now`; the reply to send back. A message
+    /// that does not decode, or a kind a gateway does not answer, gets no
+    /// reply.
+    pub fn on_message(
+        &mut self,
+        peer: u64,
+        now: u64,
+        bytes: &[u8],
+    ) -> Result<Vec<u8>, GatewayError> {
+        let msg = Message::decode(bytes).map_err(GatewayError::Decode)?;
+        match msg.body {
+            Body::RelayRequest { tx } => {
+                if msg.network != Network::Regtest {
+                    return self.report(msg.network, msg.id, [0; 32], RelayOutcome::RefusedNetwork);
+                }
+                if !self.admit(peer, now)? {
+                    return self.report(
+                        msg.network,
+                        msg.id,
+                        [0; 32],
+                        RelayOutcome::RefusedRateLimited,
+                    );
+                }
+                self.relay(msg.id, &tx)
+            }
+            Body::ProofRequest {
+                target,
+                best_height,
+                best_hash,
+            } => {
+                if msg.network != Network::Regtest {
+                    return Err(GatewayError::Network);
+                }
+                if !self.admit(peer, now)? {
+                    return Err(GatewayError::RateLimited);
+                }
+                let lookup = match target {
+                    ProofTarget::Txid(t) => self.backend.lookup(&t),
+                    ProofTarget::Outpoint { txid, vout } => {
+                        self.backend.funding(&OutPoint { txid, vout })
+                    }
+                };
+                let reply = self.proof_reply(lookup, best_height, best_hash);
+                Message {
+                    network: msg.network,
+                    id: msg.id,
+                    body: Body::ProofReply(reply),
+                }
+                .encode()
+                .map_err(GatewayError::Decode)
+            }
+            _ => Err(GatewayError::UnexpectedKind),
+        }
+    }
+
+    fn relay(&mut self, id: u64, raw: &[u8]) -> Result<Vec<u8>, GatewayError> {
+        let tx = match Transaction::parse(raw) {
+            Ok(t) => t,
+            Err(_) => {
+                return self.report(Network::Regtest, id, [0; 32], RelayOutcome::RefusedInvalid)
+            }
+        };
+        let txid = tx.txid();
+        if self.seen.contains(&txid) {
+            // A copy: never submitted again; the node's current view decides.
+            let outcome = match self.backend.lookup(&txid) {
+                Lookup::Replaced { .. } => RelayOutcome::Conflict,
+                _ => RelayOutcome::AlreadyKnown,
+            };
+            return self.report(Network::Regtest, id, txid, outcome);
+        }
+        let outcome = match self.backend.submit(&tx, raw) {
+            SubmitOutcome::Accepted => RelayOutcome::Accepted,
+            SubmitOutcome::AlreadyKnown => RelayOutcome::AlreadyKnown,
+            SubmitOutcome::Conflict => RelayOutcome::Conflict,
+            SubmitOutcome::RefusedInvalid => RelayOutcome::RefusedInvalid,
+            SubmitOutcome::RefusedFeerate => RelayOutcome::RefusedFeerate,
+        };
+        if matches!(outcome, RelayOutcome::Accepted | RelayOutcome::AlreadyKnown) {
+            if self.seen.len() >= self.config.max_seen {
+                self.seen.pop_front();
+            }
+            self.seen.push_back(txid);
+        }
+        self.report(Network::Regtest, id, txid, outcome)
+    }
+
+    /// Headers from where the requester's best header is on this chain
+    /// (height 1 if it is not), at most `MAX_HEADERS`.
+    fn headers_for(&self, best_height: u32, best_hash: Hash32) -> (u32, Vec<[u8; 80]>) {
+        let on_chain = self
+            .backend
+            .header_at(best_height)
+            .map(|h| Header::parse(&h).hash() == best_hash)
+            .unwrap_or(false);
+        let start = if on_chain {
+            best_height.saturating_add(1)
+        } else {
+            1
+        };
+        let (tip, _) = self.backend.tip();
+        let mut headers = Vec::new();
+        let mut h = start;
+        while h <= tip && headers.len() < MAX_HEADERS {
+            match self.backend.header_at(h) {
+                Some(b) => headers.push(b),
+                None => break,
+            }
+            h += 1;
+        }
+        if headers.is_empty() {
+            (0, headers)
+        } else {
+            (start, headers)
+        }
+    }
+
+    fn proof_reply(&self, lookup: Lookup, best_height: u32, best_hash: Hash32) -> ProofReply {
+        let empty = |outcome| ProofReply {
+            outcome,
+            start_height: 0,
+            headers: Vec::new(),
+            block_height: 0,
+            branch: Vec::new(),
+            position: 0,
+            tx: Vec::new(),
+        };
+        let with = |outcome, inc: Inclusion| {
+            let (start_height, headers) = self.headers_for(best_height, best_hash);
+            ProofReply {
+                outcome,
+                start_height,
+                headers,
+                block_height: inc.height,
+                branch: inc.branch,
+                position: inc.position,
+                tx: inc.raw,
+            }
+        };
+        match lookup {
+            Lookup::Included(inc) if inc.height >= 1 => with(ProofOutcome::Included, inc),
+            Lookup::Included(_) | Lookup::Unknown => empty(ProofOutcome::Unknown),
+            Lookup::Pending => empty(ProofOutcome::Pending),
+            Lookup::Replaced {
+                by,
+                mined: Some(inc),
+            } if inc.height >= 1 => with(ProofOutcome::Conflict, Inclusion { raw: by, ..inc }),
+            Lookup::Replaced { by, .. } => ProofReply {
+                tx: by,
+                ..empty(ProofOutcome::Conflict)
+            },
+        }
     }
 }
