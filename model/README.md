@@ -88,8 +88,8 @@ stops with a one-line message.
 | `pairing_p3_roles.pv` | scenario S_H, optical mode, each device in both roles | P3, X_reach_pairing |
 | `messages.pv` | §7.1 to §7.5, §7.7, §9.1 epoch 0 | M1, M2, X_M1_lazy, X_reach_messages |
 | `healing.pv` | §9.1, §9.2, §10.1 to §10.6 | H1a, H1b, H2, H2b, X_reach_healing |
-| `contacts_intro.pv` | draft v0.4 contacts §17.7 (introduction) | IN1, IN2, IN3, X_reach_intro |
-| `contacts_cold.pv` | draft v0.4 contacts §17.6, §17.8 (cold contact) | CC1 to CC7, X_reach_cold |
+| `contacts_intro.pv` | draft v0.4 contacts §17.7 (introduction); `make model-contacts` | IN1, IN2, IN3, X_reach_intro |
+| `contacts_cold.pv` | draft v0.4 contacts §17.6, §17.8 (cold contact); `make model-contacts` | CC1 to CC7, X_reach_cold |
 | `expected.json` | per query ID: the expected result and how many sub-queries each file has | |
 | `results.txt` | written by `make model`: one line per file and query ID with results and seconds | |
 
@@ -862,7 +862,10 @@ one above; that a user notices which identity the phone shows.
 
 ## Contacts (Phase 2, draft v0.4)
 
-AI-written, no human review (plan unit P2-ORACLE, 2026-11-30). The two files model the
+AI-written, no human review (plan unit P2-ORACLE, 2026-11-30). Run with
+`make model-contacts` (not part of `make model`, because `expected.json` is protected; the
+expected results are in `expected_contacts.json` and the last results in
+`results_contacts.txt`, as for the role-mixed runs). The two files model the
 draft `docs/spec-drafts/v0.4/contacts.md`, not the frozen specification; their query IDs
 and expected results are the draft's §17.12 table. Each file states its abstractions at
 the top. In short: X-Wing is one sound KEM (a ciphertext not made for the key makes

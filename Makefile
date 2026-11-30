@@ -1,4 +1,4 @@
-.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo
+.PHONY: verify model model-roles model-contacts model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -54,8 +54,7 @@ verify:
 # every machine; see model/README.md for how to install it.
 PROVERIF ?= proverif
 MODELS = model/pairing_p1.pv model/pairing_p2a.pv model/pairing_p2b.pv model/pairing_p2c.pv \
-         model/pairing_p3_optical.pv model/pairing_p3_sas.pv model/pairing_p3_roles.pv model/messages.pv model/healing.pv \
-         model/contacts_intro.pv model/contacts_cold.pv
+         model/pairing_p3_optical.pv model/pairing_p3_sas.pv model/pairing_p3_roles.pv model/messages.pv model/healing.pv
 
 model:
 	@command -v "$(PROVERIF)" >/dev/null 2>&1 || { echo "model: ProVerif not found ('$(PROVERIF)'); install it as model/README.md says, or run make model PROVERIF=/path/to/proverif"; exit 1; }
@@ -178,3 +177,15 @@ accept-smoke:
 
 accept:
 	$(ACCEPT) --suite accept
+
+# Contacts (Phase 2 draft v0.4, plan unit P2-ORACLE): introduction and cold
+# contact. Not part of `model`, because model/expected.json is protected; own
+# expected-results file, as model-roles. Each file takes under a minute.
+# See model/README.md ("Contacts (Phase 2, draft v0.4)").
+CONTACTS_MODELS = model/contacts_intro.pv model/contacts_cold.pv
+MODEL_CONTACTS_TIMEOUT_S ?= 1800
+
+.PHONY: model-contacts
+model-contacts:
+	@command -v "$(PROVERIF)" >/dev/null 2>&1 || { echo "model-contacts: ProVerif not found ('$(PROVERIF)'); see model/README.md"; exit 1; }
+	python3.11 scripts/check_model.py run --proverif "$(PROVERIF)" --timeout-s $(MODEL_CONTACTS_TIMEOUT_S) --log target/model/contacts/run.log --results model/results_contacts.txt model/expected_contacts.json $(CONTACTS_MODELS)
