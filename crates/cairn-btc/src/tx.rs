@@ -305,15 +305,19 @@ pub fn check_parsed_offer(
         .ok_or(OfferError::Underpaid)?;
     let feerate = match prevout_amounts {
         None => Feerate::Unknown,
-        Some(amounts) => {
-            let rate = feerate_of(tx, amounts).ok_or(OfferError::InputAmounts)?;
-            if rate.fee_x1000 < u128::from(request.min_feerate) * rate.vsize {
-                return Err(OfferError::FeerateTooLow);
-            }
-            Feerate::Known((rate.fee_x1000 / rate.vsize) as u64)
-        }
+        Some(amounts) => offer_feerate(request, tx, amounts)?,
     };
     Ok(OfferCheck { txid: tx.txid(), output, feerate })
+}
+
+/// The feerate of `tx` given its input amounts, refused below the request's
+/// minimum.
+pub fn offer_feerate(request: &PayRequest, tx: &Transaction, amounts: &[u64]) -> Result<Feerate, OfferError> {
+    let rate = feerate_of(tx, amounts).ok_or(OfferError::InputAmounts)?;
+    if rate.fee_x1000 < u128::from(request.min_feerate) * rate.vsize {
+        return Err(OfferError::FeerateTooLow);
+    }
+    Ok(Feerate::Known((rate.fee_x1000 / rate.vsize) as u64))
 }
 
 struct Rate {
