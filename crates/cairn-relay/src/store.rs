@@ -19,6 +19,9 @@ pub struct CreateRequest {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct StoredCell {
     pub seq: u64,
+    /// The relay's clock (seconds) when the cell was stored; retention counts
+    /// from here (draft 4.3, Retention).
+    pub stored_s: u64,
     /// SHA-256 of `cell`.
     pub digest: [u8; 32],
     pub cell: Vec<u8>,
@@ -42,6 +45,13 @@ pub struct QueueRecord {
     pub next_seq: u64,
     /// Held cells, in increasing `seq`.
     pub cells: Vec<StoredCell>,
+    /// CLOSE was committed: every later PUT is NOQUEUE (draft 4.3, CLOSE).
+    pub closed: bool,
+    /// The relay's clock (seconds) at creation; the lifetime counts from here.
+    pub created_s: u64,
+    /// Cells erased by retention in the queue's life; only rises, saturating
+    /// (draft 4.3, Retention, S1D-9).
+    pub expired_total: u32,
 }
 
 /// One atomic step of a commit.
@@ -54,6 +64,20 @@ pub enum Change {
         cell: StoredCell,
     },
     EraseCell {
+        recv_id: [u8; 16],
+        seq: u64,
+    },
+    /// Marks the queue closed for PUT (CLOSE).
+    CloseQueue {
+        recv_id: [u8; 16],
+    },
+    /// Erases the queue and every cell (DESTROY).
+    DestroyQueue {
+        recv_id: [u8; 16],
+    },
+    /// Erases a cell by retention and raises `expired_total` by one, in the
+    /// same commit as the erasure (draft 4.3, Retention).
+    ExpireCell {
         recv_id: [u8; 16],
         seq: u64,
     },
@@ -81,6 +105,8 @@ pub trait Store {
     fn find_by_recv_id(&self, id: &[u8; 16]) -> Option<&QueueRecord>;
     fn find_by_send_id(&self, id: &[u8; 16]) -> Option<&QueueRecord>;
     fn find_by_recv_verifier(&self, verifier: &[u8; 32]) -> Option<&QueueRecord>;
+    /// Every queue, for the retention sweep.
+    fn queues(&self) -> &[QueueRecord];
     /// Applies every change atomically and durably, or none of them.
     ///
     /// # Errors
@@ -127,31 +153,20 @@ impl MemStore {
         self.queues.clone()
     }
 
-    /// Applies every change, or none: on a refusal the queues touched are put
-    /// back as they were.
+    /// Applies every change, or none: on a refusal the queues are put back as
+    /// they were.
     fn apply(&mut self, changes: Vec<Change>) -> Result<(), StoreError> {
-        let created_from = self.queues.len();
-        let mut backups: Vec<(usize, QueueRecord)> = Vec::new();
+        let before = self.queues.clone();
         for change in changes {
-            if self.apply_one(change, created_from, &mut backups).is_err() {
-                self.queues.truncate(created_from);
-                for (index, record) in backups.into_iter().rev() {
-                    if let Some(slot) = self.queues.get_mut(index) {
-                        *slot = record;
-                    }
-                }
+            if self.apply_one(change).is_err() {
+                self.queues = before;
                 return Err(StoreError::Failed);
             }
         }
         Ok(())
     }
 
-    fn apply_one(
-        &mut self,
-        change: Change,
-        created_from: usize,
-        backups: &mut Vec<(usize, QueueRecord)>,
-    ) -> Result<(), StoreError> {
+    fn apply_one(&mut self, change: Change) -> Result<(), StoreError> {
         match change {
             Change::CreateQueue(record) => {
                 let clash = self.queues.iter().any(|q| {
@@ -166,7 +181,6 @@ impl MemStore {
             }
             Change::AppendCell { recv_id, cell } => {
                 let index = self.index_of(&recv_id).ok_or(StoreError::Failed)?;
-                self.backup(index, created_from, backups);
                 let queue = self.queues.get_mut(index).ok_or(StoreError::Failed)?;
                 // A sequence number is never reused and always rises.
                 let rises = cell.seq >= queue.next_seq
@@ -177,9 +191,9 @@ impl MemStore {
                 queue.next_seq = cell.seq.checked_add(1).ok_or(StoreError::Failed)?;
                 queue.cells.push(cell);
             }
-            Change::EraseCell { recv_id, seq } => {
+            Change::EraseCell { recv_id, seq } | Change::ExpireCell { recv_id, seq } => {
+                let expire = matches!(change, Change::ExpireCell { .. });
                 let index = self.index_of(&recv_id).ok_or(StoreError::Failed)?;
-                self.backup(index, created_from, backups);
                 let queue = self.queues.get_mut(index).ok_or(StoreError::Failed)?;
                 let at = queue
                     .cells
@@ -187,6 +201,18 @@ impl MemStore {
                     .position(|c| c.seq == seq)
                     .ok_or(StoreError::Failed)?;
                 queue.cells.remove(at);
+                if expire {
+                    queue.expired_total = queue.expired_total.saturating_add(1);
+                }
+            }
+            Change::CloseQueue { recv_id } => {
+                let index = self.index_of(&recv_id).ok_or(StoreError::Failed)?;
+                let queue = self.queues.get_mut(index).ok_or(StoreError::Failed)?;
+                queue.closed = true;
+            }
+            Change::DestroyQueue { recv_id } => {
+                let index = self.index_of(&recv_id).ok_or(StoreError::Failed)?;
+                self.queues.remove(index);
             }
         }
         Ok(())
@@ -195,18 +221,13 @@ impl MemStore {
     fn index_of(&self, recv_id: &[u8; 16]) -> Option<usize> {
         self.queues.iter().position(|q| &q.recv_id == recv_id)
     }
-
-    /// Saves a queue that existed before this commit, before it is changed.
-    fn backup(&self, index: usize, created_from: usize, backups: &mut Vec<(usize, QueueRecord)>) {
-        if index < created_from {
-            if let Some(queue) = self.queues.get(index) {
-                backups.push((index, queue.clone()));
-            }
-        }
-    }
 }
 
 impl Store for MemStore {
+    fn queues(&self) -> &[QueueRecord] {
+        &self.queues
+    }
+
     fn find_by_recv_id(&self, id: &[u8; 16]) -> Option<&QueueRecord> {
         self.queues.iter().find(|q| &q.recv_id == id)
     }

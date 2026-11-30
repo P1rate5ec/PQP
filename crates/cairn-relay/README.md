@@ -29,6 +29,15 @@ stored one is constant time (see "What it does not give" for the lookups before
 it). `InProcessLink` is the in-process transport: one request, one response,
 with one-shot loss of either, for tests and the host harness.
 
+Unit S1-REST (2026-11-30, AI-written, not reviewed; speedrun, to be hardened)
+adds CLOSE (every later PUT is NOQUEUE; FETCH and DELETE still work and report
+`remaining_s` 0; idempotent) and DESTROY (the queue and every cell erased),
+each answered DONE only after its commit; a relay clock (`advance_to`, which
+never goes back), with PUT refused NOQUEUE after a queue's lifetime and
+`remaining_s` counted down in CREATED and CELLS; and retention: a cell older
+than `retention_s` is erased and the queue's `expired_total` raised in the same
+commit, reported in every CELLS. `tests/s1_exit.rs` is the Stage 1 exit test.
+
 **The in-process transport is not a network transport.** It is never built into
 a node image (this crate is host only) and it does not carry the link of draft
 section 5. It is a test device that carries capabilities in the clear because
@@ -47,9 +56,12 @@ what it keeps when it is dropped.
 - No link handshake and no authentication of requests on the wire. With none,
   anyone on the path between client and relay can read and delete cells: every
   FETCH and DELETE carries `recv_cap`, and every PUT `send_cap`, in the clear.
-- CLOSE and DESTROY (operations 0x05 and 0x06) are not built: they are answered
-  SIZE, like any unknown operation. No retention, lifetime, `expired_total` or
-  rate policy (`remaining_s` is the whole lifetime, `expired_total` is 0).
+- No rate policy (RATE is never answered). The policy cannot lower
+  `retention_s` or `lifetime_s` (only `quota_cells`).
+- The clock is the caller's: retention is applied only when `advance_to` is
+  called, and a refused sweep commit erases nothing until the next call. A
+  queue past its lifetime with no cell left is not removed by the relay; only
+  DESTROY removes a queue.
 - The store is memory: nothing survives the process.
 - **Lookups by identifier are not constant time.** Finding a queue by `recv_id`
   or `send_id` stops at the first match, so its time depends on which identifier
