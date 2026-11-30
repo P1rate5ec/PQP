@@ -2,12 +2,8 @@
 //! which replaces the ML-KEM Braid of the frozen §10 (AI council ruling of
 //! 2026-11-30, `stages/00_design/output/council_2026-11-30.md`; no human review).
 //!
-//! **Stub for the M5 oracle.** The types and signatures are the surface the M5
-//! builder fills; every behaviour returns [`RekeyError::NotImplemented`] or the
-//! placeholder its doc comment names, so the oracle
-//! `crates/cairn-core/tests/m5c1a_*.rs` compiles and fails. The constants are
-//! real (copied through the `ml-kem` crate's type-level sizes; the oracle pins
-//! them against FIPS 203 Table 3).
+//! AI-written (M5 build, 2026-11-30), no human review, no security claim.
+//! Built against the oracle `crates/cairn-core/tests/m5c1a_*.rs`.
 //!
 //! Shape: a pure state machine. [`Rekey::on_event`] never mutates `self`; it
 //! returns a [`Step`] whose `next` the caller commits (as `next.encode()`, the
@@ -15,11 +11,19 @@
 //! handing `absorbed` to the ratchet. A rejected event returns
 //! `Err(RekeyError::Reject(_))` and changes nothing. A halting event returns
 //! `Ok` with `next` in [`Phase::Halted`] and a [`Effect::Halt`].
+//!
+//! Files: `kdf.rs` the §4 key schedule, `record.rs` the §6 cold record,
+//! `machine.rs` the §7 routing and §8 transitions.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cairn_primitives::{mlkem768, CheckedEntropy, Entropy, SecretBytes};
 
 use crate::Role;
+
+pub mod kdf;
+mod machine;
+mod record;
 
 /// Label prefix of every C1a derivation (draft §4).
 pub const PI: &str = "cairn/v1/rekey_mlkem768_hmac-sha256";
@@ -97,8 +101,9 @@ impl Fail {
 /// Why the rekey refused. Carries an id and nothing else.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RekeyError {
-    /// Stub: M5 has not filled this yet.
-    NotImplemented,
+    /// A primitive or the chunker failed on input that passed every check, or
+    /// `Params::payload` is outside 32 to 249. Nothing changed.
+    Internal,
     /// The event was rejected; nothing changed (the frame's entry was consumed
     /// by the frame layer).
     Reject(Fail),
@@ -177,122 +182,167 @@ pub struct Step {
     pub absorbed: Option<AbsorbedKey>,
 }
 
+/// The one queued key (capacity one, draft §9).
+struct Queued {
+    epoch: u64,
+    confirmed: bool,
+    key: SecretBytes<32>,
+}
+
+impl Queued {
+    fn dup(&self) -> Queued {
+        Queued {
+            epoch: self.epoch,
+            confirmed: self.confirmed,
+            key: SecretBytes::new(*self.key.expose()),
+        }
+    }
+}
+
+/// The phase body of the §6 record.
+enum Body {
+    Empty,
+    /// EkSending, CtReceiving: `d || z`.
+    Seed(SecretBytes<SEED_LEN>),
+    /// EkReceived: the verified and checked ek (public).
+    Ek(Box<[u8; EK_LEN]>),
+    /// CtSending: the CT object (public).
+    CtObject(Box<[u8; CT_OBJECT_LEN]>),
+}
+
+impl Body {
+    fn dup(&self) -> Body {
+        match self {
+            Body::Empty => Body::Empty,
+            Body::Seed(s) => Body::Seed(SecretBytes::new(*s.expose())),
+            Body::Ek(ek) => Body::Ek(ek.clone()),
+            Body::CtObject(o) => Body::CtObject(o.clone()),
+        }
+    }
+}
+
+/// RAM only (draft §6 "The reassembler ... is RAM only"); empty after a load.
+/// Everything here is public bytes.
+#[derive(Clone, Default)]
+struct Ram {
+    /// Accepted chunks of the one object this phase expects, as received.
+    chunks: Vec<Vec<u8>>,
+    /// The EK object, a function of the stored seed and `A(e)`; rebuilt on demand.
+    ek_object: Option<Box<[u8; EK_OBJECT_LEN]>>,
+}
+
 /// The rekey state of one session (draft §6). Not `Clone`: it holds secrets.
 pub struct Rekey {
-    _stub: (),
+    role: Role,
+    epoch: u64,
+    phase: Phase,
+    auth: kdf::Auth,
+    queue: Option<Queued>,
+    /// `CONF(e-1)`, kept in AwaitEk(e) to re-send on a Late CT chunk.
+    conf: Option<[u8; MAC_LEN]>,
+    allowance_used: u16,
+    emit_index: u8,
+    body: Body,
+    ram: Ram,
 }
 
 impl Rekey {
     /// Epoch 1: I in Idle, R in AwaitEk, with `A(1)`. Consumes `B_init`.
-    pub fn init(_role: Role, b_init: SecretBytes<32>) -> Result<Rekey, RekeyError> {
+    pub fn init(role: Role, b_init: SecretBytes<32>) -> Result<Rekey, RekeyError> {
+        let auth = kdf::init(&b_init)?;
         drop(b_init);
-        Err(RekeyError::NotImplemented)
+        let phase = if ek_sender_of(1) == role {
+            Phase::Idle
+        } else {
+            Phase::AwaitEk
+        };
+        Ok(Rekey {
+            role,
+            epoch: 1,
+            phase,
+            auth,
+            queue: None,
+            conf: None,
+            allowance_used: 0,
+            emit_index: 0,
+            body: Body::Empty,
+            ram: Ram::default(),
+        })
     }
 
     /// Loads a draft §6 cold record; an inconsistent record is `Reject(S02)`.
     /// The reassembler starts empty.
-    pub fn decode(_bytes: &[u8]) -> Result<Rekey, RekeyError> {
-        Err(RekeyError::NotImplemented)
+    pub fn decode(bytes: &[u8]) -> Result<Rekey, RekeyError> {
+        record::decode(bytes)
     }
 
-    /// The draft §6 cold record. Placeholder until M5: empty.
+    /// The draft §6 cold record. It holds secrets (A, the queued key, the
+    /// seed): the caller stores it and wipes its buffer.
     pub fn encode(&self) -> Vec<u8> {
-        Vec::new()
+        record::encode(self)
     }
 
-    /// Pairing role. Placeholder until M5: `Role::I`.
+    /// Pairing role.
     pub fn role(&self) -> Role {
-        Role::I
+        self.role
     }
 
-    /// Rekey epoch e. Placeholder until M5: 0.
+    /// Rekey epoch e.
     pub fn epoch(&self) -> u64 {
-        0
+        self.epoch
     }
 
-    /// Placeholder until M5: `Phase::Halted(Fail::S02)`.
     pub fn phase(&self) -> Phase {
-        Phase::Halted(Fail::S02)
+        self.phase
     }
 
-    /// The queued key's epoch and confirmed bit. Placeholder until M5: `None`.
+    /// The queued key's epoch and confirmed bit.
     pub fn queued(&self) -> Option<(u64, bool)> {
-        None
+        self.queue.as_ref().map(|q| (q.epoch, q.confirmed))
     }
 
     /// Draft §7 and §8. Pure: `self` is unchanged.
     pub fn on_event<E: Entropy>(
         &self,
-        _p: &Params,
-        _ev: Event<'_>,
-        _rng: Option<&mut CheckedEntropy<E>>,
+        p: &Params,
+        ev: Event<'_>,
+        rng: Option<&mut CheckedEntropy<E>>,
     ) -> Result<Step, RekeyError> {
-        Err(RekeyError::NotImplemented)
-    }
-}
-
-/// `(e mod 2^14) * 4 + kind` (draft §3). Placeholder until M5: 0.
-pub fn object_id(_epoch: u64, _kind: Kind) -> u16 {
-    0
-}
-
-/// I in odd epochs, R in even epochs (draft §5). Placeholder until M5: `Role::I`.
-pub fn ek_sender_of(_epoch: u64) -> Role {
-    Role::I
-}
-
-/// The draft §4 key schedule as pure functions, for known-answer tests.
-pub mod kdf {
-    use super::RekeyError;
-    use cairn_primitives::SecretBytes;
-
-    /// An authenticator `(root, mac)`. Not `Clone`.
-    pub struct Auth {
-        _root: SecretBytes<32>,
-        _mac: SecretBytes<32>,
+        machine::on_event(self, p, ev, rng)
     }
 
-    impl Auth {
-        pub fn from_keys(root: SecretBytes<32>, mac: SecretBytes<32>) -> Self {
-            Self {
-                _root: root,
-                _mac: mac,
-            }
+    /// A second copy of the whole state, RAM included, for the next state.
+    fn dup(&self) -> Rekey {
+        Rekey {
+            role: self.role,
+            epoch: self.epoch,
+            phase: self.phase,
+            auth: self.auth.dup(),
+            queue: self.queue.as_ref().map(Queued::dup),
+            conf: self.conf,
+            allowance_used: self.allowance_used,
+            emit_index: self.emit_index,
+            body: self.body.dup(),
+            ram: self.ram.clone(),
         }
     }
+}
 
-    /// `A(1) = Update((0^32, 0^32), 1, B_init)`.
-    pub fn init(_b_init: &SecretBytes<32>) -> Result<Auth, RekeyError> {
-        Err(RekeyError::NotImplemented)
-    }
+/// `(e mod 2^14) * 4 + kind` (draft §3).
+pub fn object_id(epoch: u64, kind: Kind) -> u16 {
+    let k = match kind {
+        Kind::Ek => 0,
+        Kind::Ct => 1,
+    };
+    // The cast keeps 14 bits by construction.
+    ((epoch & 0x3FFF) as u16) * 4 + k
+}
 
-    /// `Update(A, e, k)`.
-    pub fn update(_a: &Auth, _epoch: u64, _k: &SecretBytes<32>) -> Result<Auth, RekeyError> {
-        Err(RekeyError::NotImplemented)
-    }
-
-    /// `MAC_ek(e)` under `a.mac`.
-    pub fn mac_ek(_a: &Auth, _epoch: u64, _ek: &[u8]) -> Result<[u8; 32], RekeyError> {
-        Err(RekeyError::NotImplemented)
-    }
-
-    /// `MAC_ct(e)` under `a.mac`; the protocol passes the UPDATED authenticator.
-    pub fn mac_ct(_a: &Auth, _epoch: u64, _ct: &[u8]) -> Result<[u8; 32], RekeyError> {
-        Err(RekeyError::NotImplemented)
-    }
-
-    /// `CONF(e)` under `a.mac` (the updated authenticator).
-    pub fn conf(_a: &Auth, _epoch: u64, _ct: &[u8]) -> Result<[u8; 32], RekeyError> {
-        Err(RekeyError::NotImplemented)
-    }
-
-    /// `(K_pq(e), K_auth(e))` from `ss`, bound to `H(ek)` and `H(ct)`.
-    pub fn derive(
-        _ss: &SecretBytes<32>,
-        _epoch: u64,
-        _ek: &[u8],
-        _ct: &[u8],
-    ) -> Result<(SecretBytes<32>, SecretBytes<32>), RekeyError> {
-        Err(RekeyError::NotImplemented)
+/// I in odd epochs, R in even epochs (draft §5).
+pub fn ek_sender_of(epoch: u64) -> Role {
+    if epoch % 2 == 1 {
+        Role::I
+    } else {
+        Role::R
     }
 }

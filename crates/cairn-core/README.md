@@ -30,6 +30,10 @@ Chains and frames do no input or output. `Session::establish` derives the five k
 
 **Fast link (§12), `fastlink.rs`.** `fast_link_record` writes `length u16 || frame` and refuses an empty frame. `next_fast_link` reads one record without allocating; `split_fast_link` returns at most 16 frames per call and the offset to continue from.
 
+## The C1a post-quantum rekey (M5, machine only; `rekey/`)
+
+**AI-written on 2026-11-30, no human review, no security claim.** `rekey/` builds the rule list `docs/spec-drafts/v0.4/pq-rekey-c1a.md` (the AI council's C1a, which replaces the frozen §10 Braid) as a pure machine: `Rekey::on_event` returns a `Step` whose `next.encode()` (the draft's §6 record) the caller commits before it releases any chunk or ACK or hands an absorbed key to the ratchet. `kdf.rs` is the §4 key schedule, `record.rs` the §6 record and its S-02 checks, `machine.rs` the §7 routing and the §8 rows. Oracle: `tests/m5c1a_*.rs`; 76 of its 79 units pass, and the three that stall are the power and reboot units whose harness never sends REFILL (see the M5 build report). **Not done:** the session wiring (the session's cold record still holds the Braid slots, CHUNK and ACK frames are still refused before the tag lookup, and nothing offers SLOT, DUE, REFILL or the absorb events), so no node runs the rekey yet. `B_init` is consumed by `Rekey::init`; the encoded record holds secrets, and wiping its buffer is the caller's job.
+
 ## Known gaps
 
 Closed by the resync rebuild (M3; its review, `stages/03_verify/output/rebuild_m3_review.md`, is not finished): M2R-1, M2-F3, the other half of M2-F7, M2R-2 / M3-F10, M2-X1 / M3-F5, and ruling G6.1 at block 0. Their tests (`e14`, `v09`, `v10`, `v11`, `an_unauthenticated_resync_type_frame_costs_no_hashing`) are no longer ignored.

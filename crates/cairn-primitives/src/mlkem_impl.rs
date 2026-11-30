@@ -99,6 +99,16 @@ macro_rules! define_mlkem {
             Ok(encaps_to(&ek, m))
         }
 
+        /// The FIPS 203 §7.2 encapsulation-key check alone: the type check is
+        /// the array length, the modulus check is the one `encaps` runs. No
+        /// encapsulation, no entropy.
+        ///
+        /// # Errors
+        /// [`PrimError::InvalidPublicKey`] when a coefficient is out of range.
+        pub fn check_ek(pk: &[u8; PK_LEN]) -> Result<(), PrimError> {
+            check_pk(pk).map(|_| ())
+        }
+
         /// The FIPS 203 encapsulation-key check, done before any entropy is drawn.
         fn check_pk(pk: &[u8; PK_LEN]) -> Result<Ek, PrimError> {
             <Ek as TryKeyInit>::new(&(*pk).into()).map_err(|_| PrimError::InvalidPublicKey)
