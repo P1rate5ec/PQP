@@ -1357,6 +1357,49 @@ impl Books {
 }
 
 /// One run; returns the books and the two final classical epochs.
+/// D-BOOT: the records a K-03 refusal must leave, from the records before it:
+/// the same state with exactly one entry taken, the one the refused frame
+/// used (an entry `before` holds and `after` does not: in the current receive
+/// chain, another receive chain or the skipped keys).
+fn k03_expected(
+    before: &(Vec<u8>, Vec<u8>),
+    after: &(Vec<u8>, Vec<u8>),
+    at: &str,
+) -> (Vec<u8>, Vec<u8>) {
+    let mut state = codec::decode_state(&before.0, &before.1).unwrap();
+    let now = codec::decode_state(&after.0, &after.1).unwrap();
+    assert_eq!(state.hot.others.len(), now.hot.others.len(), "{at}");
+    let mut gone = 0;
+    for (tag, at_ref) in state.hot.recv.tags() {
+        if !now.hot.recv.tags().contains(&(tag, at_ref)) {
+            gone += 1;
+            state.hot.recv.take(at_ref, &mut state.hot.skipped).unwrap();
+        }
+    }
+    for i in 0..state.hot.others.len() {
+        for (tag, at_ref) in state.hot.others[i].chain.tags() {
+            if !now.hot.others[i].chain.tags().contains(&(tag, at_ref)) {
+                gone += 1;
+                let skipped = &mut state.hot.skipped;
+                state.hot.others[i].chain.take(at_ref, skipped).unwrap();
+            }
+        }
+    }
+    let kept = now.hot.skipped.tags();
+    for (tag, epoch, counter) in state.hot.skipped.tags() {
+        if !kept.contains(&(tag, epoch, counter)) {
+            gone += 1;
+            assert!(state.hot.skipped.take(epoch, counter), "{at}");
+        }
+    }
+    assert_eq!(
+        gone, 1,
+        "{at}: K-03 consumes exactly the refused frame's entry"
+    );
+    let (hot, cold) = codec::encode_state(&state).unwrap();
+    (hot.to_vec(), cold.to_vec())
+}
+
 fn conversation(seed: u64, moves: u32) -> (Books, u32) {
     let mut w = Walk(seed);
     let mut s = [
@@ -1490,12 +1533,18 @@ fn conversation(seed: u64, moves: u32) -> (Books, u32) {
                     "{at}: sealed event of a failed call"
                 );
                 // D-BOOT (owner's ruling 2026-11-30): statements now flow, and a statement
-                // the receiver refuses (K-03: a repeat or an old one) is dropped with its
-                // entry consumed in a commit by design (draft 7.8.5: the commit that
-                // dropped a frame as a row). Nothing is delivered (it is an error), and
-                // RAM and store agree after it; every other error changes nothing.
+                // the receiver refuses (K-03: an older one) is dropped with its entry
+                // consumed in a commit, by design (draft 7.8.5: the commit that dropped a
+                // frame as a row). Exactly that changes: one skipped key, the frame's, is
+                // gone; every other byte of both records is as before, and RAM and store
+                // agree. Every other error changes nothing.
                 if matches!(error, CoreError::Capability(cairn_core::CapsFailure::K03)) {
                     assert_eq!(s[k].encoded(), s[k].raw(), "{at}: RAM and store");
+                    assert_eq!(
+                        k03_expected(&before, &s[k].encoded(), &at),
+                        s[k].encoded(),
+                        "{at}: K-03 changed more than its consumed key"
+                    );
                 } else {
                     assert_eq!(before, s[k].encoded(), "{at}: {error:?} changed the state");
                 }
