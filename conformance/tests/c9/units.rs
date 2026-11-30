@@ -2273,33 +2273,42 @@ pub fn c9_power_loss_inside_cancel_not_sent_and_first_open() {
 const FILL: usize = 4;
 
 /// Unit `c9-a-refused-seal-backs-off-and-keeps-the-resync` (C9O-5; T2f, T4;
-/// O2 for bodies only). I has sessions with R and R2; after a reboot the
-/// node still holds R2's boot RESYNC (rule (a); `Node::tick` releases it, or
-/// the first send to R2). The seal of an entry for R2 is refused with nothing
-/// written. That pump hands R2's RESYNC frame to the platform and drops only
-/// the message frame; the entry stays `Queued`, counts one attempt and is not
-/// offered again before `retry_base_ms`; I's sending position for R2 moves
-/// once per allowed offer and not between offers. Every body stays whole and
-/// none is sent. (Such a region is undersized for `capacity`, design note
-/// section 4: it cannot make room by itself, and nothing is lost.)
-pub fn c9_a_refused_seal_backs_off_and_keeps_the_resync() {
+/// O2 for bodies only), as changed by D-BOOT (owner's ruling of 2026-11-30,
+/// item 1; the lead's ruling of the same day). The unit's first form had I
+/// reboot and still hold R2's boot RESYNC when it offered an entry for R2;
+/// under D, I's sends to R2 after a boot are refused (K-09) until R2
+/// acknowledges I's statement of that boot, and that statement leaves only
+/// once the held RESYNC has gone (`Node::tick` polls no row whose boot
+/// RESYNC is held), so that state cannot be reached. This replacement pins
+/// the same property with a RESYNC the core releases with the send instead:
+/// I's chain for R2 went through a whole block in which nothing of R2 was
+/// heard, so the send at the next block start carries rule (b)'s RESYNC
+/// (§7.6 "At the start of a block"; G1, G6 item 1) before its message.
+/// The seal of an entry for R2 is refused with nothing written. That pump
+/// hands the RESYNC frame to the platform and drops only the message frame;
+/// the entry stays `Queued`, counts one attempt and is not offered again
+/// before `retry_base_ms`; I's sending position for R2 moves once per
+/// allowed offer and not between offers. Every body stays whole and none is
+/// sent. (Such a region is undersized for `capacity`, design note section 4:
+/// it cannot make room by itself, and nothing is lost.)
+pub fn c9_a_refused_seal_backs_off_and_keeps_the_core_resync() {
     let mut config = cfg();
     config.capacity = 8;
     config.per_peer = 8;
     config.retry_base_ms = 1_000;
     config.retry_max_ms = 8_000;
-    let w = World::build(config, true, MemMedium::new(3, 2));
-    let (mut w, boot_out, recovered) = w.reboot();
-    assert!(recovered.is_empty());
-    let peers: Vec<[u8; 32]> = boot_out
-        .iter()
-        .filter_map(|o| match o {
-            Output::Carrier { peer, .. } => Some(*peer),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(peers, vec![fp(2)], "premise: R2's boot RESYNC is held");
-    w.exchange(carrier_frames(&boot_out));
+    let mut w = World::build(config, true, MemMedium::new(3, 2));
+    // I sends to R2 straight through its node, nothing carried (R2 hears
+    // none and answers none), through the whole of the next block, until
+    // I's next entry for R2 is the start of the block after it.
+    let block_of = |w: &World| ok(w.i.send_position(&fp(3)).ok_or("no position"), "position").1;
+    let start = block_of(&w);
+    let mut sent = 0u8;
+    while block_of(&w) < start + 2 {
+        ok(w.i.send(&fp(3), &[0xc9, sent]), "I sends to R2, unheard");
+        sent += 1;
+        assert!(sent < 96, "premise: two blocks hold fewer entries");
+    }
     let bodies: Vec<Vec<u8>> = (0..FILL)
         .map(|k| format!("c9 refused seal {k}").into_bytes())
         .collect();
@@ -2330,7 +2339,7 @@ pub fn c9_a_refused_seal_backs_off_and_keeps_the_resync() {
         passed
             .iter()
             .any(|(_, frame)| frame.first() == Some(&resync)),
-        "R2's held boot RESYNC was dropped"
+        "R2's RESYNC was dropped"
     );
     assert_eq!(
         message_frames(&passed.iter().map(|(_, f)| f.clone()).collect::<Vec<_>>()),
