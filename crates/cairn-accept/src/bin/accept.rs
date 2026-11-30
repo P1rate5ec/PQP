@@ -20,8 +20,9 @@
 //! always `NEW`.
 //!
 //! `accept --suite {smoke,accept}` runs the six cells of the Makefile target
-//! of that name in one process: exit 1 if any cell is 1 or `last_merged.txt`
-//! is faulty, else 3 if any is 3, else 0.
+//! of that name in one process: exit 1 if any cell is 1, `last_merged.txt` is
+//! faulty or the run's silent loss rises over its last merged figure, else 3
+//! if any is 3, else 0.
 
 use std::time::Instant;
 
@@ -173,9 +174,11 @@ struct CellResult {
     unread_conversations: u64,
 }
 
-/// After the OPEN OWNER RULING line of a run that exits 1: the silent loss is
-/// not the reason.
-const NOT_THE_OPEN_RULING: &str = "NOT THE OPEN RULING: exit 1 has another cause; see the VIOLATION, NEW, KNOWN CASE NOT SEEN, KNOWN LIST ERROR or LAST MERGED FILE ERROR lines above";
+/// After the OPEN OWNER RULING line of a run that exits 1: the open ruling on
+/// the silent loss (exit 3) is not why the run is 1; a line above is. For a
+/// rise that line is itself about the silent loss: it grew over the last
+/// merged figure, which is a regression.
+const NOT_THE_OPEN_RULING: &str = "NOT THE OPEN RULING: exit 1 has another cause; see the VIOLATION, NEW, KNOWN CASE NOT SEEN, KNOWN LIST ERROR, LAST MERGED FILE ERROR or RISE OVER THE LAST MERGED FIGURE lines above";
 
 fn open_ruling(messages: u64, conversations: u64) -> String {
     format!("OPEN OWNER RULING: silent loss, {messages} messages in {conversations} conversations")
@@ -240,7 +243,9 @@ fn main() {
                 0
             };
             // The last merged figure beside this run (U11-BASELINE): a rise
-            // is printed and does not change the code; a faulty file is 1.
+            // over it and a faulty file are `Err`, printed, and the run is 1;
+            // a lower figure is printed and changes nothing. No run writes
+            // the file.
             match last_merged_report(name, messages, conversations, LAST_MERGED) {
                 Ok(lines) => {
                     for line in &lines {

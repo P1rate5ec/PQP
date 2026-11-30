@@ -363,13 +363,25 @@ const LAST_MERGED_SUITES: [&str; 2] = ["smoke", "accept"];
 /// (U11-BASELINE, the CTO's ruling of 2026-11-30): the last merged figure of
 /// `suite` from `file` (`last_merged.txt`, one line per suite, `NAME MESSAGES
 /// CONVERSATIONS DATE`), `LAST MERGED FIGURE: silent loss, M messages in C
-/// conversations (DATE)`, and, when this run's never-read totals are above it
-/// in messages or in conversations, `RISE OVER THE LAST MERGED FIGURE: m
-/// messages in c conversations`. A rise does not change the exit code.
+/// conversations (DATE)`, then this run's never-read totals against it:
+///
+/// - equal in both: `Ok` with the figure line only;
+/// - above in messages or in conversations: a rise, a regression (the CTO's
+///   ruling of 04:57): `Err` with the figure line and `RISE OVER THE LAST
+///   MERGED FIGURE: m messages in c conversations`, and the run exits 1,
+///   never 3;
+/// - otherwise below in either number: `Ok` with the figure line and `BELOW
+///   THE LAST MERGED FIGURE: m messages in c conversations`; the exit code is
+///   unchanged and the file is not rewritten (only a merge changes it, in its
+///   own reviewed commit).
+///
+/// `Ok` leaves the run's exit code as it is; on `Err` the run prints the lines
+/// and exits 1.
 ///
 /// # Errors
 ///
-/// A faulty file (fail closed; the run exits 1): every fault as a line
+/// A rise, as above. A faulty file (fail closed; the run exits 1): only the
+/// file-error lines, no figure line, every fault as a line
 /// `LAST MERGED FILE ERROR: ...`, the line that does not parse (a name other
 /// than `smoke` or `accept`, a number that is not decimal digits or does not
 /// fit, a date that is not `YYYY-MM-DD`, a field missing or extra), the later
@@ -418,6 +430,12 @@ pub fn last_merged_report(
             if messages > at_messages || conversations > at_conversations {
                 lines.push(format!(
                     "RISE OVER THE LAST MERGED FIGURE: {messages} messages in {conversations} conversations"
+                ));
+                return Err(lines);
+            }
+            if messages < at_messages || conversations < at_conversations {
+                lines.push(format!(
+                    "BELOW THE LAST MERGED FIGURE: {messages} messages in {conversations} conversations"
                 ));
             }
             Ok(lines)
