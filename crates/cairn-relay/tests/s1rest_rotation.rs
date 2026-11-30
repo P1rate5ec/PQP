@@ -511,3 +511,59 @@ fn malformed_control_messages_change_nothing() {
     assert_eq!(a.region.durable, before);
     let _unused: Option<ControlMessage> = None;
 }
+
+#[test]
+fn a_frame_kept_in_the_old_queue_keeps_that_queue_until_it_is_accepted() {
+    let relay = shared();
+    let mut link = InProcessLink::new(relay.clone());
+    let (mut a, mut b) = (side(1), side(2));
+    let mut d = draws(1);
+    // Window 1: message 1 is kept until message 0 is accepted.
+    let mut core = ModelCore::new(1);
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
+    tell(&b, &mut a).unwrap();
+    tell(&a, &mut b).unwrap();
+    // Message 1 reaches the old queue; message 0 is still with the sender.
+    a.mbx.put(&mut link, &msg_frame(1), T0).unwrap();
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
+    tell(&b, &mut a).unwrap();
+    tell(&a, &mut b).unwrap();
+    for _ in 0..4 {
+        b.mbx.poll(&mut b.region, &mut link, &mut core, T0).unwrap();
+    }
+    assert_eq!(core.delivered, Vec::<u32>::new());
+    assert_eq!(
+        b.mbx.queue_states(),
+        vec![QueueState::Closing, QueueState::Live],
+        "the closed queue still holds a kept frame: not destroyed"
+    );
+    // Message 0 arrives by the new queue; then 1 is accepted from the old one,
+    // and the old queue goes.
+    a.mbx.put(&mut link, &msg_frame(0), T0).unwrap();
+    for _ in 0..4 {
+        b.mbx.poll(&mut b.region, &mut link, &mut core, T0).unwrap();
+    }
+    assert_eq!(core.delivered, vec![0, 1]);
+    assert_eq!(b.mbx.queue_states(), vec![QueueState::Live]);
+    assert_eq!(relay.lock().unwrap().store().queues().len(), 1);
+}
+
+#[test]
+fn a_descriptor_past_not_after_is_reported_expired_even_when_marked() {
+    let relay = shared();
+    let mut link = InProcessLink::new(relay.clone());
+    let (mut a, mut b) = (side(1), side(2));
+    let mut d = draws(1);
+    rotate(&mut b, &mut link, &mut d, 100, T0);
+    tell(&b, &mut a).unwrap();
+    relay.lock().unwrap().advance_to(100).unwrap();
+    assert_eq!(
+        a.mbx.put(&mut link, &msg_frame(0), T0 + 50).unwrap(),
+        Put::Wait(Wait::NoQueue)
+    );
+    // Past not_after: the reason shown is the expiry, not the earlier mark.
+    assert_eq!(
+        a.mbx.put(&mut link, &msg_frame(0), T0 + 101).unwrap(),
+        Put::Wait(Wait::Expired)
+    );
+}
