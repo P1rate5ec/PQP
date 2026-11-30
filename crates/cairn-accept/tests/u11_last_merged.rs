@@ -204,3 +204,67 @@ fn a_single_cell_run_prints_no_last_merged_line() {
         }
     }
 }
+
+/// Edge-case review: what a file edited by another hand may hold. A Windows
+/// line ending and tabs between fields are accepted.
+#[test]
+fn windows_line_endings_and_tabs_are_accepted() {
+    for file in [
+        "smoke 846 38 2026-11-30\r\naccept 7102 275 2026-11-30\r\n",
+        "smoke\t846\t38\t2026-11-30\naccept\t7102\t275\t2026-11-30\n",
+    ] {
+        assert_eq!(
+            last_merged_report("smoke", 846, 38, file),
+            ok(&[SMOKE_LINE]),
+            "{file:?}"
+        );
+    }
+}
+
+/// Fail closed: nothing but comments, a mark before the first line, a comment
+/// after the fields, a signed number, a punctuated name, and a date with a
+/// character that is no ASCII digit are errors, none a panic.
+#[test]
+fn edge_forms_are_errors() {
+    errors("smoke", "# smoke 846 38 2026-11-30\n# accept\n\n");
+    errors("smoke", &format!("\u{feff}{FILE}"));
+    for bad in [
+        "smoke 846 38 2026-11-30 # merged",
+        "smoke +846 38 2026-11-30",
+        "smoke: 846 38 2026-11-30",
+        "smoke 846 38 2026-11-30,",
+        "smoke 846 38 2026-1\u{e9}-30",
+        "smoke 846 38 2026\u{2013}1-30",
+        "smoke 846 38 2026-13-30",
+        "smoke 846 38 2026-11-00",
+    ] {
+        let file = format!("accept 7102 275 2026-11-30\n{bad}\n");
+        let lines = errors("smoke", &file);
+        assert!(
+            lines.contains(&format!("LAST MERGED FILE ERROR: {bad}")),
+            "{lines:?}"
+        );
+    }
+    errors("Smoke", FILE);
+}
+
+/// The ends of the range: no run rises over the largest figure, and any
+/// never-read message rises over a figure of none.
+#[test]
+fn the_ends_of_the_range() {
+    let max = u64::MAX;
+    let file = format!("smoke {max} {max} 2026-11-30\naccept 0 0 2026-11-30\n");
+    let smoke = format!(
+        "LAST MERGED FIGURE: silent loss, {max} messages in {max} conversations (2026-11-30)"
+    );
+    assert_eq!(last_merged_report("smoke", max, max, &file), ok(&[&smoke]));
+    let none = "LAST MERGED FIGURE: silent loss, 0 messages in 0 conversations (2026-11-30)";
+    assert_eq!(last_merged_report("accept", 0, 0, &file), ok(&[none]));
+    assert_eq!(
+        last_merged_report("accept", 1, 1, &file),
+        ok(&[
+            none,
+            "RISE OVER THE LAST MERGED FIGURE: 1 messages in 1 conversations"
+        ])
+    );
+}
