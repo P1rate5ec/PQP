@@ -203,6 +203,7 @@ dependencies = [
  "cairn-primitives",
  "cairn-sim",
  "cairn-store",
+ "serde_json",
  "zeroize",
 ]
 
