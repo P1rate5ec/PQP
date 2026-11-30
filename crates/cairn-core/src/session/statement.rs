@@ -50,11 +50,9 @@ pub(super) struct CapsRam {
     /// D-BOOT (draft §7.8.5 "After a boot"): the generation stated at this
     /// boot's load, 0 when the load owed no boot RESYNC. RAM only.
     boot_gen: u32,
-    /// R1D: the announced block the repeat runs for, the gap in force and
-    /// the reading from which the next repeat may leave.
+    /// R1D: the announced block the repeat runs for (its pacing is
+    /// `Session::boot_again`).
     again_block: u32,
-    again_gap_ms: u64,
-    again_ms: u64,
 }
 
 impl Default for CapsRam {
@@ -72,8 +70,6 @@ impl Default for CapsRam {
             shown: None,
             boot_gen: 0,
             again_block: 0,
-            again_gap_ms: resync::FIRST_GAP_MS,
-            again_ms: 0,
         }
     }
 }
@@ -151,20 +147,20 @@ impl Session {
         if announced == 0 {
             return Vec::new();
         }
+        let frame = last.frame.to_vec();
         let now = self.now_ms;
-        let ram = &mut self.caps;
-        if ram.again_block != announced {
-            ram.again_block = announced;
-            ram.again_gap_ms = resync::FIRST_GAP_MS;
-            ram.again_ms = now.saturating_add(resync::FIRST_GAP_MS);
+        if self.caps.again_block != announced {
+            // The block's own RESYNC is the reply at 0 s of line 606's
+            // pacing; the repeats follow at 60 s, 180 s, 420 s, ...
+            self.caps.again_block = announced;
+            self.boot_again.reset();
+            let _ = self.boot_again.allow(now);
             return Vec::new();
         }
-        if now < ram.again_ms {
+        if !self.boot_again.allow(now) {
             return Vec::new();
         }
-        ram.again_gap_ms = resync::next_gap(ram.again_gap_ms);
-        ram.again_ms = now.saturating_add(ram.again_gap_ms);
-        alloc::vec![last.frame.to_vec()]
+        alloc::vec![frame]
     }
 
     /// Draft §7.8.4: this side's profile and the peer's accepted statement.

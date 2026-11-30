@@ -14,7 +14,7 @@ use crate::chain::{ENTRIES_PER_BLOCK, MAX_BLOCK};
 use crate::error::{CoreError, FailureId};
 
 /// Line 606: "at most one reply per 60 seconds".
-pub(crate) const FIRST_GAP_MS: u64 = 60_000;
+const FIRST_GAP_MS: u64 = 60_000;
 /// Line 606: "up to one hour".
 const HOUR_MS: u64 = 3_600_000;
 /// Line 606's listed first-hour times (0, 60, 180, 420, 900, 1,860 s): the
@@ -28,7 +28,7 @@ pub(super) fn wide(a: u32, b: u32) -> u64 {
 }
 
 /// The gap after a reply, given the gap in force before it (line 606).
-pub(crate) fn next_gap(gap: u64) -> u64 {
+fn next_gap(gap: u64) -> u64 {
     if gap >= GAP_BEFORE_HOUR_MS {
         HOUR_MS
     } else {

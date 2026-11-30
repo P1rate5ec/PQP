@@ -20,10 +20,6 @@ use crate::labels::LABEL_RESYNC_MSG;
 mod receiver;
 mod sender;
 
-/// Line 606's pacing, also used by the repeat of the boot RESYNC (D-BOOT,
-/// R1D; draft `capabilities.md` §7.8.5 "After a boot").
-pub(crate) use sender::{next_gap, FIRST_GAP_MS};
-
 /// Rules (a) to (g) of §7.6, the Phase 1 plan's names. M2's resync sender
 /// (`resync/legacy.rs`) uses the same type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
