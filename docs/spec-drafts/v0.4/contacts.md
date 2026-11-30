@@ -262,7 +262,7 @@ Total: 17
 - **H2, at I.** `ss_I = XWing.Decapsulate(own static, ct_I)`. Try each entry waiting for H2: compute `th` from its stored H1, `root`, and open the tag under `k_cr`. None: IN-09. On success the mark becomes IntroducedBy(introducer), an **Established** output with `root`, `th`, role I, and I sends H3.
 - **H3, at R.** Try each entry waiting for H3 with its `k_ci` and `th`. None: IN-09. On success the mark becomes IntroducedBy(introducer) and an **Established** output with `root`, `th`, role R.
 
-I may resend the same H1 until H2 arrives; an H1 or H2 that matches no waiting entry (a replay after the step) is IN-09. Alice holds the seed and can make a valid H1, but R's H2 encapsulates to I's static key, so she cannot produce H3, and R's mark never changes on her H1 alone.
+I may resend the same H1 until H2 arrives; an H1 or H2 that matches no waiting entry (a replay after the step) is IN-09. R accepts one H1 per entry: once a valid H1 moved it to waiting for H3, a later H1 is IN-09, so whoever holds the seed and sends H1 first can block the handshake (stated; the introducer could equally withhold the introduction), never complete it. Alice holds the seed and can make a valid H1, but R's H2 encapsulates to I's static key, so she cannot produce H3, and R's mark never changes on her H1 alone.
 
 ## §17.8 Cold contact
 
@@ -406,12 +406,12 @@ Total: 59 + 32 n
 2. `group_id` differs from the group's: GR-11 (not checked at join).
 3. `n` outside 2 to 16, or members not strictly ascending: GR-03.
 4. `from` or the receiver not in the members, or `from` is the receiver: GR-02.
-5. A member not in the receiver's current members: GR-03 (not checked at join).
-6. Epoch below the current: GR-04.
+5. Epoch below the current: GR-04.
+6. A member not in the receiver's current members: GR-03 (not checked at join).
 7. Epoch above the current and `from` is not the admin: GR-05. From the admin: the receiver erases every chain, adopts the epoch and members, draws a new own chain (CT-12 on failure, nothing changed), stores the admin's chain, and must send its own distribution to every other member (**Rekeyed**).
 8. Same epoch: members differ from the current: GR-06. A distribution from `from` for this epoch was already accepted: byte-identical is **Duplicate** (no change), otherwise GR-06. Else store the chain (**SenderKey**).
 
-**Join.** A member that holds no state for the group takes the first distribution it receives as from the admin: checks 1, 3, 4, 6 (epoch 0 is GR-01); it draws its own chain and must distribute it.
+**Join.** A member that holds no state for the group takes the first distribution it receives as from the admin: checks 1, 3 and 4 (epoch 0 is GR-01); it draws its own chain and must distribute it.
 
 **Removal.** Only the admin (GR-07); the removed device is a member other than the admin (GR-02); at least 2 members remain (GR-03). The admin erases every chain, increments the epoch, draws a new own chain and distributes it to every remaining member. Each remaining member re-keys on receipt (step 7). The removed device receives nothing of the new epoch. Cost: about n x (n - 1) pairwise messages. Until a member has received the admin's new distribution it still sends under the old epoch, which the removed device can read: stated, not prevented.
 

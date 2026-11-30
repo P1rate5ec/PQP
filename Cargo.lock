@@ -196,6 +196,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cairn-contacts"
+version = "0.0.0"
+dependencies = [
+ "cairn-core",
+ "cairn-primitives",
+ "ed25519-dalek",
+ "ml-dsa",
+ "zeroize",
+]
+
+[[package]]
 name = "cairn-core"
 version = "0.0.0"
 dependencies = [
