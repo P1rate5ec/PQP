@@ -10,6 +10,8 @@
 #![forbid(unsafe_code)]
 
 mod node_support;
+#[cfg(feature = "pairing")]
+mod wiring_support;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -249,7 +251,277 @@ fn a_stop_in_the_promotion_a_tick_retries_is_shown_by_that_tick() {
 // accepted the frame, and "shown once" is what the refusal tests elsewhere pin,
 // so no test here asks for a second `StoreError`.
 //
-// Plan, not a test: the same arm with a SUPERSEDING promotion (a Paired row and
-// a new Pending row of one peer, `Store::supersede`, node/rows.rs) needs the
-// re-pairing set-up of `inb_discard_owed_list.rs` (its refused superseding
-// promotion), then the same `fail_at` before the tick.
+
+// ------------------------------------- the superseding promotion, in a tick
+
+/// The same arm with a superseding promotion (`Store::supersede`,
+/// node/rows.rs): a re-pairing leaves a new Pending row beside the Paired one
+/// of the same peer. The set-up and its helpers are those of
+/// `inb_discard_owed_list.rs` (`o6l_state`), with the inbox off.
+#[cfg(feature = "pairing")]
+mod superseding {
+    use super::Flaky;
+
+    use super::wiring_support::*;
+    use cairn_core::cert::{device_fingerprint, CARD_LEN};
+    use cairn_core::controller::{ControllerMsg, Mode};
+    use cairn_core::node::{InstallStatus, Node, NodeConfig, Output, Status};
+    use cairn_core::{Fingerprint, FullSeed, Role};
+    use cairn_primitives::SecretBytes;
+    use cairn_sim::phone::Phone;
+    use cairn_store::SessionStatus;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    type ON = Node<Flaky, SeqEntropy>;
+
+    fn flaky_medium() -> (Flaky, Rc<Cell<Option<u32>>>) {
+        let skip = Rc::new(Cell::new(None));
+        (
+            Flaky {
+                inner: medium(),
+                skip: skip.clone(),
+            },
+            skip,
+        )
+    }
+
+    fn status_pairs(outputs: &[Output]) -> Vec<(Option<Fingerprint>, Status)> {
+        outputs
+            .iter()
+            .filter_map(|output| match output {
+                Output::Status { peer, status } => Some((*peer, *status)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A pairing-link chunk for R that is neither flight 1 nor flight 3: I's
+    /// hello, a §12 fast link record (as `wiring_replace.rs`).
+    fn is_hello_to_r(to: Who, bytes: &[u8]) -> bool {
+        to == Who::R && !is_flight(bytes, 30993, 0x11) && !is_flight3(bytes)
+    }
+
+    /// A seed for a session with a made-up peer, installed only to occupy row 0
+    /// (as `wiring_replace.rs`).
+    fn filler_seed(me: Fingerprint) -> FullSeed {
+        FullSeed {
+            role: Role::I,
+            s0: SecretBytes::new([0x31; 32]),
+            th: [0x11; 32],
+            fp_i: me,
+            fp_r: [0x77; 32],
+            x0_public: [0x09; 32],
+            x0_secret: None,
+            b_init: SecretBytes::new([0x32; 32]),
+        }
+    }
+
+    /// A node over a `Flaky` medium and its phone (as `wiring_support::Side`).
+    struct OSide {
+        node: ON,
+        phone: Phone,
+        log: Vec<Output>,
+        sas: Option<u32>,
+        replace: bool,
+        skip: Rc<Cell<Option<u32>>>,
+    }
+
+    impl OSide {
+        fn fp(&self) -> Fingerprint {
+            self.node.fingerprint().expect("provisioned")
+        }
+    }
+
+    /// Boot over a blank `Flaky` medium and provision from a phone seeded
+    /// `phone_seed` (as `wiring_support::provisioned`).
+    fn provisioned_once(phone_seed: u64, start: u128, config: NodeConfig) -> OSide {
+        let (medium, skip) = flaky_medium();
+        let mut node = ON::boot(medium, SeqEntropy { next: start }, config)
+            .expect("boot")
+            .0;
+        let mut phone = Phone::from_seed(phone_seed);
+        let report = node.key_report().expect("key report");
+        let msgs = controller_msgs(&report);
+        assert_eq!(msgs.len(), 1, "one KEY_REPORT");
+        let install = phone
+            .on_key_report(&msgs[0], ISSUED_AT, NOT_AFTER)
+            .expect("phone answers KEY_REPORT");
+        let out = node.on_controller(&install);
+        assert!(
+            statuses(&out).is_empty(),
+            "CERT_INSTALL accepted: {:?}",
+            statuses(&out)
+        );
+        let cert = node.certificate().expect("installed").to_vec();
+        assert_eq!(
+            node.fingerprint(),
+            Some(device_fingerprint(&cert[..CARD_LEN]))
+        );
+        OSide {
+            node,
+            phone,
+            log: report,
+            sas: None,
+            replace: false,
+            skip,
+        }
+    }
+
+    enum Ev {
+        Link(Who, Vec<u8>),
+        Ctl(Who, Vec<u8>),
+    }
+
+    fn oside<'a>(who: Who, i: &'a mut OSide, r: &'a mut OSide) -> &'a mut OSide {
+        match who {
+            Who::I => i,
+            Who::R => r,
+        }
+    }
+
+    /// As `wiring_support::route`.
+    fn oroute(
+        from: Who,
+        outputs: Vec<Output>,
+        me: &mut OSide,
+        queue: &mut std::collections::VecDeque<Ev>,
+    ) {
+        let other = match from {
+            Who::I => Who::R,
+            Who::R => Who::I,
+        };
+        for o in &outputs {
+            match o {
+                Output::PairingLink(b) => queue.push_back(Ev::Link(other, b.clone())),
+                Output::Controller(m) => match ControllerMsg::parse_from_node(m) {
+                    Ok(ControllerMsg::PeerCert(cert)) => {
+                        let verdict = me.phone.peer_verdict(&cert[..], NOW, me.replace);
+                        queue.push_back(Ev::Ctl(from, verdict));
+                    }
+                    Ok(ControllerMsg::SasShow(v)) => me.sas = Some(v),
+                    Ok(_) => {}
+                    Err(e) => panic!("node sent a bad controller message: {e:?}"),
+                },
+                _ => {}
+            }
+        }
+        me.log.extend(outputs);
+    }
+
+    /// As `wiring_support::pair` in optical mode, over `Flaky` nodes. `hook` sees
+    /// every pairing-link chunk; return false to drop it.
+    fn opair(i: &mut OSide, r: &mut OSide, hook: &mut dyn FnMut(Who, &[u8]) -> bool) {
+        i.node.set_pairing_role(Role::I);
+        r.node.set_pairing_role(Role::R);
+        i.sas = None;
+        r.sas = None;
+        let mut queue = std::collections::VecDeque::new();
+        let (start_r, _) = r.phone.pair_start(Mode::Optical.byte(), &OS);
+        let (start_i, _) = i.phone.pair_start(Mode::Optical.byte(), &OS);
+        queue.push_back(Ev::Ctl(Who::R, start_r));
+        queue.push_back(Ev::Ctl(Who::I, start_i));
+        while let Some(ev) = queue.pop_front() {
+            match ev {
+                Ev::Link(to, bytes) => {
+                    if hook(to, &bytes) {
+                        let me = oside(to, i, r);
+                        let out = me.node.on_pairing_link(&bytes);
+                        oroute(to, out, me, &mut queue);
+                    }
+                }
+                Ev::Ctl(to, bytes) => {
+                    let me = oside(to, i, r);
+                    let out = me.node.on_controller(&bytes);
+                    oroute(to, out, me, &mut queue);
+                }
+            }
+        }
+    }
+
+    fn orows(node: &ON) -> Vec<(Fingerprint, SessionStatus)> {
+        node.sessions()
+            .into_iter()
+            .map(|row| (row.peer, row.status))
+            .collect()
+    }
+
+    /// D holds Paired A and a Pending B for P; B's promotion was refused with
+    /// nothing written when P's hello was accepted (shown then).
+    fn owed_superseding() -> (OSide, Fingerprint) {
+        let mut d = provisioned_once(111, 700_000, config());
+        let mut p = provisioned_once(112, 710_000, config());
+        let (d_fp, p_fp) = (d.fp(), p.fp());
+        let filler = filler_seed(d_fp).fp_r;
+        d.node
+            .install_session(filler_seed(d_fp), InstallStatus::Paired)
+            .expect("filler at row 0");
+        opair(&mut p, &mut d, &mut |_, _| true);
+        d.node.delete_session(&filler).expect("delete the filler");
+        p.replace = true;
+        d.replace = true;
+        let mut hello = Vec::new();
+        opair(&mut p, &mut d, &mut |to, bytes| {
+            if is_hello_to_r(to, bytes) {
+                hello.push(bytes.to_vec());
+                return false;
+            }
+            true
+        });
+        assert_eq!(hello.len(), 1, "premise: the new I's hello withheld");
+        assert_eq!(
+            orows(&d.node),
+            vec![
+                (p_fp, SessionStatus::Pending),
+                (p_fp, SessionStatus::Paired)
+            ],
+            "premise: Pending B beside Paired A"
+        );
+        d.skip.set(Some(1));
+        let promoted = d.node.on_carrier(&hello[0][2..]);
+        d.skip.set(None);
+        assert!(
+            status_pairs(&promoted).contains(&(Some(p_fp), Status::StoreError)),
+            "premise: the table commit was refused: {promoted:?}"
+        );
+        (d, p_fp)
+    }
+
+    /// The control: with no cut the same tick retries the promotion and it
+    /// succeeds, so the tick's first mutation is that commit's.
+    #[test]
+    fn control_without_a_cut_the_tick_promotes() {
+        let (mut d, p_fp) = owed_superseding();
+        let shown = status_pairs(&d.node.tick(1_000));
+        assert!(shown.contains(&(Some(p_fp), Status::Paired)), "{shown:?}");
+        assert!(
+            !shown.contains(&(Some(p_fp), Status::StoreError)),
+            "{shown:?}"
+        );
+        assert_eq!(orows(&d.node), vec![(p_fp, SessionStatus::Paired)]);
+    }
+
+    /// The power is cut at the first mutation of the tick's retry, so that
+    /// tick stops the store. It shows `StoreError` for the peer.
+    ///
+    /// Fails today: `poll_row` returns and shows nothing.
+    #[test]
+    fn a_stop_in_the_superseding_promotion_a_tick_retries_is_shown() {
+        for torn in [false, true] {
+            let (mut d, p_fp) = owed_superseding();
+            let at = d.node.medium().inner.mutations();
+            d.node.medium_mut().inner.fail_at(at, torn);
+            let shown = status_pairs(&d.node.tick(1_000));
+            // Premise of "stopped": nothing is refused any more, and a
+            // deletion that would commit fails.
+            assert!(
+                d.node.delete_session(&p_fp).is_err(),
+                "torn {torn}: premise, the store stopped"
+            );
+            assert!(
+                shown.contains(&(Some(p_fp), Status::StoreError)),
+                "torn {torn}: the stop is shown by the tick that stopped the store: {shown:?}"
+            );
+        }
+    }
+}
