@@ -240,19 +240,24 @@ const CELL_STACK: usize = 64 * 1024 * 1024;
 
 /// Runs the cells of a suite on one thread each and returns each cell's
 /// result and lines, in the cells' order. The runs share no mutable state.
-/// A cell whose thread cannot be started runs on this thread; a cell that
-/// panics ends the process as it would have in one thread.
+/// A cell whose thread cannot be started runs on this thread. A cell that
+/// panics does not stop the others: every cell is joined, the lines of each
+/// cell that finished are printed in the cells' order, each cell that
+/// panicked is named on stderr with its output lost, and then the first panic
+/// is raised again, so the suite never exits 0, 1 or 3 by this path. A stack
+/// overflow aborts the whole process at once and cannot be handled here.
 fn run_cells(cells: &[Args]) -> Vec<(CellResult, Vec<String>)> {
     let run_one = |args: &Args| {
         let mut lines = Vec::new();
         let result = run_cell(args, &mut |line| lines.push(line));
         (result, lines)
     };
-    std::thread::scope(|scope| {
+    let runs: Vec<std::thread::Result<(CellResult, Vec<String>)>> = std::thread::scope(|scope| {
         let handles: Vec<_> = cells
             .iter()
             .map(|args| {
                 std::thread::Builder::new()
+                    .name(format!("cell {}", cell_name(args)))
                     .stack_size(CELL_STACK)
                     .spawn_scoped(scope, move || run_one(args))
                     .map_err(|_| args)
@@ -261,13 +266,52 @@ fn run_cells(cells: &[Args]) -> Vec<(CellResult, Vec<String>)> {
         handles
             .into_iter()
             .map(|handle| match handle {
-                Ok(handle) => handle
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-                Err(args) => run_one(args),
+                Ok(handle) => handle.join(),
+                Err(args) => {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_one(args)))
+                }
             })
             .collect()
-    })
+    });
+    let panicked = runs.iter().any(Result::is_err);
+    let mut finished = Vec::with_capacity(runs.len());
+    let mut first_panic = None;
+    for (args, run) in cells.iter().zip(runs) {
+        match run {
+            Ok(done) => {
+                if panicked {
+                    for line in &done.1 {
+                        println!("{line}");
+                    }
+                }
+                finished.push(done);
+            }
+            Err(panic) => {
+                eprintln!(
+                    "accept: cell {} panicked; its output is lost",
+                    cell_name(args)
+                );
+                first_panic.get_or_insert(panic);
+            }
+        }
+    }
+    match first_panic {
+        Some(panic) => std::panic::resume_unwind(panic),
+        None => finished,
+    }
+}
+
+/// The cell's name as its cell line gives it.
+fn cell_name(args: &Args) -> String {
+    let Cell { loss_pct, bursty } = args.cell;
+    match args.kind {
+        Kind::Mailbox => "internet-basic".to_string(),
+        Kind::Capped => "capped".to_string(),
+        Kind::Lossy => format!(
+            "loss={loss_pct}% model={}",
+            if bursty { "bursty" } else { "independent" }
+        ),
+    }
 }
 
 /// Runs one cell and gives each of its lines to `emit`, all but the OPEN
@@ -411,16 +455,7 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
             out!("VIOLATION seed {seed}: the send cap was not reached");
         }
     }
-    let name = if mailbox {
-        "internet-basic".to_string()
-    } else if capped {
-        "capped".to_string()
-    } else {
-        format!(
-            "loss={loss_pct}% model={}",
-            if bursty { "bursty" } else { "independent" }
-        )
-    };
+    let name = cell_name(args);
     let held_note = if mailbox {
         format!(
             ", {} cells still held at the end in {held_in} conversations: {held_lost_messages} data frames (DATA, DATA_RK or CHUNK: the messages; the sent and delivered counts above are the exact tally) and {} other frames (ACK or RESYNC) lost at a power cut in their receipt's commit (the core said NoTag at the frame's first re-offer after the reboot: state saved, body never released; allowed by spec v0.3 7.4 today), {held_reput} copies of accepted frames re-put after the reader rebooted, {held_other} unexplained (violations). Relay misbehaviour survived: {reversed} FETCH pages reversed (each refused by the client), {held_back} pages served without their lowest cell, {duplicated} PUTs handled twice",
