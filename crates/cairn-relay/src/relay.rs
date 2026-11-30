@@ -115,6 +115,46 @@ impl<S: Store> Relay<S> {
         self.dead = false;
     }
 
+    /// Moves the relay's clock to `now_s` (seconds; a value below the current
+    /// one is ignored: the clock never goes back) and erases every cell older
+    /// than its queue's `retention_s`, raising that queue's `expired_total` in
+    /// the same commit (draft 4.3, Retention). A refused commit erases and
+    /// counts nothing; the next call tries again.
+    ///
+    /// # Errors
+    /// `RelayError::Crashed` when the relay is dead or dies at this commit.
+    pub fn advance_to(&mut self, now_s: u64) -> Result<(), RelayError> {
+        if self.dead {
+            return Err(RelayError::Crashed);
+        }
+        self.now_s = self.now_s.max(now_s);
+        let now = self.now_s;
+        let changes: Vec<Change> = self
+            .store
+            .queues()
+            .iter()
+            .flat_map(|q| {
+                q.cells
+                    .iter()
+                    .filter(move |c| now.saturating_sub(c.stored_s) > u64::from(q.retention_s))
+                    .map(move |c| Change::ExpireCell {
+                        recv_id: q.recv_id,
+                        seq: c.seq,
+                    })
+            })
+            .collect();
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.commit(changes).map(|_| ())
+    }
+
+    /// The relay's clock, seconds.
+    #[must_use]
+    pub fn now_s(&self) -> u64 {
+        self.now_s
+    }
+
     #[must_use]
     pub fn store(&self) -> &S {
         &self.store

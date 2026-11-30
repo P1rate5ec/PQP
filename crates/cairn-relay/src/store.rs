@@ -105,6 +105,8 @@ pub trait Store {
     fn find_by_recv_id(&self, id: &[u8; 16]) -> Option<&QueueRecord>;
     fn find_by_send_id(&self, id: &[u8; 16]) -> Option<&QueueRecord>;
     fn find_by_recv_verifier(&self, verifier: &[u8; 32]) -> Option<&QueueRecord>;
+    /// Every queue, for the retention sweep.
+    fn queues(&self) -> &[QueueRecord];
     /// Applies every change atomically and durably, or none of them.
     ///
     /// # Errors
@@ -222,6 +224,10 @@ impl MemStore {
 }
 
 impl Store for MemStore {
+    fn queues(&self) -> &[QueueRecord] {
+        &self.queues
+    }
+
     fn find_by_recv_id(&self, id: &[u8; 16]) -> Option<&QueueRecord> {
         self.queues.iter().find(|q| &q.recv_id == id)
     }
