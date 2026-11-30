@@ -20,8 +20,8 @@
 //! always `NEW`.
 //!
 //! `accept --suite {smoke,accept}` runs the six cells of the Makefile target
-//! of that name in one process: exit 1 if any cell is 1, else 3 if any is 3,
-//! else 0.
+//! of that name in one process: exit 1 if any cell is 1 or `last_merged.txt`
+//! is faulty, else 3 if any is 3, else 0.
 
 use std::time::Instant;
 
