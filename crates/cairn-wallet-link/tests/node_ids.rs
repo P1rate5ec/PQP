@@ -56,6 +56,35 @@ fn carry(
     got
 }
 
+/// D-BOOT (owner's ruling 2026-11-30, item 1): after the wallet's node
+/// booted, its sends are refused (K-09) until the signer acknowledges its
+/// statement of the boot. Both nodes tick, a second apart, every frame
+/// carried both ways (the boot outputs in `pending` first), until the
+/// wallet's gate is open again.
+fn open_gate_after_boot(wn: &mut N, sn: &mut N, pending: &mut Vec<Vec<u8>>, now: &mut u64) {
+    for _ in 0..8 {
+        if wn.max_user_body(&fp(2)).is_some() {
+            return;
+        }
+        *now += 60_000;
+        pending.extend(carriers(&wn.tick(*now)));
+        for _ in 0..16 {
+            let mut back = Vec::new();
+            for frame in core::mem::take(pending) {
+                back.extend(carriers(&sn.on_carrier(&frame)));
+            }
+            back.extend(carriers(&sn.tick(*now)));
+            for frame in back {
+                pending.extend(carriers(&wn.on_carrier(&frame)));
+            }
+            if pending.is_empty() {
+                break;
+            }
+        }
+    }
+    assert!(wn.max_user_body(&fp(2)).is_some(), "the gate did not open");
+}
+
 #[test]
 fn an_unbound_ferry_is_refused() {
     let (mut wn, sn, _, _) = pair();
@@ -106,6 +135,7 @@ fn a_restarted_sender_never_reuses_an_id() {
     let mut wallet = ferry_for(&wn, &fp(2), config()).unwrap();
     let second = wallet.submit(b"two").unwrap();
     assert!(second > first);
+    open_gate_after_boot(&mut wn, &mut sn, &mut pending, &mut now);
     let got = carry(
         &mut wn,
         &mut wallet,
