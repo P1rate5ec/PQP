@@ -310,3 +310,25 @@ fn only_verified_is_shown_as_equal_to_an_in_person_pairing() {
     }
     assert!(TrustState::Verified.equals_in_person());
 }
+
+// ------------------------------------------------- binding into the root
+
+/// Draft 11.1: the secret enters the pairing as the optical secret `os` of the
+/// existing `PAIR_START` (optical mode), on both sides; the core is unchanged.
+#[test]
+fn both_sides_start_the_pairing_with_the_invitation_secret_as_os() {
+    use cairn_core::controller::Mode;
+    use cairn_mailbox::invite::pair_start;
+    let mut region = Mem::default();
+    let (mut inv, token) = issue(&mut region, 3);
+    let inviter_os = inv.begin_attempt(&mut region, &token.id, NOW).unwrap();
+    let inviter = pair_start(inviter_os, SecretBytes::new([1; 32]));
+    let invitee = pair_start(
+        SecretBytes::new(*token.secret.expose()),
+        SecretBytes::new([2; 32]),
+    );
+    assert_eq!(inviter.mode, Mode::Optical);
+    assert_eq!(invitee.mode, Mode::Optical);
+    assert_eq!(inviter.os, invitee.os);
+    assert_eq!(inviter.os, token.secret);
+}
