@@ -14,8 +14,11 @@ const KEPT: Option<Disposition> = Some(Disposition::Kept);
 /// The inbox-off transcript's digest on the code at the oracle's baseline
 /// (recorded by the harness check; progress.md). Outputs (`Debug`), the
 /// disposition and the whole medium after every step of a fixed script on
-/// I and on R.
-const OFF_GOLDEN: &str = "16dec0ce3cf48cc32921651e40a482435c1438b517b3afd0e09e51fb6fba6aaf";
+/// I and on R. Recorded again for D-BOOT (owner's ruling 2026-11-30): the
+/// boot in the script states the next capability generation, which changes
+/// the stored record; the digest before it was
+/// 16dec0ce3cf48cc32921651e40a482435c1438b517b3afd0e09e51fb6fba6aaf.
+const OFF_GOLDEN: &str = "9456d9dd00564d91324f87b55926e9da2e17ee3c0811ae62324aa76e241d1729";
 
 fn off_transcript() -> String {
     let mut parts: Vec<Vec<u8>> = Vec::new();
