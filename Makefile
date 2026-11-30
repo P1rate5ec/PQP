@@ -1,4 +1,4 @@
-.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo
+.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -177,3 +177,11 @@ accept-smoke:
 
 accept:
 	$(ACCEPT) --suite accept
+
+# Stage 0 exit gate (plan U11; docs/RESUME.md items 4 to 6). AI-written, no
+# human review. `accept-heldout`: the cells of `accept` from the six held-out
+# base seeds of crates/cairn-accept/heldout_seeds.txt (drawn 2026-11-30, never
+# run by an implementer), no known list, no last merged figure: exit 0 only
+# when every cell is clean; any violation, a never-read case included, is 1.
+accept-heldout:
+	$(ACCEPT) --suite heldout
