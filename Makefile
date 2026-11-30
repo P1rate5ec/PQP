@@ -186,8 +186,8 @@ accept-heldout:
 
 # The 10,000-per-cell run (RESUME item 5): one cell at a time, the base seeds of
 # the run of 2026-11-29. The judgment: any violation of any kind fails the run,
-# a never-read case included, so a cell passes only at exit 0 (3 is a fail
-# here). Every cell runs even after one fails, so the four cells' figures and
+# a never-read case included, so a cell passes only at exit 0 (a cell exits
+# only 0 or 1 since D-BOOT). Every cell runs even after one fails, so the four cells' figures and
 # probe waits are all printed. ACCEPT_LOCK prefixes each cell, so each takes
 # the machine lock for itself:
 #   make accept-10k ACCEPT_LOCK="lockf -k /tmp/agent-team-gate.lock"
