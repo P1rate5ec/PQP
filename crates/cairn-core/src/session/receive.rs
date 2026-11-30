@@ -331,6 +331,8 @@ impl Session {
             hot.recv_resync = resync::on_message_frame(&hot.recv_resync, block);
         }
         self.count_accepted();
+        // D-BOOT: whether this boot was owed before the statement.
+        let boot_owed = self.boot_owed();
         // A statement's accepted state goes in the receipt commit (§7.8.5 step 5).
         if let App::Statement { judged, .. } = &app {
             self.state.hot.counters.caps = judged.next;
@@ -349,7 +351,7 @@ impl Session {
         }
         self.commit_receipt::<M, E>(store, receipt, false, audit)?;
         if let App::Statement { judged, wants_ack } = &app {
-            self.after_statement(judged, *wants_ack);
+            self.after_statement(judged, *wants_ack, boot_owed);
             outcome.k06 = judged.shown == Some(crate::caps::CapsFailure::K06);
         }
         // After the receipt commit: "heard" (G1), the limiter reset by any

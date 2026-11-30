@@ -47,6 +47,14 @@ pub(super) struct CapsRam {
     gated_due_ms: Option<u64>,
     /// A row for the node to show for this peer, taken by `take_caps_shown`.
     shown: Option<CapsFailure>,
+    /// D-BOOT (draft §7.8.5 "After a boot"): the generation stated at this
+    /// boot's load, 0 when the load owed no boot RESYNC. RAM only.
+    boot_gen: u32,
+    /// R1D: the announced block the repeat runs for, the gap in force and
+    /// the reading from which the next repeat may leave.
+    again_block: u32,
+    again_gap_ms: u64,
+    again_ms: u64,
 }
 
 impl Default for CapsRam {
@@ -62,6 +70,10 @@ impl Default for CapsRam {
             k08_shown: false,
             gated_due_ms: None,
             shown: None,
+            boot_gen: 0,
+            again_block: 0,
+            again_gap_ms: resync::FIRST_GAP_MS,
+            again_ms: 0,
         }
     }
 }
@@ -107,10 +119,52 @@ impl Session {
     }
 
     /// The largest user content a send takes now: `None` for a legacy
-    /// session or while the exchange gate refuses sends (K-09).
+    /// session or while the exchange gate refuses sends (K-09), after a boot
+    /// too until its statement is acknowledged.
     pub fn max_user_body(&self) -> Option<usize> {
         let st = self.state.hot.counters.caps;
-        (self.is_full() && st.send_open()).then(|| self.caps_limits().max_user_body)
+        (self.is_full() && st.send_open() && !self.boot_owed())
+            .then(|| self.caps_limits().max_user_body)
+    }
+
+    /// D-BOOT (draft §7.8.5 "After a boot"): the generation this boot
+    /// stated is not yet acknowledged by the peer.
+    pub(super) fn boot_owed(&self) -> bool {
+        let g = self.caps.boot_gen;
+        g != 0 && self.state.hot.counters.caps.acked < g
+    }
+
+    /// R1D (draft §7.8.5 "After a boot"): while this boot is owed and the
+    /// session is not capped, the last RESYNC again, byte for byte, at line
+    /// 606's pacing (60 s, doubling, up to one hour) from the first poll
+    /// after its block was announced; the acknowledgement that opens the
+    /// gate stops it. Nothing is sealed or written. Called by `poll` when
+    /// it releases no other RESYNC.
+    pub(super) fn boot_resync_again(&mut self) -> Vec<Vec<u8>> {
+        if !self.boot_owed() || self.capped_now() {
+            return Vec::new();
+        }
+        let st = &self.state.hot.send_resync;
+        let (Some(last), announced) = (st.last.as_ref(), st.announced) else {
+            return Vec::new();
+        };
+        if announced == 0 {
+            return Vec::new();
+        }
+        let now = self.now_ms;
+        let ram = &mut self.caps;
+        if ram.again_block != announced {
+            ram.again_block = announced;
+            ram.again_gap_ms = resync::FIRST_GAP_MS;
+            ram.again_ms = now.saturating_add(resync::FIRST_GAP_MS);
+            return Vec::new();
+        }
+        if now < ram.again_ms {
+            return Vec::new();
+        }
+        ram.again_gap_ms = resync::next_gap(ram.again_gap_ms);
+        ram.again_ms = now.saturating_add(ram.again_gap_ms);
+        alloc::vec![last.frame.to_vec()]
     }
 
     /// Draft §7.8.4: this side's profile and the peer's accepted statement.
@@ -122,7 +176,8 @@ impl Session {
 
     /// The refusals of a full session's user send (draft §7.8.5 gate,
     /// §7.8.4): K-09 before the peer acknowledged a statement, then
-    /// `BodyTooLong` above the limit.
+    /// `BodyTooLong` above the limit. The refusal after a boot is
+    /// `send_check`'s last (§7.8.5 "After a boot").
     pub(super) fn caps_send_check(&self, body: &[u8]) -> Result<(), CoreError> {
         if !self.state.hot.counters.caps.send_open() {
             return Err(CoreError::Capability(CapsFailure::K09));
@@ -211,13 +266,20 @@ impl Session {
     }
 
     /// After the commit that accepted a statement: the answer owed, the
-    /// restatement due, the row to show.
-    pub(super) fn after_statement(&mut self, judged: &Judged, wants_ack: bool) {
+    /// restatement due, the row to show. `boot_owed`: this boot was owed
+    /// before the statement; then a K-06 restatement becomes the generation
+    /// the gate waits for, since the acknowledgement that moved the own
+    /// generation names a statement made before the boot (§7.8.5 "After a
+    /// boot").
+    pub(super) fn after_statement(&mut self, judged: &Judged, wants_ack: bool, boot_owed: bool) {
         if judged.accepted && wants_ack {
             self.caps.reply_owed = true;
         }
         if judged.restate_now {
             self.caps.due_now = true;
+            if boot_owed {
+                self.caps.boot_gen = self.state.hot.counters.caps.own_generation;
+            }
         }
         match judged.shown {
             Some(CapsFailure::K08) => self.show_k08(),
@@ -259,13 +321,19 @@ impl Session {
     /// statement differs from the stored own fields states generation + 1
     /// with the new fields (in RAM; the next commit writes it, at the latest
     /// the one that seals the statement). At 2^32 - 1: K-08, nothing new.
+    ///
+    /// D-BOOT (§7.8.5 "After a boot"): a load that owes a boot RESYNC (the
+    /// chain sealed anything before, G8; called after `boot`) states
+    /// generation + 1 whether the profile changed or not, and sends stay
+    /// refused until the peer acknowledges that generation.
     pub(super) fn restate_at_load(&mut self) {
         if !self.is_full() {
             return;
         }
         let want = caps::Capabilities::of(&self.profile);
+        let boot = self.sync.boot_due;
         let st = &mut self.state.hot.counters.caps;
-        if st.own_generation == 0 || st.own == want {
+        if st.own_generation == 0 || (st.own == want && !boot) {
             return;
         }
         if st.own_generation == u32::MAX {
@@ -274,6 +342,9 @@ impl Session {
         }
         st.own_generation = st.own_generation.saturating_add(1);
         st.own = want;
+        if boot {
+            self.caps.boot_gen = st.own_generation;
+        }
     }
 
     /// Whether a statement leaves at a poll at `now_ms` (draft §7.8.5
@@ -353,11 +424,16 @@ impl Session {
     }
 
     /// RAM after a committed statement frame: a timer-driven resend doubles
-    /// the interval up to the ceiling; the answer and the due mark are served.
+    /// the interval up to the ceiling, except while this boot is owed, when
+    /// it keeps the base interval (§7.8.5 "After a boot"); the answer and the
+    /// due mark are served.
     fn statement_sent(&mut self, now_ms: u64) {
+        let boot_owed = self.boot_owed();
         let ram = &mut self.caps;
         let resend = ram.last_sent_ms.is_some() && !ram.reply_owed && !ram.due_now;
-        if resend {
+        if resend && boot_owed {
+            ram.gap_ms = ram.base_gap_ms;
+        } else if resend {
             let ceiling = RESEND_CEILING_MS.max(ram.base_gap_ms);
             ram.gap_ms = ram.gap_ms.saturating_mul(2).min(ceiling);
         }

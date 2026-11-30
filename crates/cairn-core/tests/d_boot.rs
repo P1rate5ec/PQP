@@ -67,7 +67,11 @@ fn tick_both(i: &mut N, r: &mut N, t: u64) {
 
 /// A user send from `side` (true: R) that is read by the peer.
 fn sent_and_read(i: &mut N, r: &mut N, from_r: bool, body: &[u8], what: &str) {
-    let (node, peer) = if from_r { (&mut *r, fp(1)) } else { (&mut *i, fp(2)) };
+    let (node, peer) = if from_r {
+        (&mut *r, fp(1))
+    } else {
+        (&mut *i, fp(2))
+    };
     let out = node
         .send(&peer, body)
         .unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -143,12 +147,18 @@ fn the_repeat_stops_at_the_acknowledgement() {
     for s in 1..=300u64 {
         for frame in frames(&r.tick(s * 1_000)) {
             if is_resync(&frame) {
-                assert_eq!(frame, boot_resync, "a repeat is the boot RESYNC, byte for byte");
+                assert_eq!(
+                    frame, boot_resync,
+                    "a repeat is the boot RESYNC, byte for byte"
+                );
                 repeats += 1;
             }
         }
     }
-    assert_eq!(repeats, 2, "five minutes, everything lost: at 60 s and 180 s");
+    assert_eq!(
+        repeats, 2,
+        "five minutes, everything lost: at 60 s and 180 s"
+    );
     assert_eq!(r.max_user_body(&fp(1)), None, "the gate is shut while owed");
 
     let mut t = 300_000;
@@ -157,7 +167,13 @@ fn the_repeat_stops_at_the_acknowledgement() {
         assert!(t < 3_600_000, "the gate opens once the frames are carried");
         tick_both(&mut i, &mut r, t);
     }
-    sent_and_read(&mut i, &mut r, true, b"after the heal", "after the acknowledgement");
+    sent_and_read(
+        &mut i,
+        &mut r,
+        true,
+        b"after the heal",
+        "after the acknowledgement",
+    );
 
     let mut after = 0;
     let end = t + 6 * 3_600_000;
@@ -184,9 +200,16 @@ fn the_statement_is_resent_without_doubling_while_a_boot_is_owed() {
             at.push(t);
         }
     }
-    assert!(at.len() >= 9, "a statement a minute for ten minutes: {at:?}");
+    assert!(
+        at.len() >= 9,
+        "a statement a minute for ten minutes: {at:?}"
+    );
     for pair in at.windows(2) {
-        assert_eq!(pair[1] - pair[0], 60_000, "the base interval, not doubled: {at:?}");
+        assert_eq!(
+            pair[1] - pair[0],
+            60_000,
+            "the base interval, not doubled: {at:?}"
+        );
     }
 }
 
@@ -241,7 +264,8 @@ fn alone() -> N {
         .unwrap();
     i.tick(1);
     i.on_carrier(&forged(0, 1, 1));
-    i.send(&fp(2), b"before").expect("premise: the gate is open");
+    i.send(&fp(2), b"before")
+        .expect("premise: the gate is open");
     i
 }
 
@@ -267,11 +291,20 @@ fn a_k06_during_an_owed_boot_does_not_open_the_gate() {
     let i = alone();
     let (mut i, _) = reboot(i, 50);
     assert_eq!(i.capabilities(&fp(2)).unwrap().own_generation, 2);
-    assert_eq!(i.send(&fp(2), b"x").map(drop), K09, "D: refused after the boot");
+    assert_eq!(
+        i.send(&fp(2), b"x").map(drop),
+        K09,
+        "D: refused after the boot"
+    );
     let out = i.on_carrier(&forged(1, 1, 5));
     assert!(shows_k06(&out), "premise: K-06");
     assert_eq!(i.capabilities(&fp(2)).unwrap().own_generation, 6);
-    assert_eq!(i.send(&fp(2), b"x").map(drop), K09, "still refused after K-06");
+    assert_eq!(
+        i.send(&fp(2), b"x").map(drop),
+        K09,
+        "still refused after K-06"
+    );
     i.on_carrier(&forged(2, 1, 6));
-    i.send(&fp(2), b"after 6").expect("open once 6 is acknowledged");
+    i.send(&fp(2), b"after 6")
+        .expect("open once 6 is acknowledged");
 }
