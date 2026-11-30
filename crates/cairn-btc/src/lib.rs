@@ -13,10 +13,12 @@
 //! - [`tx`]: transaction parsing, txid, weight, and the offer check.
 //! - [`chain`]: headers by proof of work, a bounded regtest header chain,
 //!   merkle branches.
+//! - [`ladder`]: the payee's status ladder, driven only by checked evidence.
 
 extern crate alloc;
 
 pub mod chain;
 pub mod codec;
 pub mod hash;
+pub mod ladder;
 pub mod tx;
