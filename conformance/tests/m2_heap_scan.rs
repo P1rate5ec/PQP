@@ -760,6 +760,26 @@ fn exchange_statements(i: &mut ScanNode, r: &mut ScanNode) {
     );
 }
 
+/// D-BOOT (owner's ruling 2026-11-30, item 1): after a boot each node's
+/// sends are refused (K-09) until its peer acknowledges its statement of the
+/// boot. The boot outputs were not carried, so both nodes tick 60 s apart
+/// (the boot RESYNC is repeated at that pacing, the statement resent) until
+/// both gates are open again.
+fn reopen_after_boot(i: &mut ScanNode, r: &mut ScanNode) {
+    for k in 1..=10u64 {
+        if i.max_user_body(&FP_R).is_some() && r.max_user_body(&FP_I).is_some() {
+            return;
+        }
+        let now = k * 60_000;
+        settle(carried(&i.tick(now)), r, i);
+        settle(carried(&r.tick(now)), i, r);
+    }
+    assert!(
+        i.max_user_body(&FP_R).is_some() && r.max_user_body(&FP_I).is_some(),
+        "both gates open again after the boot"
+    );
+}
+
 fn epoch_of(node: &ScanNode) -> u32 {
     node.sessions()[0].view.unwrap().cs
 }
@@ -912,6 +932,7 @@ fn m7_loaded_session_keeps_no_stale_secret() {
         let mut i = scan_node(i.reboot(), 1 << 28);
         leave_on_stack(secret);
         let mut r = scan_node(r.reboot(), 1 << 30);
+        reopen_after_boot(&mut i, &mut r);
         past_two_steps(&mut i, &mut r);
         (i, r)
     });
