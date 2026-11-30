@@ -319,6 +319,53 @@ pub fn unread_outcome(
     bursty: bool,
     seeds: std::ops::Range<u64>,
 ) -> (i32, Vec<String>) {
+    let model = if bursty { "bursty" } else { "independent" };
+    judge_unread(
+        cases,
+        other_violations,
+        known,
+        loss,
+        bursty,
+        &format!("loss={loss}% model={model}"),
+        seeds,
+    )
+}
+
+/// The decision on a cell that has no known list, the capped cell (U11
+/// ruling, fail closed): `unread_outcome` against an empty list, so no case
+/// is ever `known` and every case exits 1, whatever `known_unread.txt` holds.
+/// The cases' lines name the cell, `UNREAD cell=capped seed=1 from=I
+/// class=dead-direction count=3 NEW`, so such a line cannot be pasted into the
+/// list as a lossy line: its `cell` key does not parse there, and the list
+/// would fail with `KNOWN LIST ERROR`.
+#[must_use]
+pub fn unread_outcome_unlisted(
+    cases: &[UnreadCase],
+    other_violations: bool,
+    cell: &str,
+) -> (i32, Vec<String>) {
+    // The empty list: loss, model and seed range select nothing from it.
+    judge_unread(
+        cases,
+        other_violations,
+        "",
+        0,
+        false,
+        &format!("cell={cell}"),
+        0..0,
+    )
+}
+
+/// `unread_outcome` with the cell's label for its `UNREAD` lines.
+fn judge_unread(
+    cases: &[UnreadCase],
+    other_violations: bool,
+    known: &str,
+    loss: u8,
+    bursty: bool,
+    label: &str,
+    seeds: std::ops::Range<u64>,
+) -> (i32, Vec<String>) {
     let mut listed: Vec<(&str, UnreadCase)> = Vec::new();
     let mut lines = Vec::new();
     let mut failed = other_violations;
@@ -347,12 +394,11 @@ pub fn unread_outcome(
             }
         }
     }
-    let model = if bursty { "bursty" } else { "independent" };
     for case in cases {
         let known = listed.iter().any(|(_, entry)| entry == case);
         failed |= !known;
         lines.push(format!(
-            "UNREAD loss={loss}% model={model} seed={} from={} class={} count={} {}",
+            "UNREAD {label} seed={} from={} class={} count={} {}",
             case.seed,
             if case.from & 1 == 0 { "I" } else { "R" },
             case.class.name(),

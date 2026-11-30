@@ -14,7 +14,10 @@
 //!
 //! `accept --cell capped --conversations N --base-seed S` runs
 //! `generate_capped` for each seed: a conversation that never reaches the
-//! send cap is a violation of the cell. It exits as a lossy cell (loss 0).
+//! send cap is a violation of the cell, and 0 conversations is a usage error.
+//! It exits as a lossy cell, but against an empty known list
+//! (`cairn_accept::unread_outcome_unlisted`): a never-read case there is
+//! always `NEW`.
 //!
 //! `accept --suite {smoke,accept}` runs the six cells of the Makefile target
 //! of that name in one process: exit 1 if any cell is 1, else 3 if any is 3,
@@ -24,8 +27,8 @@ use std::time::Instant;
 
 use cairn_accept::mailbox::HeldClass;
 use cairn_accept::{
-    generate, generate_capped, run, run_carrier, unread_outcome, violation_line_is_printed,
-    Carrier, Cell, UnreadCase, Violation,
+    generate, generate_capped, run, run_carrier, unread_outcome, unread_outcome_unlisted,
+    violation_line_is_printed, Carrier, Cell, UnreadCase, Violation,
 };
 
 /// The known never-read cases (U11-STRICT), one per line.
@@ -84,6 +87,11 @@ const ACCEPT: Suite = (
     200,
 );
 
+// A suite never runs the capped cell with no conversations: it would read as
+// a pass, as `--cell capped --conversations 0` would (a usage error). A
+// constant that held 0 there fails the build.
+const _: () = assert!(SMOKE.1 > 0 && ACCEPT.1 > 0);
+
 enum Command {
     Cell(Args),
     Suite(&'static str, Suite),
@@ -129,8 +137,12 @@ fn parse(args: &[String]) -> Option<Args> {
             "capped" => Kind::Capped,
             _ => return None,
         };
-        return (loss.is_none() && model.is_none()).then_some(Args {
-            conversations: conversations?.parse().ok()?,
+        let conversations: u64 = conversations?.parse().ok()?;
+        // The capped cell exists to exercise the send cap: a run of no
+        // conversations would read as a pass, so it is a usage error.
+        let empty = kind == Kind::Capped && conversations == 0;
+        return (loss.is_none() && model.is_none() && !empty).then_some(Args {
+            conversations,
             base_seed: base_seed?.parse().ok()?,
             cell: NO_LOSS,
             kind,
@@ -506,14 +518,20 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
     let code = if mailbox {
         i32::from(failing != 0 || never)
     } else {
-        let (code, lines) = unread_outcome(
-            &cases,
-            other || never,
-            KNOWN_UNREAD,
-            loss_pct as u8,
-            bursty,
-            base..base.wrapping_add(n),
-        );
+        // The capped cell has no known list (fail closed): its cases are
+        // matched against an empty list and named `cell=capped`.
+        let (code, lines) = if capped {
+            unread_outcome_unlisted(&cases, other || never, "capped")
+        } else {
+            unread_outcome(
+                &cases,
+                other || never,
+                KNOWN_UNREAD,
+                loss_pct as u8,
+                bursty,
+                base..base.wrapping_add(n),
+            )
+        };
         for line in &lines {
             out!("{line}");
         }
