@@ -174,3 +174,82 @@ fn a_stop_in_the_statements_commit_is_shown_by_that_tick() {
         "premise: some cut falls in the statement's commit"
     );
 }
+
+// ------------------------------------------- the promotion retried by a tick
+
+/// R holds a Pending session whose promotion's table commit was refused with
+/// nothing written when I's first frame was accepted (shown then). The next
+/// call that retries it is `tick` (node/carrier.rs, `poll_row`).
+fn promotion_owed() -> (FN, Rc<Cell<Option<u32>>>) {
+    let skip = Rc::new(Cell::new(None));
+    let flaky = Flaky {
+        inner: medium(),
+        skip: skip.clone(),
+    };
+    let mut r = FN::boot(flaky, SeqEntropy { next: 1_000 }, config())
+        .unwrap()
+        .0;
+    let (mut i, _) = node_support::boot(medium(), 1);
+    i.install_session(seed(Role::I, 1, 2), InstallStatus::Paired)
+        .unwrap();
+    r.install_session(seed(Role::R, 1, 2), InstallStatus::Pending)
+        .unwrap();
+    let first = frames(&i.tick(0));
+    assert_eq!(first.len(), 1, "premise: I's statement");
+    // The receipt's commit goes through; the table's is refused.
+    skip.set(Some(1));
+    let out = r.on_carrier(&first[0]);
+    let shown = statuses(&out);
+    assert!(
+        shown.contains(&(Some(fp(1)), Status::StoreError)),
+        "premise: {out:?}"
+    );
+    assert!(
+        !shown.contains(&(Some(fp(1)), Status::Paired)),
+        "premise: {out:?}"
+    );
+    (r, skip)
+}
+
+/// The power is cut at the first mutation of the tick's retry of the table
+/// commit, so that tick stops the store. It shows `StoreError`.
+///
+/// Fails today: `poll_row` returns on `finish_promotion(..).is_err()` and
+/// shows nothing.
+#[test]
+fn a_stop_in_the_promotion_a_tick_retries_is_shown_by_that_tick() {
+    for torn in [false, true] {
+        let (mut r, skip) = promotion_owed();
+        skip.set(None);
+        let at = r.medium().inner.mutations();
+        r.medium_mut().inner.fail_at(at, torn);
+        let out = r.tick(1_000);
+        assert!(frames(&out).is_empty(), "torn {torn}: {out:?}");
+        assert!(
+            !statuses(&out).contains(&(Some(fp(1)), Status::Paired)),
+            "torn {torn}: premise, the retry failed: {out:?}"
+        );
+        let shown = statuses(&out);
+        // Premise of "stopped": nothing is refused any more, and still no
+        // later tick promotes.
+        let later = r.tick(2_000);
+        assert!(
+            !statuses(&later).contains(&(Some(fp(1)), Status::Paired)),
+            "torn {torn}: premise, the store stopped: {later:?}"
+        );
+        assert!(
+            shown.contains(&(Some(fp(1)), Status::StoreError)),
+            "torn {torn}: the stop is shown by the tick that stopped the store: {shown:?}"
+        );
+    }
+}
+
+// Not pinned, an open question: a retry in a tick that is again REFUSED with
+// nothing written is silent today. It was already shown by the call that
+// accepted the frame, and "shown once" is what the refusal tests elsewhere pin,
+// so no test here asks for a second `StoreError`.
+//
+// Plan, not a test: the same arm with a SUPERSEDING promotion (a Paired row and
+// a new Pending row of one peer, `Store::supersede`, node/rows.rs) needs the
+// re-pairing set-up of `inb_discard_owed_list.rs` (its refused superseding
+// promotion), then the same `fail_at` before the tick.
