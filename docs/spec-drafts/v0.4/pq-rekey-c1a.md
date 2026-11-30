@@ -160,7 +160,7 @@ Every CHUNK first passes C-01 to C-04 and C-06 on its header alone. Then **one c
 | EkReceived(e) | CT(e−1) | Late | no effect (C-08) |
 | any other | any | Other | **B-01**: dropped, entry consumed, nothing pushed, no MAC or hash computed, state unchanged |
 
-A chunk classified C or C* is pushed to the reassembler, which applies C-05 and C-07; a rejected push changes no state (M5-F6). Only a complete object (C*) reaches a MAC check, and only in the phase that expects it.
+A chunk classified C or C* is pushed to the reassembler, which applies C-05 and C-07; a rejected push changes no state (M5-F6). A chunk whose index the pending object already holds is C-08: accepted without effect, state unchanged. Only a complete object (C*) reaches a MAC check, and only in the phase that expects it.
 
 Every ACK: length 34 and kind CT, else B-01. Then:
 

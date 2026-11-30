@@ -27,6 +27,7 @@ pub mod node;
 pub mod pairing;
 pub mod profile;
 pub mod ratchet;
+pub mod rekey;
 pub mod resync;
 pub mod session;
 pub mod skipped;
