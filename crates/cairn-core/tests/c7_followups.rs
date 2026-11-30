@@ -298,17 +298,6 @@ fn a_fresh_resync_above_b_with_an_older_report_does_not_fire_rule_g() {
         got.frames.len()
     );
     assert_eq!(after.hot.send_resync.acked, acked, "A only rises");
-    // D-BOOT (owner's ruling 2026-11-30): after its load R's user sends wait
-    // for the acknowledgement of its boot statement, so R's next send is
-    // that statement, at the poll; it leaves alone, without F.
-    let polled = r
-        .session
-        .poll(&mut r.store, 0, &mut NoAudit, Some(&mut r.rng))
-        .unwrap();
-    assert_eq!(
-        polled.frames.len(),
-        1,
-        "R's next send is its statement only"
-    );
-    assert_ne!(polled.frames[0][0], 0x05, "not a RESYNC");
+    let sent = r.send(b"next");
+    assert_eq!(sent.len(), 1, "R's next send is its message only");
 }

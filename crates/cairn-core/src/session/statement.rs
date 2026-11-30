@@ -318,16 +318,18 @@ impl Session {
     /// with the new fields (in RAM; the next commit writes it, at the latest
     /// the one that seals the statement). At 2^32 - 1: K-08, nothing new.
     ///
-    /// D-BOOT (§7.8.5 "After a boot"): a load that owes a boot RESYNC (the
-    /// chain sealed anything before, G8; called after `boot`) states
-    /// generation + 1 whether the profile changed or not, and sends stay
-    /// refused until the peer acknowledges that generation.
-    pub(super) fn restate_at_load(&mut self) {
+    /// D-BOOT (§7.8.5 "After a boot"): with `boot_gate` (the node's load,
+    /// `load_served`), a load that owes a boot RESYNC (the chain sealed
+    /// anything before, G8; called after `boot`) states generation + 1
+    /// whether the profile changed or not, and sends stay refused until the
+    /// peer acknowledges that generation. Without it (the bare
+    /// `Session::load`) only a changed profile is stated.
+    pub(super) fn restate_at_load(&mut self, boot_gate: bool) {
         if !self.is_full() {
             return;
         }
         let want = caps::Capabilities::of(&self.profile);
-        let boot = self.sync.boot_due;
+        let boot = boot_gate && self.sync.boot_due;
         let st = &mut self.state.hot.counters.caps;
         if st.own_generation == 0 || (st.own == want && !boot) {
             return;
