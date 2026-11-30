@@ -1,0 +1,79 @@
+{
+ "spec": "cairn-wire-v0.3",
+ "section": "§4",
+ "kind": "combine",
+ "source": {
+  "generator": "conformance/protocol-vectors/gen_vectors.py; python 3.11.15 hashlib and hmac; cryptography 44.0.0 (AES-256-GCM-SIV, X25519)",
+  "spec_sha256": "24c5da1cfc63bf0143a427385de54cbe8d01ad7e75f95f7a19009cc9de11a894"
+ },
+ "vectors": [
+  {
+   "id": "combine-one-component",
+   "comment": "component names are hex of their ASCII bytes: the §16 value type admits no other string",
+   "inputs": {
+    "label": "cairn/v1/pair/root",
+    "suite": 1,
+    "fp_i": "fc26bed01c8e7c069dde3701db6715d70b82889f7d51e4378041d08b5d5e58af",
+    "fp_r": "97ca6e2723ef0c3fb7f4a1f5a9a88bea2e0e6231290399fcf46a001e4b60d299",
+    "th": "39c8678d02534a145753c5095afcf6d3bc8c02250947916fe4b5896c9e0ae972",
+    "ctx": "76afb46d67fcb1502e36bceb",
+    "components": [
+     {
+      "name": "726f6f74",
+      "ss": "120de1cba16d26ad6965883473de97f4c0f09ab129bb2355d880841165be36d9",
+      "ct": "",
+      "pk": ""
+     }
+    ]
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "ikm": "00000012636169726e2f76312f706169722f726f6f740100000020fc26bed01c8e7c069dde3701db6715d70b82889f7d51e4378041d08b5d5e58af0000002097ca6e2723ef0c3fb7f4a1f5a9a88bea2e0e6231290399fcf46a001e4b60d2990000002039c8678d02534a145753c5095afcf6d3bc8c02250947916fe4b5896c9e0ae9720000000c76afb46d67fcb1502e36bceb0100000004726f6f7400000020120de1cba16d26ad6965883473de97f4c0f09ab129bb2355d880841165be36d90000000000000000",
+     "prk": "d7e2996cad252b26ffac85ed4705eb914ab7e31dc6abf1b7c46f3526144ac482",
+     "out": "05d788b36f0e738c9b05790cf2c3d4874703d3a16b44e7edfb2d88320e70606c"
+    }
+   }
+  },
+  {
+   "id": "combine-three-components",
+   "comment": "component names are hex of their ASCII bytes: the §16 value type admits no other string",
+   "inputs": {
+    "label": "cairn/v1/ratchet/step",
+    "suite": 1,
+    "fp_i": "e3a228f8ad573ebcceaee17ec0c82178b3e696e5ae88e7e7ad3f25a1563c1249",
+    "fp_r": "f7c70610eaa7327beffe819299b54e7c314a51848b8175f19d546b2ad0c5f035",
+    "th": "0389b37710c56645015aeba483c10c619530a8f4e8d0f0b3eeaad7d6717e0483",
+    "ctx": "ebf6ad8ab8aa75991dcce066",
+    "components": [
+     {
+      "name": "726f6f74",
+      "ss": "1e1b6b7ff9e96d0c9e509f5d68be00b157a1b31b5d5b3d56d0f2e89bcdcd9f4c",
+      "ct": "",
+      "pk": ""
+     },
+     {
+      "name": "783235353139",
+      "ss": "3a156178e768b7aa0f3938f6468ee4e73abe9728d617ccfc6a99fa20fe21bd36",
+      "ct": "1dabd3ebca7f7eca797cac8006df0ba46bbf4440609777586224262165c089a4",
+      "pk": "e44a03a863f1eb0c95f965cf5be13d788779ca4d34d612ed86b204b28f937d53"
+     },
+     {
+      "name": "6272616964",
+      "ss": "8b916d794790c59cfa678bf1d1f63d60f98f0a9873890fb94d3fcd6904027fbd",
+      "ct": "",
+      "pk": ""
+     }
+    ]
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "ikm": "00000015636169726e2f76312f726174636865742f737465700100000020e3a228f8ad573ebcceaee17ec0c82178b3e696e5ae88e7e7ad3f25a1563c124900000020f7c70610eaa7327beffe819299b54e7c314a51848b8175f19d546b2ad0c5f035000000200389b37710c56645015aeba483c10c619530a8f4e8d0f0b3eeaad7d6717e04830000000cebf6ad8ab8aa75991dcce0660300000004726f6f74000000201e1b6b7ff9e96d0c9e509f5d68be00b157a1b31b5d5b3d56d0f2e89bcdcd9f4c000000000000000000000006783235353139000000203a156178e768b7aa0f3938f6468ee4e73abe9728d617ccfc6a99fa20fe21bd36000000201dabd3ebca7f7eca797cac8006df0ba46bbf4440609777586224262165c089a400000020e44a03a863f1eb0c95f965cf5be13d788779ca4d34d612ed86b204b28f937d53000000056272616964000000208b916d794790c59cfa678bf1d1f63d60f98f0a9873890fb94d3fcd6904027fbd0000000000000000",
+     "prk": "c4e6111df88798376f722c99a0fb16d81d3d59dabe3641ab3eb25cd7997f79d9",
+     "out": "71552beccf86740ed10e2a3b07ec43e7c4be1fdcff3fa90120a1af5da05adf79"
+    }
+   }
+  }
+ ]
+}

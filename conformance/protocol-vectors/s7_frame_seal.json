@@ -1,0 +1,65 @@
+{
+ "spec": "cairn-wire-v0.3",
+ "section": "§7",
+ "kind": "frame_seal",
+ "source": {
+  "generator": "conformance/protocol-vectors/gen_vectors.py; python 3.11.15 hashlib and hmac; cryptography 44.0.0 (AES-256-GCM-SIV, X25519)",
+  "spec_sha256": "24c5da1cfc63bf0143a427385de54cbe8d01ad7e75f95f7a19009cc9de11a894"
+ },
+ "vectors": [
+  {
+   "id": "frame-seal-data",
+   "inputs": {
+    "entry": {
+     "key": "a64a91243def71a29e20ad2a4d1c6cb6e16a22989cd4605eacc6444307a50c68",
+     "nonce": "5f186212daded20919d07009",
+     "tag": "ea64dcf9"
+    },
+    "type": 1,
+    "plaintext": "68656c6c6f2c206d657368"
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "frame": "01ea64dcf97aa7c7bddb8c28e30600855d0fdb7c40e6d6b1ac48c2e0e13d1214"
+    }
+   }
+  },
+  {
+   "id": "frame-seal-data-rk",
+   "inputs": {
+    "entry": {
+     "key": "9d2254342e3c335713a2decc48840a8f2646722fb8907e8137c893a370d82f3b",
+     "nonce": "48512d36db5b797ac647acaa",
+     "tag": "f464431b"
+    },
+    "type": 2,
+    "plaintext": "62f70343ad4c6236a449d6a2a6470b35a0838b926e119a2c643e0d76730ca0a301626f6479"
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "frame": "02f464431bc70209b9d6f00cbbfa3b1788e9d3859596574244ab45717abffb6f7819b661340c5e93043b49e151abb6899d787c84d1e0197889b4"
+    }
+   }
+  },
+  {
+   "id": "frame-seal-ack",
+   "inputs": {
+    "entry": {
+     "key": "d0f3442250f6d467ff4a87a07432de7bedbe6117cfd1e521e63b8b87f00db007",
+     "nonce": "ec5a05469a7677fc3eac99f7",
+     "tag": "84ed7dea"
+    },
+    "type": 4,
+    "plaintext": "0102"
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "frame": "0484ed7dea0bb58fd3531c3546c18fc3fd7234fc759f63"
+    }
+   }
+  }
+ ]
+}

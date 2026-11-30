@@ -1,0 +1,80 @@
+{
+ "spec": "cairn-wire-v0.3",
+ "section": "§9",
+ "kind": "ratchet_step",
+ "source": {
+  "generator": "conformance/protocol-vectors/gen_vectors.py; python 3.11.15 hashlib and hmac; cryptography 44.0.0 (AES-256-GCM-SIV, X25519)",
+  "spec_sha256": "24c5da1cfc63bf0143a427385de54cbe8d01ad7e75f95f7a19009cc9de11a894"
+ },
+ "vectors": [
+  {
+   "id": "ratchet-step-c0",
+   "inputs": {
+    "rk_c": "c77efbe518a714d6ed600d3320319d1f6a4ab3ea842f4a31cb4242ea44b96c6f",
+    "x_c": "0635d3fec2189d4b534b612974be82761aaf49ec489fbd7ac3d67624a1a415e1",
+    "x_next": "cc8a10fe7adda2362768d45c9b2519c6a5d01739b4ddc669f9290073d4c34808",
+    "X_c": "e9fe6a38b548e83ea7360271056b8dade5a733d355a2d9332fc6d38e9c33b40e",
+    "X_next": "eb22a4ee363d40b965642533f4a813b95eb080eaed6f89d5ddfcb266301b3532",
+    "absorb": 0,
+    "e_abs": 0,
+    "fp_i": "1084a9c03ee913f27120f6250d3603d5696c8e7e529d71cf456417e946574eef",
+    "fp_r": "11c5bda062bba07426628bc317c49a835aa3cc01962647b36ebf9abe11d109af",
+    "th": "7484fafcb289496f1b8d59fb0b4ea258d9cc29c3105d471fa75275443f5537ef",
+    "c": 0
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "dh": "de8f36fe1ea2c5c4f18f6273aebbf250c55003ca5e1d014f51c46b75abbbbc1e",
+     "s_next": "5cf36223f9c2aff2d3e734f890460a1f7801f6b120ba7cf64f8753aec4083dea",
+     "rk": "43012cb6340bd1181031388469fa82b91a58172a27ce9554caa39417ad87e784",
+     "ck_i2r": "a852ac7d9adb15fbe65933575869a4aa2d613a7dc7478c3e7b0d9bc0fbe39f7a",
+     "ck_r2i": "d9e239ea011a7c4d100d8072c0d73caaa9eef43c425a836c44748c25cca9c799",
+     "rsk_i2r": "79ad97ab71fec1586c94b97696aa7e13a6470f9925ffade5c07ce50411ef5392",
+     "rsk_r2i": "8f9e39236c5be4464fe9481cf41ed9b0d48d1b7582e82e7a4a7441545c780b68"
+    }
+   }
+  },
+  {
+   "id": "ratchet-step-c3-absorb",
+   "inputs": {
+    "rk_c": "e3cf55b89e042d6db3677eecbdbb3056bcbe1441b1b99ff32e5ce2b8ddb7ddd0",
+    "x_c": "cb670578000b6e3d0680d7e1ef53b1c815461e889732bd609372bfea8a760e72",
+    "x_next": "979466119b01cb3a80902f5cccece5e8d0c23a959c211075cce2a7d1deff4319",
+    "X_c": "2237e68c3ea40d7988197e0e07ff20323208b09f4a0b5bb2cd08c4c522cf6547",
+    "X_next": "e3b655b8dda6e3c847eb16618ef12d2ca17221ac7378079f65017a0ae52a9a17",
+    "absorb": 1,
+    "e_abs": 2,
+    "fp_i": "33fee094b98f38f70c37d83e19bcd84fdb7d7397bc746fc0aed964261ad64ad5",
+    "fp_r": "5d6255a0ba9314db64bfba9ad685172b6cef8cdc7546dc1461ee22a9d2431de2",
+    "th": "d811899353593ff5f0f4e352687375857253e88f9e8c163fbe31917e77f4e2a2",
+    "c": 3,
+    "k_pq": "ae6edf785a9ef9fa2a11cccb159b612025cc4fc6b9db22a3a48a73bdf12906c8"
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "dh": "2291cac4ae3e596108e782f45fbf21d44ccfaeda3b04bc00577480134ef98909",
+     "s_next": "dabe3047c3373afd99129fc4e0c8668cf19e07bde1790ceac68eca55e51c6275",
+     "rk": "fd19a7b5749cc6fcc5e469b69f549ddd430c092e864a5d5930f7041b17b4cc93",
+     "ck_i2r": "e7662bc948e518d3f2a3c373f5d20cb37694bba8907fffd9b6687bbb5c05bcae",
+     "ck_r2i": "b4babd4d5a4cf597b59e11d880527e4a3edeceda9bc51168a3a55c2cddec43d7",
+     "rsk_i2r": "f3623abce3a106a88b1bed2cc2f3e39e9d75885ed72c62512c708c9e198ca60f",
+     "rsk_r2i": "a2ad46b3772dedc7f57621cb8f25132ef91905373c998017396f8fa1481c3d71"
+    }
+   }
+  },
+  {
+   "id": "ratchet-step-r03-zero-dh",
+   "comment": "X_c is the all-zero point: dh is 32 zero bytes",
+   "inputs": {
+    "x_next": "648c45090755ae93a476836485482d9d2cf1fc9fb3b6f2e3a0d0bee64b181ef7",
+    "X_c": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "expected": {
+    "result": "reject",
+    "failure_id": "R-03"
+   }
+  }
+ ]
+}

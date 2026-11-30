@@ -1,0 +1,187 @@
+{
+ "spec": "cairn-wire-v0.3",
+ "section": "§7",
+ "kind": "frame_open",
+ "source": {
+  "generator": "conformance/protocol-vectors/gen_vectors.py; python 3.11.15 hashlib and hmac; cryptography 44.0.0 (AES-256-GCM-SIV, X25519)",
+  "spec_sha256": "24c5da1cfc63bf0143a427385de54cbe8d01ad7e75f95f7a19009cc9de11a894"
+ },
+ "vectors": [
+  {
+   "id": "frame-open-ok",
+   "comment": "the second held entry opens it",
+   "inputs": {
+    "held": [
+     {
+      "key": "e493d1a52abf057488f4f698a584ec022f4c6c51abcf642a22ca8a86c8ff31f2",
+      "nonce": "739ea99560386f1ea91d8075",
+      "tag": "65eeebc3",
+      "resync": 0
+     },
+     {
+      "key": "d17a01dd9343342d1972234c2ab7de0782c912bfe6715aeeacb95e9b87713bcf",
+      "nonce": "734b5334268cc21adee5afad",
+      "tag": "d7d55e32",
+      "resync": 0
+     }
+    ],
+    "frame": "01d7d55e325211537106e69fce19a81fae7bcfd1762b09f99d1a07f7"
+   },
+   "expected": {
+    "result": "ok",
+    "outputs": {
+     "type": 1,
+     "plaintext": "6f70656e206d65",
+     "consumed": 1
+    }
+   }
+  },
+  {
+   "id": "frame-open-m01-short",
+   "inputs": {
+    "held": [
+     {
+      "key": "e493d1a52abf057488f4f698a584ec022f4c6c51abcf642a22ca8a86c8ff31f2",
+      "nonce": "739ea99560386f1ea91d8075",
+      "tag": "65eeebc3",
+      "resync": 0
+     },
+     {
+      "key": "d17a01dd9343342d1972234c2ab7de0782c912bfe6715aeeacb95e9b87713bcf",
+      "nonce": "734b5334268cc21adee5afad",
+      "tag": "d7d55e32",
+      "resync": 0
+     }
+    ],
+    "frame": "01d7d55e325211537106e69fce19a81fae7bcfd1"
+   },
+   "expected": {
+    "result": "reject",
+    "failure_id": "M-01"
+   }
+  },
+  {
+   "id": "frame-open-m02-type",
+   "inputs": {
+    "held": [
+     {
+      "key": "e493d1a52abf057488f4f698a584ec022f4c6c51abcf642a22ca8a86c8ff31f2",
+      "nonce": "739ea99560386f1ea91d8075",
+      "tag": "65eeebc3",
+      "resync": 0
+     },
+     {
+      "key": "d17a01dd9343342d1972234c2ab7de0782c912bfe6715aeeacb95e9b87713bcf",
+      "nonce": "734b5334268cc21adee5afad",
+      "tag": "d7d55e32",
+      "resync": 0
+     }
+    ],
+    "frame": "06d7d55e325211537106e69fce19a81fae7bcfd1762b09f99d1a07f7"
+   },
+   "expected": {
+    "result": "reject",
+    "failure_id": "M-02"
+   }
+  },
+  {
+   "id": "frame-open-m03-no-tag",
+   "inputs": {
+    "held": [
+     {
+      "key": "e493d1a52abf057488f4f698a584ec022f4c6c51abcf642a22ca8a86c8ff31f2",
+      "nonce": "739ea99560386f1ea91d8075",
+      "tag": "65eeebc3",
+      "resync": 0
+     },
+     {
+      "key": "d17a01dd9343342d1972234c2ab7de0782c912bfe6715aeeacb95e9b87713bcf",
+      "nonce": "734b5334268cc21adee5afad",
+      "tag": "d7d55e32",
+      "resync": 0
+     }
+    ],
+    "frame": "0128d55e325211537106e69fce19a81fae7bcfd1762b09f99d1a07f7"
+   },
+   "expected": {
+    "result": "reject",
+    "failure_id": "M-03"
+   }
+  },
+  {
+   "id": "frame-open-m04-aead",
+   "comment": "tag found, last byte of the AEAD tag flipped",
+   "inputs": {
+    "held": [
+     {
+      "key": "e493d1a52abf057488f4f698a584ec022f4c6c51abcf642a22ca8a86c8ff31f2",
+      "nonce": "739ea99560386f1ea91d8075",
+      "tag": "65eeebc3",
+      "resync": 0
+     },
+     {
+      "key": "d17a01dd9343342d1972234c2ab7de0782c912bfe6715aeeacb95e9b87713bcf",
+      "nonce": "734b5334268cc21adee5afad",
+      "tag": "d7d55e32",
+      "resync": 0
+     }
+    ],
+    "frame": "01d7d55e325211537106e69fce19a81fae7bcfd1762b09f99d1a07f6"
+   },
+   "expected": {
+    "result": "reject",
+    "failure_id": "M-04"
+   }
+  },
+  {
+   "id": "frame-open-m05-source",
+   "comment": "a RESYNC type sealed under a message entry",
+   "inputs": {
+    "held": [
+     {
+      "key": "e493d1a52abf057488f4f698a584ec022f4c6c51abcf642a22ca8a86c8ff31f2",
+      "nonce": "739ea99560386f1ea91d8075",
+      "tag": "65eeebc3",
+      "resync": 0
+     },
+     {
+      "key": "d17a01dd9343342d1972234c2ab7de0782c912bfe6715aeeacb95e9b87713bcf",
+      "nonce": "734b5334268cc21adee5afad",
+      "tag": "d7d55e32",
+      "resync": 0
+     }
+    ],
+    "frame": "0565eeebc3da32bec93e97f46759e4ca1a29dff3cf3eee323ac60b52cb9e8df68b31b35c785f"
+   },
+   "expected": {
+    "result": "reject",
+    "failure_id": "M-05"
+   }
+  },
+  {
+   "id": "frame-open-m06-ack-length",
+   "comment": "an ACK of 3 bytes",
+   "inputs": {
+    "held": [
+     {
+      "key": "e493d1a52abf057488f4f698a584ec022f4c6c51abcf642a22ca8a86c8ff31f2",
+      "nonce": "739ea99560386f1ea91d8075",
+      "tag": "65eeebc3",
+      "resync": 0
+     },
+     {
+      "key": "d17a01dd9343342d1972234c2ab7de0782c912bfe6715aeeacb95e9b87713bcf",
+      "nonce": "734b5334268cc21adee5afad",
+      "tag": "d7d55e32",
+      "resync": 0
+     }
+    ],
+    "frame": "0465eeebc302c6052a7a6f05a4ec74eec88c6cddb6c0a1fa"
+   },
+   "expected": {
+    "result": "reject",
+    "failure_id": "M-06"
+   }
+  }
+ ]
+}
