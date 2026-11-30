@@ -10,6 +10,7 @@ extern crate alloc;
 
 pub mod cell;
 pub mod client;
+pub mod control;
 pub mod transport;
 pub mod wire;
 

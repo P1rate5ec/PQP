@@ -34,9 +34,14 @@ fn message(state: MailboxState) -> ControlMessage {
 fn the_lengths_are_the_drafts_totals() {
     // Draft 2.1: NONE 19; DESCRIPTOR 113 (IPv4), 125 (IPv6), 110 + n (name).
     assert_eq!(encode(&message(MailboxState::None)).len(), 19);
-    let v4 = message(MailboxState::Descriptor(descriptor(Addr::V4([127, 0, 0, 1], 9000))));
+    let v4 = message(MailboxState::Descriptor(descriptor(Addr::V4(
+        [127, 0, 0, 1],
+        9000,
+    ))));
     assert_eq!(encode(&v4).len(), 113);
-    let v6 = message(MailboxState::Descriptor(descriptor(Addr::V6([1; 16], 9000))));
+    let v6 = message(MailboxState::Descriptor(descriptor(Addr::V6(
+        [1; 16], 9000,
+    ))));
     assert_eq!(encode(&v6).len(), 125);
     let name = message(MailboxState::Descriptor(descriptor(Addr::Name(
         b"relay.example".to_vec(),
@@ -188,14 +193,22 @@ fn a_bad_name_is_d01() {
     d.extend_from_slice(&443u16.to_be_bytes());
     d01(&d);
     let ok_label = vec![b'a'; 63];
-    let ok = message(MailboxState::Descriptor(descriptor(Addr::Name(ok_label, 1))));
+    let ok = message(MailboxState::Descriptor(descriptor(Addr::Name(
+        ok_label, 1,
+    ))));
     assert!(parse(&encode(&ok)).is_ok());
 }
 
 #[test]
 fn the_digest_covers_the_state_not_the_acknowledgement() {
-    let a = message(MailboxState::Descriptor(descriptor(Addr::V4([1, 2, 3, 4], 5))));
-    let mut b = message(MailboxState::Descriptor(descriptor(Addr::V4([1, 2, 3, 4], 5))));
+    let a = message(MailboxState::Descriptor(descriptor(Addr::V4(
+        [1, 2, 3, 4],
+        5,
+    ))));
+    let mut b = message(MailboxState::Descriptor(descriptor(Addr::V4(
+        [1, 2, 3, 4],
+        5,
+    ))));
     b.wants_ack = false;
     b.ack_generation = 99;
     b.ack_digest = [0; 8];
