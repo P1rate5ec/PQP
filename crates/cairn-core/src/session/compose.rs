@@ -96,7 +96,10 @@ impl Session {
     /// answer leaves here, after any RESYNC, as an application message
     /// through the §9.2 SEND row. When the statement's commit fails after
     /// RESYNCs were committed, those RESYNCs are released and the statement
-    /// stays due; with no RESYNC the statement's error is returned.
+    /// stays due; with no RESYNC the statement's error is returned. When that
+    /// commit stopped the store (`Reject(M08)`), the released RESYNCs come
+    /// with `ShowError(CommitFailed)`, as on the reply path (M-08, ruling of
+    /// 2026-11-30); a refusal or a store already stopped adds nothing.
     pub fn poll<M: Medium, E: Entropy>(
         &mut self,
         store: &mut Store<M>,
@@ -112,6 +115,12 @@ impl Session {
                 Ok(released)
             }
             Err(error) if released.frames.is_empty() => Err(error),
+            Err(CoreError::Reject(FailureId::M08)) => {
+                released
+                    .notices
+                    .push(Notice::ShowError(ShowError::CommitFailed));
+                Ok(released)
+            }
             Err(_) => Ok(released),
         }
     }
