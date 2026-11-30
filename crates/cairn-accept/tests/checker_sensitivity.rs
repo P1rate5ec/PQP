@@ -241,15 +241,19 @@ fn drained_with(seed: u64, fault: DrainFault) -> Vec<Violation> {
 }
 
 /// A direction that is silently dead in the drain is a violation, on two
-/// seeds (4009 and 4007), in both directions. R7-C8: the statements changed
+/// seeds (4002 and 4003), in both directions. R7-C8: the statements changed
 /// the traffic. On the seed of M7-F1 (4008) I's exchange is not complete when
 /// the drain starts, so with I's frames dropped I never opens its gate and
 /// the checker reports `ProbeUnsent` instead; the fault is re-planted on
 /// 4009, where both gates are open at the drain (design note section 13,
-/// planted-fault tests).
+/// planted-fault tests). D-BOOT (owner's ruling 2026-11-30): the repeated boot
+/// RESYNC and statement changed the traffic again, and 4009 and 4007 no longer
+/// lose the probe in both directions; the fault is re-planted on 4002 and 4003,
+/// the first two seeds from 4000 where both `DropFrom(0)` and `DropFrom(1)`
+/// give `ProbeNotDelivered`.
 #[test]
 fn a_dead_direction_is_a_violation() {
-    for seed in [4009, 4007] {
+    for seed in [4002, 4003] {
         for from in [0, 1] {
             let got = drained_with(seed, DrainFault::DropFrom(from));
             assert!(
@@ -260,21 +264,21 @@ fn a_dead_direction_is_a_violation() {
     }
 }
 
-/// R's RESYNCs are dropped in the drain of seeds 4011 and 4086: I's direction
-/// cannot heal, and its lost probe is a violation. R7-C8: the statements
-/// changed the traffic, and on seed 4008 I's direction no longer needs R's
-/// RESYNCs to heal; the fault is re-planted on 4011 (a conversation that
-/// stays connected, whose exchange runs over the pairing link) and 4086 (one
-/// that parts early, whose exchange runs by carrier), the first seed of each
-/// kind from 4000 where it does. It had been planted on 4025 until the
-/// conversations were given the open pairing link (design note section 13,
-/// planted-fault tests).
+/// D-BOOT (owner's ruling 2026-11-30): this test used to plant a lost probe by
+/// dropping R's RESYNCs in the drain of seeds 4011 and 4086 (I's direction
+/// could not heal). The repeated boot RESYNC, and the statement resent every
+/// 60 s, heal that direction by themselves, so the plant cannot be re-planted
+/// (no seed in 4000..4360 at 40 % bursty, 3000..3300 at 40 % independent or
+/// 2000..2300 at 20 % bursty gives anything but `ProbeUnsent`). The test now
+/// pins the new behaviour: with R's RESYNCs dropped, I's probe is still
+/// delivered on 4011 and 4086. The checker's `ProbeNotDelivered` sensitivity
+/// stays covered by `a_dead_direction_is_a_violation`.
 #[test]
 fn a_lost_probe_when_the_healing_resyncs_are_dropped_is_a_violation() {
     for seed in [4011, 4086] {
         let got = drained_with(seed, DrainFault::DropResyncsFrom(1));
         assert!(
-            got.contains(&Violation::ProbeNotDelivered { from: 0 }),
+            !got.contains(&Violation::ProbeNotDelivered { from: 0 }),
             "seed {seed}: {got:?}"
         );
     }

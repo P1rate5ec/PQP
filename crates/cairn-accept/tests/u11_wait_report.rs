@@ -10,12 +10,15 @@
 use std::process::{Command, Output};
 
 use cairn_accept::{
-    generate, run, run_carrier, summarize_waits, Carrier, Cell, Stats, WaitSummary, PROBE_BOUND_MS,
+    generate, run, run_carrier, run_with, summarize_waits, Carrier, Cell, Drain, DrainFault,
+    Scenario, Stats, WaitSummary, PROBE_BOUND_MS,
 };
+use cairn_sim::LossModel;
 
 /// Loss 40%, bursty. Seeds 1000 to 1019 of this cell hold seed 1007, which
-/// waits past a minute (1,760 s when measured). None of the first 200 seeds
-/// of a lossy smoke cell, from its own base seed, waits past 1 s.
+/// waited past a minute (1,760 s) until D-BOOT (owner's ruling 2026-11-30);
+/// it now waits 1 s, as none of the first 200 seeds of a lossy smoke cell,
+/// from its own base seed, waits past 1 s.
 const CELL: Cell = Cell {
     loss_pct: 40,
     bursty: true,
@@ -136,10 +139,27 @@ fn summarize_waits_of_nothing_is_default() {
 }
 
 /// Pins the summary against real runs: over a range with a long wait, it
-/// equals the figures counted here from each run's stats.
+/// equals the figures counted here from each run's stats. D-BOOT (owner's
+/// ruling 2026-11-30): no honest run of the range waits past a minute any
+/// more, so the long wait is planted: the run of seed 6 with `DropFrom(0)`
+/// (nothing is ever sent in its drain) waits to the bound, and its stats join
+/// the range's.
 #[test]
 fn the_summary_matches_the_runs() {
-    let stats = range_stats();
+    let mut stats = range_stats();
+    let planted = run_with(
+        &Scenario {
+            seed: 6,
+            loss: LossModel::Independent { loss_ppm: 0 },
+            duplicate_ppm: 0,
+            steps: Vec::new(),
+        },
+        false,
+        Drain {
+            fault: Some(DrainFault::DropFrom(0)),
+        },
+    );
+    stats.push(planted.stats);
     let waits: Vec<u64> = stats.iter().map(|s| s.probe_wait_ms).collect();
     let want = WaitSummary {
         longest_ms: waits.iter().copied().max().unwrap_or(0),
@@ -148,8 +168,8 @@ fn the_summary_matches_the_runs() {
         not_reached: waits.iter().filter(|w| **w == 0).count(),
     };
     assert!(
-        want.over_minute > 0,
-        "premise: the range holds a wait past a minute: {waits:?}"
+        want.over_minute > 0 && want.at_bound > 0,
+        "premise: the stats hold a wait past a minute: {waits:?}"
     );
     assert_eq!(summarize_waits(&stats), want);
 }

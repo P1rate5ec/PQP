@@ -4,13 +4,13 @@
 //! bursty). For each such conversation it counts the sends refused by the
 //! exchange gate (K-09) and whether any refusal still happened once the
 //! drain had begun (the exchange not complete by the end of the lossy part).
-//! It asserts only the violations each conversation must hold (none, except the
-//! listed never-read entries of the open silent-loss finding); the numbers are
+//! It asserts only the violations each conversation must hold (none; D-BOOT,
+//! owner's ruling 2026-11-30, closed the never-read entries); the numbers are
 //! printed with `--nocapture` and copied into the review.
 //! Written by the reviewer; no protocol or harness code is changed.
 #![forbid(unsafe_code)]
 
-use cairn_accept::{generate, run, stays_connected, Cell, Event, Step, UnreadClass, Violation};
+use cairn_accept::{generate, run, stays_connected, Cell, Event, Step, Violation};
 
 fn is_drain_body(body: &[u8]) -> bool {
     body.starts_with(b"I-d") || body.starts_with(b"R-d")
@@ -45,28 +45,11 @@ fn part_early_conversations_at_40_percent_loss_complete_and_their_k09_cost() {
             }
             let scenario = generate(seed, cell);
             let outcome = run(&scenario, false);
-            // Expected failures of the open silent-loss finding: exactly
-            // these entries, and nothing elsewhere.
-            let dead = |from, count| Violation::ArrivedUnread {
-                from,
-                class: UnreadClass::DeadDirection,
-                count,
-            };
-            let over = |from| Violation::ArrivedUnread {
-                from,
-                class: UnreadClass::OvertakenResync,
-                count: 1,
-            };
-            let want = match (cell.bursty, seed) {
-                (true, 4079) => vec![dead(0, 42), over(0), dead(1, 31), over(1)],
-                (true, 4086) => vec![dead(0, 54)],
-                (true, 4095) => vec![dead(1, 4)],
-                (true, 4127) => vec![over(0)],
-                (true, 4158) => vec![dead(0, 19)],
-                (true, 4166) => vec![dead(1, 24)],
-                (true, 4175) => vec![dead(0, 28)],
-                _ => Vec::new(),
-            };
+            // D-BOOT (owner's ruling 2026-11-30): the repeated boot RESYNC
+            // closed the silent loss, so no conversation holds the
+            // never-read entries listed here before (4079, 4086, 4095,
+            // 4127, 4158, 4166 and 4175 at 40 % bursty): every one is clean.
+            let want: Vec<Violation> = Vec::new();
             assert_eq!(outcome.violations, want, "seed {seed} {cell:?}");
             convs += 1;
             let k09 = outcome.stats.k09_refused;

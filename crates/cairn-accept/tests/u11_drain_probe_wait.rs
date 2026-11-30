@@ -25,10 +25,12 @@ fn probe_wait(outcome: &Outcome) -> u64 {
     outcome.stats.probe_wait_ms
 }
 
-/// 3110, 4199, 1005047 and 3002023 send both probes within a minute.
-/// 1007, whose boot RESYNC was lost in the lossy part, waits past a minute
-/// and finishes inside the bound, with no violation. The measured wait was
-/// 1,760 s; the range is what is pinned.
+/// 3110, 4199, 1005047 and 3002023 send both probes within a minute, and so
+/// does 1007. D-BOOT (owner's ruling 2026-11-30): 1007, whose boot RESYNC was
+/// lost in the lossy part, used to wait past a minute (1,760 s measured) and
+/// finish inside the bound. The repeated boot RESYNC and the resent statement
+/// close that wait: its probe phase now takes 1,000 ms, and the bound stays
+/// pinned as an upper limit for every seed.
 #[test]
 fn probe_phase_wait_is_inside_its_bound() {
     for (seed, loss_pct, bursty) in [
@@ -36,6 +38,7 @@ fn probe_phase_wait_is_inside_its_bound() {
         (4199, 40, true),
         (1005047, 20, false),
         (3002023, 40, false),
+        (1007, 40, true),
     ] {
         let outcome = run_seed(seed, Cell { loss_pct, bursty });
         let wait = probe_wait(&outcome);
@@ -48,6 +51,7 @@ fn probe_phase_wait_is_inside_its_bound() {
             wait <= QUICK_MS,
             "seed {seed}: probe_wait_ms {wait} is past {QUICK_MS}"
         );
+        assert!(wait <= BOUND_MS, "seed {seed}: past the bound");
     }
     let outcome = run_seed(
         1007,
@@ -56,16 +60,7 @@ fn probe_phase_wait_is_inside_its_bound() {
             bursty: true,
         },
     );
-    let wait = probe_wait(&outcome);
-    assert!(
-        outcome.violations.is_empty(),
-        "seed 1007: {:?}",
-        outcome.violations
-    );
-    assert!(
-        QUICK_MS < wait && wait <= BOUND_MS,
-        "seed 1007: probe_wait_ms {wait} is not inside ({QUICK_MS}, {BOUND_MS}]"
-    );
+    assert_eq!(probe_wait(&outcome), 1_000, "seed 1007");
 }
 
 /// A probe that is never sent ends as `ProbeUnsent`, the recorded wait is the

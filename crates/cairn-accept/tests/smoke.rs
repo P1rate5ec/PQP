@@ -1,7 +1,7 @@
 //! Smoke runs of the driver, and the failing cases `accept` found.
 #![forbid(unsafe_code)]
 
-use cairn_accept::{generate, run, Cell, Scenario, Step, UnreadClass, Violation};
+use cairn_accept::{generate, run, Cell, Scenario, Step};
 use cairn_sim::LossModel;
 
 fn smoke(cell: Cell, base: u64, n: u64) {
@@ -94,29 +94,19 @@ fn must_be_clean(seed: u64, loss_pct: u32, bursty: bool) {
 // boot RESYNC can be lost; its frames in the new block then match no tag at
 // the peer until rules (b) and (g) heal the link (ruling G1: `heard` is
 // cleared at block entry, `crates/cairn-core/tests/rule_b.rs`). Seeds 5048 and
-// 5201 must now be clean; seed 5000 holds never-read entries and nothing else
-// (see its own comment).
+// 5201 must now be clean; seed 5000 is clean too
+// (D-BOOT, see its own comment).
 #[test]
 fn probe_not_delivered_seed_5048_loss20_independent() {
     must_be_clean(5048, 20, false);
 }
 
-// Expected failure of the open silent-loss finding: exactly the never-read
-// entries of this seed (R, 7 messages), and no other violation.
+// D-BOOT (owner's ruling 2026-11-30): this seed used to hold seven never-read
+// messages (R's, the lost boot RESYNC); the repeated boot RESYNC closed it, so
+// it must now be clean like the others.
 #[test]
 fn probe_not_delivered_seed_5000_loss20_bursty() {
-    let cell = Cell {
-        loss_pct: 20,
-        bursty: true,
-    };
-    assert_eq!(
-        run(&generate(5000, cell), false).violations,
-        vec![Violation::ArrivedUnread {
-            from: 1,
-            class: UnreadClass::DeadDirection,
-            count: 7,
-        }]
-    );
+    must_be_clean(5000, 20, true);
 }
 
 #[test]

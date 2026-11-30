@@ -73,6 +73,9 @@ pub enum Event {
     LinkGates { open: [bool; 2] },
     /// The application's `send` was refused by the exchange gate (K-09).
     SendRefusedK09 { from: u8 },
+    /// Node `node` booted again from its kept medium (a reboot or a power
+    /// loss), whether or not its boot succeeded.
+    Booted { node: u8 },
     /// Mailbox carrier, end audit: a cell the relay still holds in `queue`
     /// (queue `d` is written by side `d`); `accepted` says whether the cell
     /// opens and its frame was one the core accepted.
@@ -228,20 +231,12 @@ pub enum UnreadClass {
 }
 
 impl UnreadClass {
-    /// The name in the known list and in the runner's `UNREAD` lines.
+    /// The name in the runner's `UNREAD` lines.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             UnreadClass::DeadDirection => "dead-direction",
             UnreadClass::OvertakenResync => "overtaken-resync",
-        }
-    }
-
-    fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "dead-direction" => Some(UnreadClass::DeadDirection),
-            "overtaken-resync" => Some(UnreadClass::OvertakenResync),
-            _ => None,
         }
     }
 }
@@ -256,104 +251,38 @@ pub struct UnreadCase {
     pub count: usize,
 }
 
-/// One case line of the known list, parsed: `loss=40 model=bursty
-/// seed=4011 from=I class=dead-direction count=65` (every key once, any
-/// order). `None` for anything else.
-fn parse_known(line: &str) -> Option<(u8, bool, UnreadCase)> {
-    let mut fields: [Option<&str>; 6] = [None; 6];
-    for token in line.split_whitespace() {
-        let (key, value) = token.split_once('=')?;
-        let at = ["loss", "model", "seed", "from", "class", "count"]
-            .iter()
-            .position(|known| *known == key)?;
-        if fields[at].replace(value).is_some() {
-            return None;
-        }
-    }
-    let [loss, model, seed, from, class, count] = fields;
-    let bursty = match model? {
-        "bursty" => true,
-        "independent" => false,
-        _ => return None,
-    };
-    let from = match from? {
-        "I" => 0,
-        "R" => 1,
-        _ => return None,
-    };
-    Some((
-        loss?.parse().ok()?,
-        bursty,
-        UnreadCase {
-            seed: seed?.parse().ok()?,
-            from,
-            class: UnreadClass::from_name(class?)?,
-            count: count?.parse().ok()?,
-        },
-    ))
-}
-
-/// The runner's decision on one cell (U11-STRICT): its exit code and the
-/// lines to print. `cases` are the cell's never-read cases, `other` whether
-/// the cell had any other violation, `known` the known list, `loss` and
-/// `bursty` the cell, `seeds` its seed range.
+/// The runner's decision on one cell: its exit code and the lines to print.
+/// `cases` are the cell's never-read cases, `other_violations` whether the
+/// cell had any other violation, `label` the cell as its lines name it
+/// (`loss=40% model=bursty`, or `cell=capped`).
 ///
-/// - 1: another violation; or a case not in the list with every field equal
-///   (the count included); or a listed case of this cell inside `seeds` that
-///   did not occur; or a list line that does not parse, or that repeats the
-///   seed, side and class of an earlier line of the same cell (`KNOWN LIST
-///   ERROR` with the later line, whatever the counts).
-/// - 3: the only violations are never-read cases and every one is listed.
-/// - 0: no case, no other violation, nothing listed missing.
+/// D-BOOT (owner's ruling of 2026-11-30, afternoon, item 1): with the lost
+/// boot RESYNC fixed, a message that reached the peer and was never read is
+/// an ordinary violation. The outcome exit 3, its known list and the open
+/// ruling line are retired: 1 if there is any case or any other violation,
+/// else 0.
 ///
 /// Lines: `UNREAD loss=40% model=bursty seed=4011 from=I
-/// class=dead-direction count=65 known` (`NEW` for a case not listed), then
-/// `KNOWN CASE NOT SEEN: <the list's line>` for each listed case missing,
-/// and `KNOWN LIST ERROR: <line>` for a line that does not parse.
+/// class=dead-direction count=65`, one per case.
 #[must_use]
 pub fn unread_outcome(
     cases: &[UnreadCase],
     other_violations: bool,
-    known: &str,
-    loss: u8,
-    bursty: bool,
-    seeds: std::ops::Range<u64>,
+    label: &str,
 ) -> (i32, Vec<String>) {
-    let model = if bursty { "bursty" } else { "independent" };
-    judge_unread(
-        cases,
-        other_violations,
-        known,
-        loss,
-        bursty,
-        &format!("loss={loss}% model={model}"),
-        seeds,
-    )
-}
-
-/// The decision on a cell that has no known list, the capped cell (U11
-/// ruling, fail closed): `unread_outcome` against an empty list, so no case
-/// is ever `known` and every case exits 1, whatever `known_unread.txt` holds.
-/// The cases' lines name the cell, `UNREAD cell=capped seed=1 from=I
-/// class=dead-direction count=3 NEW`, so such a line cannot be pasted into the
-/// list as a lossy line: its `cell` key does not parse there, and the list
-/// would fail with `KNOWN LIST ERROR`.
-#[must_use]
-pub fn unread_outcome_unlisted(
-    cases: &[UnreadCase],
-    other_violations: bool,
-    cell: &str,
-) -> (i32, Vec<String>) {
-    // The empty list: loss, model and seed range select nothing from it.
-    judge_unread(
-        cases,
-        other_violations,
-        "",
-        0,
-        false,
-        &format!("cell={cell}"),
-        0..0,
-    )
+    let lines: Vec<String> = cases
+        .iter()
+        .map(|case| {
+            format!(
+                "UNREAD {label} seed={} from={} class={} count={}",
+                case.seed,
+                if case.from & 1 == 0 { "I" } else { "R" },
+                case.class.name(),
+                case.count,
+            )
+        })
+        .collect();
+    (i32::from(other_violations || !cases.is_empty()), lines)
 }
 
 /// The suites the last merged file holds, one line each (U11-BASELINE).
@@ -368,8 +297,7 @@ const LAST_MERGED_SUITES: [&str; 2] = ["smoke", "accept"];
 /// - equal in both: `Ok` with the figure line only;
 /// - above in messages or in conversations: a rise, a regression (the CTO's
 ///   ruling of 04:57): `Err` with the figure line and `RISE OVER THE LAST
-///   MERGED FIGURE: m messages in c conversations`, and the run exits 1,
-///   never 3;
+///   MERGED FIGURE: m messages in c conversations`, and the run exits 1;
 /// - otherwise below in either number: `Ok` with the figure line and `BELOW
 ///   THE LAST MERGED FIGURE: m messages in c conversations`; the exit code is
 ///   unchanged and the file is not rewritten (only a merge changes it, in its
@@ -480,72 +408,6 @@ fn parse_last_merged(line: &str) -> Option<(usize, (u64, u64, &str))> {
     Some((at, (number(messages)?, number(conversations)?, date)))
 }
 
-/// `unread_outcome` with the cell's label for its `UNREAD` lines.
-fn judge_unread(
-    cases: &[UnreadCase],
-    other_violations: bool,
-    known: &str,
-    loss: u8,
-    bursty: bool,
-    label: &str,
-    seeds: std::ops::Range<u64>,
-) -> (i32, Vec<String>) {
-    let mut listed: Vec<(&str, UnreadCase)> = Vec::new();
-    let mut lines = Vec::new();
-    let mut failed = other_violations;
-    for line in known.lines().map(str::trim) {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        match parse_known(line) {
-            Some((at_loss, at_bursty, case)) => {
-                if at_loss == loss && at_bursty == bursty {
-                    // One line per seed, side and class: a repeat is an error.
-                    let twice = listed.iter().any(|(_, entry)| {
-                        (entry.seed, entry.from, entry.class) == (case.seed, case.from, case.class)
-                    });
-                    if twice {
-                        failed = true;
-                        lines.push(format!("KNOWN LIST ERROR: {line}"));
-                    } else {
-                        listed.push((line, case));
-                    }
-                }
-            }
-            None => {
-                failed = true;
-                lines.push(format!("KNOWN LIST ERROR: {line}"));
-            }
-        }
-    }
-    for case in cases {
-        let known = listed.iter().any(|(_, entry)| entry == case);
-        failed |= !known;
-        lines.push(format!(
-            "UNREAD {label} seed={} from={} class={} count={} {}",
-            case.seed,
-            if case.from & 1 == 0 { "I" } else { "R" },
-            case.class.name(),
-            case.count,
-            if known { "known" } else { "NEW" },
-        ));
-    }
-    for (line, entry) in &listed {
-        if seeds.contains(&entry.seed) && !cases.contains(entry) {
-            failed = true;
-            lines.push(format!("KNOWN CASE NOT SEEN: {line}"));
-        }
-    }
-    let code = if failed {
-        1
-    } else if cases.is_empty() {
-        0
-    } else {
-        3
-    };
-    (code, lines)
-}
-
 /// One entry of one session of one node: (node, session, direction, epoch,
 /// counter or block).
 type EntryKey = (u8, [u8; 32], u8, u32, u32);
@@ -574,6 +436,10 @@ pub fn check(events: &[Event]) -> Vec<Violation> {
     let mut per_epoch: HashMap<(u8, u32), u64> = HashMap::new();
     // A conversation that stayed connected: its first send is still to come.
     let mut first_send_pending = false;
+    // Decision 6 of the lost boot RESYNC note (D-BOOT): each node rebooted
+    // since the link ticks; its first send may wait for the acknowledgement
+    // of its boot statement.
+    let mut booted = [false; 2];
     for event in events {
         match event {
             Event::ResyncSealed {
@@ -597,6 +463,7 @@ pub fn check(events: &[Event]) -> Vec<Violation> {
                 }
             }
             Event::Call { node } => opened[usize::from(*node & 1)] = 0,
+            Event::Booted { node } => booted[usize::from(*node & 1)] = true,
             Event::Sealed {
                 node,
                 session,
@@ -697,7 +564,10 @@ pub fn check(events: &[Event]) -> Vec<Violation> {
             Event::PairingFailed { reason } => out.push(Violation::PairingFailed {
                 reason: reason.clone(),
             }),
-            Event::StayedConnected => first_send_pending = true,
+            Event::StayedConnected => {
+                first_send_pending = true;
+                booted = [false; 2];
+            }
             Event::LinkGates { open } => {
                 for (node, is_open) in open.iter().enumerate() {
                     if !is_open {
@@ -706,7 +576,9 @@ pub fn check(events: &[Event]) -> Vec<Violation> {
                 }
             }
             Event::SendRefusedK09 { from } => {
-                if std::mem::take(&mut first_send_pending) {
+                // The first send after the link is accepted unless its
+                // sender booted in between (D-BOOT, the note's decision 6).
+                if std::mem::take(&mut first_send_pending) && !booted[usize::from(*from & 1)] {
                     out.push(Violation::LinkFirstSendRefused { from: *from });
                 }
             }

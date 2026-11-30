@@ -5,35 +5,28 @@
 //! conversation either delivers or is a violation (ruling R7-C7 removed the
 //! `overtaken` class).
 //!
-//! U11-STRICT: a message that reached the peer and was never read is a
-//! violation (`ArrivedUnread`). A lossy cell exits 0 when clean; 3 when its
-//! only violations are never-read cases and every one is on the known list
-//! (`known_unread.txt`, compiled in), which is never a pass; 1 for anything
-//! else (`cairn_accept::unread_outcome`). 2 is a usage error. The mailbox
-//! cell exits 0 or 1 as before.
+//! U11-STRICT, as changed by D-BOOT (owner's ruling of 2026-11-30): a
+//! message that reached the peer and was never read is an ordinary violation
+//! (`ArrivedUnread`), printed as an `UNREAD` line with its class. A cell
+//! exits 0 when clean and 1 for any violation
+//! (`cairn_accept::unread_outcome`); 2 is a usage error. The outcome exit 3,
+//! its known list and the open ruling line are retired.
 //!
 //! `accept --cell capped --conversations N --base-seed S` runs
 //! `generate_capped` for each seed: a conversation that never reaches the
 //! send cap is a violation of the cell, and 0 conversations is a usage error.
-//! It exits as a lossy cell, but against an empty known list
-//! (`cairn_accept::unread_outcome_unlisted`): a never-read case there is
-//! always `NEW`.
 //!
 //! `accept --suite {smoke,accept}` runs the six cells of the Makefile target
 //! of that name in one process: exit 1 if any cell is 1, `last_merged.txt` is
-//! faulty or the run's silent loss rises over its last merged figure, else 3
-//! if any is 3, else 0.
+//! faulty or the run's silent loss rises over its last merged figure, else 0.
 
 use std::time::Instant;
 
 use cairn_accept::mailbox::HeldClass;
 use cairn_accept::{
     generate, generate_capped, last_merged_report, run, run_carrier, unread_outcome,
-    unread_outcome_unlisted, violation_line_is_printed, Carrier, Cell, UnreadCase, Violation,
+    violation_line_is_printed, Carrier, Cell, UnreadCase, Violation,
 };
-
-/// The known never-read cases (U11-STRICT), one per line.
-const KNOWN_UNREAD: &str = include_str!("../../known_unread.txt");
 
 /// The last merged figure of each suite (U11-BASELINE), one line per suite;
 /// changed only at a merge.
@@ -174,16 +167,6 @@ struct CellResult {
     unread_conversations: u64,
 }
 
-/// After the OPEN OWNER RULING line of a run that exits 1: the open ruling on
-/// the silent loss (exit 3) is not why the run is 1; a line above is. For a
-/// rise that line is itself about the silent loss: it grew over the last
-/// merged figure, which is a regression.
-const NOT_THE_OPEN_RULING: &str = "NOT THE OPEN RULING: exit 1 has another cause; see the VIOLATION, NEW, KNOWN CASE NOT SEEN, KNOWN LIST ERROR, LAST MERGED FILE ERROR or RISE OVER THE LAST MERGED FIGURE lines above";
-
-fn open_ruling(messages: u64, conversations: u64) -> String {
-    format!("OPEN OWNER RULING: silent loss, {messages} messages in {conversations} conversations")
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = parse_command(&args) else {
@@ -195,15 +178,6 @@ fn main() {
     match command {
         Command::Cell(args) => {
             let result = run_cell(&args, &mut |line| println!("{line}"));
-            if result.unread_conversations > 0 {
-                println!(
-                    "{}",
-                    open_ruling(result.unread_messages, result.unread_conversations)
-                );
-                if result.code == 1 {
-                    println!("{NOT_THE_OPEN_RULING}");
-                }
-            }
             std::process::exit(result.code);
         }
         Command::Suite(name, (lossy, capped_n, mailbox_n)) => {
@@ -224,24 +198,17 @@ fn main() {
                     kind,
                 });
             }
-            let (mut any_one, mut any_three) = (false, false);
+            let mut any_one = false;
             let (mut messages, mut conversations) = (0u64, 0u64);
             for (result, lines) in run_cells(&cells) {
                 for line in &lines {
                     println!("{line}");
                 }
-                any_one |= result.code == 1;
-                any_three |= result.code == 3;
+                any_one |= result.code != 0;
                 messages += result.unread_messages;
                 conversations += result.unread_conversations;
             }
-            let mut code = if any_one {
-                1
-            } else if any_three {
-                3
-            } else {
-                0
-            };
+            let mut code = i32::from(any_one);
             // The last merged figure beside this run (U11-BASELINE): a rise
             // over it and a faulty file are `Err`, printed, and the run is 1;
             // a lower figure is printed and changes nothing. No run writes
@@ -260,12 +227,6 @@ fn main() {
                 }
             }
             println!("accept suite {name}: exit {code}");
-            if conversations > 0 {
-                println!("{}", open_ruling(messages, conversations));
-                if code == 1 {
-                    println!("{NOT_THE_OPEN_RULING}");
-                }
-            }
             std::process::exit(code);
         }
     }
@@ -280,7 +241,7 @@ const CELL_STACK: usize = 64 * 1024 * 1024;
 /// panics does not stop the others: every cell is joined, the lines of each
 /// cell that finished are printed in the cells' order, each cell that
 /// panicked is named on stderr with its output lost, and then the first panic
-/// is raised again, so the suite never exits 0, 1 or 3 by this path. A stack
+/// is raised again, so the suite never exits 0 or 1 by this path. A stack
 /// overflow aborts the whole process at once and cannot be handled here.
 fn run_cells(cells: &[Args]) -> Vec<(CellResult, Vec<String>)> {
     let run_one = |args: &Args| {
@@ -350,8 +311,7 @@ fn cell_name(args: &Args) -> String {
     }
 }
 
-/// Runs one cell and gives each of its lines to `emit`, all but the OPEN
-/// OWNER RULING line.
+/// Runs one cell and gives each of its lines to `emit`.
 fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
     // Every line of the cell goes to `emit`, in order.
     macro_rules! out {
@@ -542,20 +502,15 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
     let code = if mailbox {
         i32::from(failing != 0 || never)
     } else {
-        // The capped cell has no known list (fail closed): its cases are
-        // matched against an empty list and named `cell=capped`.
-        let (code, lines) = if capped {
-            unread_outcome_unlisted(&cases, other || never, "capped")
+        let label = if capped {
+            "cell=capped".to_string()
         } else {
-            unread_outcome(
-                &cases,
-                other || never,
-                KNOWN_UNREAD,
-                loss_pct as u8,
-                bursty,
-                base..base.wrapping_add(n),
+            format!(
+                "loss={loss_pct}% model={}",
+                if bursty { "bursty" } else { "independent" }
             )
         };
+        let (code, lines) = unread_outcome(&cases, other || never, &label);
         for line in &lines {
             out!("{line}");
         }

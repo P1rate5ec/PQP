@@ -20,8 +20,10 @@ const SEEDS: std::ops::Range<u64> = 900_000..900_200;
 
 /// Seeds in `SEEDS` whose faulted run has a `CellNeverAccepted`. Measured by
 /// running `run_mailbox_faulted` over that range (2026-11-29); the figure is
-/// this run's, checked again by the assertion below.
-const NEVER_ACCEPTED_SEEDS: u32 = 151;
+/// this run's, checked again by the assertion below. D-BOOT (owner's ruling
+/// 2026-11-30): re-pinned from 151 to 152, the repeated boot RESYNC and the
+/// refused sends after a reboot having changed the traffic.
+const NEVER_ACCEPTED_SEEDS: u32 = 152;
 
 fn plant(seed: u64) -> cairn_accept::Outcome {
     run_mailbox_faulted(
@@ -40,10 +42,11 @@ fn lost_at_commit(held: &[HeldCell]) -> bool {
         .any(|cell| cell.class == HeldClass::LostAtCommit)
 }
 
-/// 151 seeds are `CellNeverAccepted` and nothing else. No seed, caught or
-/// not, classes a held cell `LostAtCommit`. The other 49 match the honest
+/// 152 seeds are `CellNeverAccepted` and nothing else (D-BOOT, owner's ruling
+/// 2026-11-30: 151 before). No seed, caught or
+/// not, classes a held cell `LostAtCommit`. The other 48 match the honest
 /// run cell for cell: the plant never changed one, so no cut frame was
-/// re-offered. Those 49 still lose power; the losses are not frame cuts.
+/// re-offered. Those 48 still lose power; the losses are not frame cuts.
 #[test]
 fn r67_plant_kept_then_dropped_count_is_pinned() {
     let mut never = 0u32;

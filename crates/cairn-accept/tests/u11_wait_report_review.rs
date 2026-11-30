@@ -45,13 +45,14 @@ fn probe_lines(output: &Output) -> Vec<String> {
         .collect()
 }
 
-/// The line is printed for a cell that does not exit 0, once, and its figures
-/// are over every conversation, violating or not. Base seed 4000, 12
-/// conversations, holds seed 4011, a known never-read case: exit 3.
+/// The line is printed once, and its figures are over every conversation.
+/// Base seed 4000, 12 conversations, held seed 4011, a never-read case
+/// before D-BOOT (owner's ruling of 2026-11-30), which made the cell exit 3;
+/// it is clean now: exit 0.
 #[test]
 fn a_failing_cell_prints_the_same_line() {
     let output = accept(&cell_args("12", &[]));
-    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.status.code(), Some(0));
     let stats: Vec<_> = (4000..4012u64)
         .map(|seed| run(&generate(seed, BURSTY_40), false).stats)
         .collect();

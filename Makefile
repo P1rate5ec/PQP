@@ -157,10 +157,8 @@ conformance-list:
 
 # Simulated two-device conversations (crates/cairn-accept). Not part of
 # `verify`. Each target is one call of the runner, `accept --suite NAME`. It
-# exits 0 only with zero violations; 3 when the only violations are the known
-# never-read cases of crates/cairn-accept/known_unread.txt (the open
-# silent-loss finding: never a pass, and make reports the recipe as failed);
-# 1 for anything else. `accept-smoke` is 200 conversations in each of four
+# exits 0 only with zero violations and 1 for any violation, a message that
+# reached the peer and was never read included (D-BOOT, 2026-11-30). `accept-smoke` is 200 conversations in each of four
 # lossy cells with fixed seeds; `accept` is 2,000. Two more cells: `capped`
 # (the send cap; 2 conversations in `accept-smoke`, 8 in `accept`, seeds from
 # 1) and `internet-basic` (the mailbox carrier, plan unit S1-U1; 50

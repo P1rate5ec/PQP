@@ -770,6 +770,7 @@ impl Driver {
 
     fn reboot(&mut self, side: usize) {
         self.stats.reboots += 1;
+        self.events.push(Event::Booted { node: side as u8 });
         if self.armed[side] {
             self.stats.power_losses += 1;
         }
