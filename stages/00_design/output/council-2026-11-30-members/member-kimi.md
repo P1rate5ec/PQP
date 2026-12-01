@@ -1,0 +1,103 @@
+# Council answer, 2026-11-30 — cross-family member (Kimi K2, Moonshot AI; exact deployment version not disclosed to me)
+
+Read-only review against the same files as the Claude council. I am a fourth opinion, not a tie-break; where I agree I say what I verified, where I disagree I say what the council missed. Nothing here is a human review either.
+
+Notation: "rule list" = `docs/spec-drafts/v0.4/pq-rekey-c1a.md`; "frozen" = `docs/spec/cairn-wire-v0.3.md`; "council" = `stages/00_design/output/council_2026-11-30.md`.
+
+---
+
+## A. Ruling by ruling
+
+**Q1 (chunked transport). Agree. Confidence: high.** I re-derived the three routing conditions against the rule list §7 and the frozen §11 binding items: the classifier runs on persisted phase only (§7, "never from the reassembler's in-memory completed set"), one object per identifier is enforced by byte-identical re-emission (§11 "one object per identifier for life"), and a late object is re-ACKed, never pushed (T-Late rows). These are exactly the conditions under which chunked-carried objects keep secrecy and authenticity; I found no hole in the condition set itself. The "published Braid analysis does not carry over" caveat is right and should stay attached to any claim. *Falsify:* a schedule in `m5c1a_routing.rs` where a duplicate of a completed object is pushed or a MAC is computed in the wrong phase (the oracle asserts both).
+
+**Q2 (absorb flag; capacity one). Agree with the disposition; disagree with the ruling's causal sentence. Confidence: high.** Capacity one is the right call: it removes the ABS(e)/"oldest" ambiguity, T1/T6 waiting is deadlock-free (the turn holder proposes within 32 frames by cadence (a), the receiver pops at T9 in the same total-order step, so the blocked party always unblocks). But the ruling's "a forged flag leaves the two queues unequal, so the next absorbing proposal halts (R-02) instead of diverging silently" is the *one-shot* case only, and only while both queues name the same honest key. An attacker who rewrites *every* proposal's flag (it holds chain keys; this is threat-model residual risk 4) suppresses absorption with **no halt ever** — the draft §9 says so, the ruling glosses it, and the oracle test name `m5c1a_forged_absorb_flag_ends_in_r02_not_silent_divergence` enshrines the gloss. Detection of divergence also fails silently if the attacker ever substitutes keys (see B, S_NEW_PUB). *Falsify:* run the oracle's forged-flag test with the forger active across two consecutive proposals; R-02 does not fire (I predict: healing suppressed, session alive).
+
+**Q3 (R7-01). Agree. Confidence: high.** r counting dropped entries is the conservative reading and matches the cap arithmetic; I's kept-frame hash is correctly deferred (it only matters after rollback). *Falsify:* a resync schedule where a dropped-but-opened entry is not counted in r and the window opens early.
+
+**Q4 (SAS). Agree on soundness and on the two v0.4 conditions. Confidence: high on soundness, medium on keeping the mode.** Q's dissent is the better product judgment but keeping-with-labelling is defensible. *Falsify:* a test that SAS_SHOW is emitted after a failed commitment opening (the council's own condition).
+
+**Q5 (C1a adopted, amended). Agree with adoption; three reasoning gaps. Confidence: medium-high.**
+- (a) "No property beyond L1–L3 is lost": I checked the candidates the council did not name — contributory randomness (Encaps m is fresh per epoch, so both sides still contribute), IND-CCA sufficiency (standard ML-KEM is fine), parallel ct1/ek transfer (named in the proposal), receiver-side ek pre-validation (§7.2 at T5 replaces hek). I found no fourth lost property. Agreement stands, conditional on the merged model as the council says.
+- (b) CT MAC under the updated authenticator: correct, and the L4 control shows *why* (old-key MAC lets a holder of A(e) push an arbitrary ct through implicit rejection). Agree.
+- (c) Halt on failed MAC: agree, fail-closed is consistent with §10.3's rationale. But see B: the same fail-closed turns one leaked block key into a session kill (P9 says "not provided", but the claims should say the L1 attacker's cost model includes trivial availability loss).
+- **Gap 1 (amendments 1+3 oversold):** the council records L4 as "true as predicted" without noting that L4's protected case — holds A(e), holds CT-direction chain keys, *cannot read ek* — is not the realistic capture case during the very window that matters. A full state copy yields A (cold record via the hot record's wrap key) **and** the chain keys sealing the EK object's CHUNK frames (hot record). During a healing epoch both are held by construction (no classical step has run yet). So S_NEW_PUB is the operative case for P5's own adversary; see B. Confidence: high.
+- **Gap 2:** adoption is conditioned on "the merged model reproduces L1–L3 and H1/H2 at two epochs" — but H1a/H1b have never been run even at one epoch for C1a+, where the authenticator update input changed from K_pq to the sibling K_auth. The condition is necessary but not yet evidenced; the recorded H1a/H1b true rows are for the pre-CONF C1a shape.
+- **Gap 3:** L3r is non-injective single-epoch agreement; nobody claims anything about epoch-to-epoch linking of the authenticator chain under the K_auth split. Acceptable, unstated.
+
+*Falsify Gap 1:* show the EK object travels under keys not present in a full state copy (it does not: CHUNK frames are message-chain frames, rule list §11). *Falsify Gap 2:* run `rekey_auth.pv` in the C1a+ shape; expected H1a/H1b true.
+
+**Q6 (C7). Agree. Confidence: high on safety.** I re-checked ruling items 1–5 against frozen §7.6: no erased key is re-derived (position never moves backward), A is raised only when larger (monotone), the kept entry re-opens only byte-identical retransmissions, r/w update kills re-recognition. Acting on an older ack report is safe. Liveness rests on the simulation, as the council says; requiring the reorder liveness search before freeze is the right gate. *Falsify:* the planned `c7_cap_liveness_reorder_small` run finding a capped-forever conversation.
+
+**Q7 (capabilities). Agree, including the K-09 gate. Confidence: medium-high.** The three rules (never names/changes a mechanism; monotone privacy settings; sender uses min(own, stated)) close the downgrade channel the members found. One addition worth a sentence in v0.4: statements are control messages under chain keys, so they are session-bound and an L1 attacker can forge them — the "smallest profile" default caps the damage at throughput. *Falsify:* a statement that changes a padding/length policy in v0.4 text (should be impossible by rule 1).
+
+**Q8 (split trust). Agree with the expanded list. Confidence: medium on the rule, low on any construction** — same as the council. The list now names retrieval path, queue capability, descriptor distribution, relay-to-relay link, per-hop FS, re-randomisation, fixed rate. The rule "PQ or symmetric per layer" is right; the council should also have said each layer needs its own *ephemeral* PQ keys (a PQ-static layer gives the recorder a later decryption handle just like a classical one) — I's "forward secrecy against a hop's long-term key" partially covers this; say it as a standalone rule.
+
+**S1 (combiner). Agree. Confidence: high.** All secrets in IKM with LP framing, zero salt, HMAC as RO: PQXDH/TLS-shape; fine. The C1a rekey KDF (salt 0, IKM = 32-byte ss) is the easy case.
+
+**S2 (4-byte tag). Agree, with the C4a four-trial cap. Confidence: high.**
+
+**Ranked findings.** 1–9, 11–17: agree, with the additions below. **Disagree with finding 18's disposition ("no action, already in P7"):** P7 is about *detection* of rollback; finding 18 is a *healing* limit — rollback replays a healing epoch's known steps for whoever holds the image (reused x_{c+1}, re-absorbed K_pq). It belongs in P5's limit list, not only in P7. Confidence: medium. **Finding 1's fix is undersized:** "move the proposer's sending chain to a stepped chain at once" touches §7.6 (send-cap A, blocks, RESYNC announce the chain), the §7.4 tag table (peer holds tags for two chains), the skipped-key cap, and M2's one-body-per-counter across an abandoned chain. The council's one secrecy query is necessary, not sufficient; the v0.4 change needs an authentication query and a §7.6 reconciliation, or the cure desyncs the cap machinery. Confidence: medium-high.
+
+---
+
+## B. Attacking the C1a rule list
+
+**Key schedule and domain separation. Sound.** I checked: the six suffixes are pairwise prefix-free and differ from every v0.3 §3 label, so no Braid MAC verifies as a C1a MAC and a v0.3↔v0.4 peer pair fails closed at MAC_ek (B-02) — a version downgrade cannot silently interoperate. All KDF/MAC inputs are fixed-length given the label (each body length is fixed per kind, H outputs 32 bytes), so the v0.3 LP convention is redundant here, not violated. K_pq/K_auth are sibling expands of one PRK — good hygiene; K_auth never reaches the ratchet. One nit: K_pq binds H(ek), H(ct) but not the session transcript (fp_I/fp_R/th); the Braid's KDF_OK did the same, ss is session-unique, so acceptable — but say it is deliberate. *Falsify:* a KAT in `m5c1a_kdf.rs` that collides with a Braid value, or two field lists that encode to the same bytes (I found none).
+
+**Binding of ek and ct.** Values are bound by MAC_ek/MAC_ct; hashes are bound into K_pq and K_auth. Jointly sufficient. Confidence: high.
+
+**CONF and its forgery.** CONF(e)=HMAC(A(e+1).mac, ":confirm"‖e‖H(ct)) is replay-safe across epochs (fresh key per epoch) and across sessions. L3r true ⇒ an L1 attacker (chain keys only) cannot forge a confirming CONF — that part of amendment 3 is right. A state-copy holder whose copy postdates T4/T6 holds A(e+1) and could forge CONF(e), but the receiver is no longer in CtSending(e) by then (B-01), so the window is nil. Confidence: high. *Falsify:* an L1 trace in `rekey_c1a_conf.pv` with Confirmed but not Accept (query already rules it out).
+
+**Epoch/role rules.** Parity-derived role + S-02 consistency (phase must match role for e) closes M5-F1 structurally. B-05 is checked at T1 and T5; T4 lacks an explicit B-05 but e ≤ 2^64−2 there by T1's halt, so no wrap path exists — I checked. The mod-2^14 object_id mapping could misroute a peer 16384 epochs ahead, but only a whole-image rollback creates that desync, and the stale authenticator makes MAC_ek fail (B-02): fail-closed. Checked, nothing found. Confidence: high.
+
+**Absorb queue.** Capacity one is coherent with the §6 record consistency rules; T4's R-05 is unreachable by honest inputs (T1 cannot fire with a queued key); confirmed-only proposals are guarded at T10 and tested (`m5c1a_propose_never_absorbs_an_unconfirmed_key`). Dropping the final ACK does **not** block absorption: the receiver pops an unconfirmed key at T8/T9 when the peer's proposal lands — healing proceeds; I verified this path and the council did not mention it. Confidence: high.
+
+**Replay, reorder, chunk loss, power loss.** Routing tables never verify a stale object; T-Late re-ACKs the stored CONF byte-identically; re-emission after reboot is byte-identical (one object per identifier for life). Commit-before-release holds at every row; the one sharp edge — T6 commits emit_index=1 before chunk 0 leaves, so a power cut there loses chunk 0 forever — is harmless by ratelessness (indices 1..k complete the object) but no oracle test exercises *that* loss point; add one. Confidence: high. *Falsify:* `m5c1a_power.rs` variant cutting between T6's commit and chunk-0 release (expected: completion via other chunks).
+
+**Rollback of the whole image.** Cross-version: fails closed at the MACs (labels differ). Same-version, both sides: resumes a known state and re-absorbs known keys — P7 residual risk 7, stated; my finding-18 point stands (belongs in P5's limits). One hole the council did not flag: a node rolled back to firmware *without* the rekey simply never runs epochs; the peer sees an honest, key-holding correspondent and nothing signals "healing is absent". Silent downgrade to never-heal by image rollback. Confidence: medium-high.
+
+**Downgrade (stripping PQ).** On-wire: nothing to strip — the absorb flag is inside the AEAD; flag forgery needs chain keys (P5i, stated). The effective downgrade vectors are dropping CHUNKs (finding 9: no user signal, TM-3 promises "whether healing is running" — that promise is currently false) and image rollback (above). Confidence: high.
+
+**The state-copy attacker (PCS) and the S_NEW_PUB case.** This is the question the council's L4 discussion leaves soft, so I state it hard.
+
+Reachable? **Yes, and cheaply.** S_NEW_PUB needs: A(e) in full, the chain keys sealing the EK direction (to read ek), and the chain keys sealing the CT direction (to inject ct). A full state copy at t yields all three for every epoch run before the next classical step — and a healing epoch is by definition run before any post-capture classical step. The oracle's capture tests (`attacker_from_copy` in `m5c1a_epochs.rs`) cover only the *passive* copy (replay the peer's real messages into a machine loaded from the copy); they do not and cannot model the substitution, because at machine level there is no network with chain keys. So the real-protocol reachability rests on the symbolic S_NEW_PUB file, which comes out **false exactly as predicted**, and on the threat-model fact that EK travels under captured chain keys.
+
+What does it cost? One full state copy, plus active presence through one epoch (stretchable by dropping to force refills). What does it buy? **Less than it first appears, and the council never did this arithmetic.** The victim-ek-sender absorbs the attacker's K* believing it confirmed (MAC_ct verifies under the attacker's A(e+1)); the attacker knows K*. But S_{c+1} = Combine(RK_c, dh_{c+1}, K*) still contains a fresh X25519 dh the attacker does not know, so classical-healed traffic stays secret; the *quantum* recorder (breaks X25519 later, recorded everything) does compute S_{c+1} — so the substitution silently voids **quantum** healing for the absorbing epoch. And it cannot stay silent: the honest peer never confirms K*, the queues diverge, and the next absorbing proposal either halts (R-02, empty queue) or absorbs a different key and the session silently desyncs to a stall. The attacker cannot have both "session alive" and "healing void". CONF's real contribution is therefore exactly two things: L3r agreement against chain-key-only attackers, and prompt *divergence detection* — not protection of the healing property against the copy-holder. P5i already says "nothing promised", so no formal claim breaks; but amendment 3's "closes deviation 3" should be read with this ceiling, and the L4 row's framing ("protects against an attacker who holds A(e) and CT chain keys but not EK chain keys") describes an attacker that barely exists in the capture setting — during the healing window the copy-holder has all of them. Confidence: high. *Falsify:* show the EK object is sealed under something absent from a full state copy, or exhibit a two-epoch healing-schedule model where the copy-holder with A(e) and both chain keys cannot get Accept(S_NEW_PUB-style) without Made.
+
+**One more the council did not list:** any chain-key holder (including the mundane L1 case "one leaked block key") can kill the session with a single valid-seal CT chunk whose payload is garbage: it passes C-01..C-06, poisons the reassembly, MAC_ct fails at completion → B-04, halt, re-pair in person. Secrecy against L1 holds (the models prove it), but the *same leak* trivially destroys availability, and the reassembler never uses the RS parity to reject corruption before the MAC. P9's "not provided" covers the claim; it does not cover the product surprise that a single leaked block key is a one-frame kill switch. Cheap hardening: with >k chunks, RS-verify before MAC; else C-08-style reject of the odd chunk out. Confidence: high. *Falsify:* inject one well-sealed, payload-flipped CT chunk into `Sim` at CtReceiving and observe anything other than B-04 (I predict B-04).
+
+---
+
+## C. What I judge a break or likely break, ranked
+
+1. **The healing round-trip gap (council finding 1).** Real, top rank, correctly not fixed in M5. Up to ~7,680 frames of the proposer's post-"healing" traffic readable by a copy-holder that only drops one direction. The v0.4 fix is larger than the council's direction (§7.6 accounting, M2 across the chain switch); take the single secrecy query as a gate, not a proof.
+2. **Healing-window key substitution (S_NEW_PUB, reachable).** Voids *quantum* healing for one epoch at the cost of a copy + one active epoch; detected within an epoch as a stall/halt. No formal claim breaks (P5i), but "CONF = explicit key confirmation" oversells; the user-visible "healing completed" state is exactly when the suppression/substitution window is open.
+3. **Chain-key leak ⇒ one-frame session kill (B-04 by corrupted chunk).** Fail-closed by design, availability-destroying in practice; RS pre-verification is unimplemented hardening.
+4. **Outsider chunk-drop suppression with no signal (finding 9).** Healing stops silently; TM-3 already promises the contrary.
+5. **ESP32-S3 pseudo-RNG (finding 2).** Every post-capture draw in P4/P5 rests on it; acceptable as "harden later" only because no device code exists — and it must be a pairing-time gate, not a Phase-3 note.
+6. **Image rollback (P7):** stated, no detection; plus my two additions: re-absorption replays known steps (finding 18 belongs in P5's limits), and old firmware silently never heals (no alarm to the peer).
+
+Nothing here breaks L1/L2/L3, H1a/H1b, L3r, or L4 as *modelled*; the ranked items are about what the models and claims do not say.
+
+---
+
+## D. Overclaims remaining in `docs/pq-claims.md`
+
+The council's weakening pass was real (P1, P2, P2s, P5 now carry their bounds). What remains:
+
+1. **The words "Holds by design".** The council narrowed the definition and kept the phrase (renaming = "harden later"). A status column that says "Holds by design" next to a code column saying "Failed review (M5)" / "Does not work today" (P5) will be misread by every reader who skips the status-word block — which is most of them. Rename to "True in the model, bounded" in the next edit; this is not cosmetic, it is the claim table's interface to the world.
+2. **P4 rests on `healing_classical.pv` (2026-11-24).** The ratchet was then rebuilt (M4/PR 32). The table does not record whether HC1a/HC1b were re-run against the rebuilt equations. If not, P4 is a claim about a design that no longer exists verbatim. Re-run and date it.
+3. **P1/P2 "composed by hand"** (RK0→S0 plus M1/M2) is one sentence doing the work of a composition argument; keep the sentence, but it should name that no query composes them.
+4. **P5's limit list** should gain the two limits B surfaces: rollback replay (finding 18) and the substitution/stall bound (S_NEW_PUB is reachable; detection is a dead session, not an alarm).
+5. **New this run, and smallest:** the table says L3r/L4 "are recorded when they exist" — they now exist (`model/proposals/results.txt`); the pq-claims row for the rekey should cite them so the claims and the evidence stop drifting.
+
+---
+
+## Summary (5 lines)
+
+I agree with the council's dispositions almost everywhere; C1a with the nine amendments is the right build, and I verified the routing, commit, role, and label machinery finds no break.
+Three real disagreements: L4's "protected case" barely exists during the healing window (a state copy yields authenticator *and* both chain keys, so S_NEW_PUB is the operative case); "forged flag halts instead of diverging" is one-shot, while persistent flag rewriting suppresses healing with no halt; finding 18 belongs in P5's limits, not P7's.
+Ranked concerns: the healing round-trip gap (finding 1, fix is bigger than recorded), healing-window substitution (voids quantum healing, detected only as a dead session), chain-key leak as a one-frame kill, silent chunk-drop suppression, pseudo-RNG, rollback.
+CONF's true value is L3r agreement against chain-key-only attackers plus divergence detection — not healing protection against a copy-holder; the user-visible "healing completed" state is exactly the attack window.
+Nothing breaks the modelled claims (L1–L3, H1a/H1b, L3r, L4); the risk lives in what the claims don't say — rename "Holds by design", re-run P4's query on the rebuilt ratchet, extend P5's limits.
+Proof obligations: C1a+ one-epoch H1 run, the two-epoch merged model, the T6 chunk-0 power cut, an RS-corruption probe, and the finding-1 fix's authentication/resync queries.
