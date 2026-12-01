@@ -270,6 +270,9 @@ pub struct Sim {
     /// Drop every message for which this returns true (applied before chaos).
     pub filter: Option<Filter>,
     pub rounds: usize,
+    /// Every this many rounds each party gets REFILL (draft §8 T11): the model of
+    /// "200 more user-body frames sent" (v0.3 §10.5). 0 disables it.
+    pub refill_every: usize,
 }
 
 impl Sim {
@@ -288,6 +291,7 @@ impl Sim {
             crashed: false,
             filter: None,
             rounds: 0,
+            refill_every: 25,
         }
     }
 
@@ -423,6 +427,13 @@ impl Sim {
     /// One round: DUE and SLOT at both parties, then delivery, then absorption.
     pub fn round(&mut self, epochs: u64) {
         self.rounds += 1;
+        if self.refill_every > 0 && self.rounds % self.refill_every == 0 {
+            for who in [Role::I, Role::R] {
+                if self.party(who).halted.is_none() {
+                    self.step(who, Event::Refill);
+                }
+            }
+        }
         for who in [Role::I, Role::R] {
             if self.party(who).halted.is_some() {
                 continue;

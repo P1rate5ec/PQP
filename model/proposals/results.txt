@@ -68,3 +68,21 @@ RESULT not (event(AbsI2(S_Q,E2)) && event(AbsR2(S_Q,E1))) is false.
 
 == model/proposals/absorb_c2.pv sha256 4ab3e2f772549a1fa709295095b05351fdbb868325e4442836afb88722eecc03
 RESULT not (event(AbsI2(S_Q,E2)) && event(AbsR2(S_Q,E1))) is false.
+
+== C1a+ (2026-11-30). AI-written, no human review. ProVerif 2.05, build Mac, each file alone under the shared gate lock.
+== model/proposals/rekey_c1a_conf.pv sha256 eb3371756264c6ee6790e5854283c7dc9cd696db5331caae50c083f90aefb8c2
+RESULT event(Confirmed(S_CONF,E1,k)) ==> event(Accept(S_CONF,E1,k)) is true.
+RESULT event(Confirmed(S_NOCONF,E1,k)) ==> event(Accept(S_NOCONF,E1,k)) is false.
+RESULT event(Accept(S_CONF,E1,k)) ==> event(Made(S_CONF,E1,k)) is true.
+RESULT not attacker(SEC_S[]) is true.
+RESULT not attacker(SEC_R[]) is true.
+RESULT not event(Confirmed(S_CONF,E1,k)) is false.
+RESULT not event(Confirmed(S_NOCONF,E1,k)) is false.
+
+== model/proposals/rekey_c1a_oldkey.pv sha256 cb2fb74f20840609920f92c5b15ab06f7e938b32a580ad4574cdb10b8665a387
+RESULT event(Accept(S_NEW,E1,x,k)) ==> event(Made(S_NEW,E1,x,k)) is true.
+RESULT event(Accept(S_OLD,E1,x,k)) ==> event(Made(S_OLD,E1,x,k)) is false.
+RESULT event(Accept(S_NEW_PUB,E1,x,k)) ==> event(Made(S_NEW_PUB,E1,x,k)) is false.
+RESULT not event(Accept(S_NEW,E1,x,k)) is false.
+RESULT not event(Accept(S_OLD,E1,x,k)) is false.
+RESULT not event(Accept(S_NEW_PUB,E1,x,k)) is false.
