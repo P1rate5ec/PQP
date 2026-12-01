@@ -85,6 +85,8 @@ Decision (v0.4 draft). Mainnet chain parameters are absent from the code; a gate
 
 Caps (16 headers, 20 branch levels) are Decision (v0.4 draft): 20 levels cover more than 2^20 transactions in a block.
 
+**Offer finality (Stage 0 review B-M1; Decision (v0.4 draft)).** A payee refuses an offered transaction that nodes would refuse as non-final in its next block, before it is shown at all: (a) a BIP-68 relative lock time is enabled (transaction version 2 or more, as unsigned, and any input's sequence has bit 31, `SEQUENCE_LOCKTIME_DISABLE_FLAG`, clear), whatever its value; (b) the lock time is not 0, not every input's sequence is `SEQUENCE_FINAL` (0xffffffff), and either the lock time is a time (at or above `LOCKTIME_THRESHOLD`, 500,000,000) or a height above the payee's best checked header. A time lock is refused outright because an offline payee has no median time past. Constants and the rule are copied from Bitcoin Core `IsFinalTx` (`src/consensus/tx_verify.cpp`), `src/script/script.h` and `src/primitives/transaction.h` at `1ea904d983f8841c28cb8240c576e46ac2efe529`, and BIP-68; source hashes are in `crates/cairn-btc/src/tx.rs`. The PayAck outcome is 0x05 malformed.
+
 ## 3. What the payee is told (the status ladder)
 
 Copied from plan section 3.5; the code (`crates/cairn-btc`, module `ladder`) follows it.

@@ -304,7 +304,6 @@ pub fn check_parsed_offer(
     tip_height: u32,
     prevout_amounts: Option<&[u64]>,
 ) -> Result<OfferCheck, OfferError> {
-    let _ = tip_height;
     if !tx.is_segwit() {
         return Err(OfferError::NotSegwit);
     }
@@ -317,6 +316,7 @@ pub fn check_parsed_offer(
     if now > request.expiry {
         return Err(OfferError::Expired);
     }
+    check_final(tx, tip_height)?;
     let paying = |o: &TxOut| o.script_pubkey.as_slice() == request.script.as_slice();
     if !tx.outputs.iter().any(paying) {
         return Err(OfferError::WrongScript);
@@ -335,6 +335,46 @@ pub fn check_parsed_offer(
         output,
         feerate,
     })
+}
+
+/// `LOCKTIME_THRESHOLD{500'000'000}`, copied from Bitcoin Core
+/// `src/script/script.h` (bitcoin/bitcoin `1ea904d983f8841c28cb8240c576e46ac2efe529`,
+/// SHA-256 `ac53d94d54419a642a70640d88fee69ff86b45d492427a0738a29da4e241dea3`):
+/// lock times below it are block heights, at or above it times.
+pub const LOCKTIME_THRESHOLD: u32 = 500_000_000;
+/// `SEQUENCE_FINAL{0xffffffff}` and `SEQUENCE_LOCKTIME_DISABLE_FLAG{1U << 31}`,
+/// copied from Bitcoin Core `src/primitives/transaction.h`, same commit
+/// (SHA-256 `d7702643079dece1da925871be4e0786d861caea0235a138eef73c6bdc804e4a`).
+pub const SEQUENCE_FINAL: u32 = 0xffff_ffff;
+pub const SEQUENCE_LOCKTIME_DISABLE_FLAG: u32 = 1 << 31;
+
+/// Refuse what nodes would refuse as non-final in the payee's next block
+/// (B-M1). Absolute lock: Bitcoin Core `IsFinalTx` (`src/consensus/tx_verify.cpp`,
+/// same commit, SHA-256
+/// `45de31c846d87b202b46f1e314cbd07869c0b3e598cdc7b18342e2fe24de3fc0`) with
+/// `nBlockHeight` the tip + 1; a time-based lock is refused outright, since
+/// an offline payee has no median time past (fail closed). Relative lock:
+/// BIP-68 (bitcoin/bips `fdcd8024595bc1e97db73883e716dbb91627c371`,
+/// `bip-0068.mediawiki`, SHA-256
+/// `ec5a50cc66fff7b4e4bc1f2e24587d7876649d1b5329ef73ffa2e5a3f647281b`) applies
+/// to version >= 2 (as unsigned); any input with the disable flag clear is
+/// refused, whatever its value.
+fn check_final(tx: &Transaction, tip_height: u32) -> Result<(), OfferError> {
+    if tx.version >= 2
+        && tx
+            .inputs
+            .iter()
+            .any(|i| i.sequence & SEQUENCE_LOCKTIME_DISABLE_FLAG == 0)
+    {
+        return Err(OfferError::RelativeLock);
+    }
+    let all_final = tx.inputs.iter().all(|i| i.sequence == SEQUENCE_FINAL);
+    let lock = tx.lock_time;
+    if lock == 0 || all_final || (lock < LOCKTIME_THRESHOLD && lock <= tip_height) {
+        Ok(())
+    } else {
+        Err(OfferError::NotFinal)
+    }
 }
 
 /// The feerate of `tx` given its input amounts, refused below the request's
