@@ -1,12 +1,34 @@
 # Status
 
-Updated 2026-11-29.
+Updated 2026-11-30 (evening, speedrun; see the section after the intro).
 
 The statement of where the work stands is the status table in the [README](../README.md#status). This page holds the detail behind it: which plan task produced what, what was checked and by whom, and what is waiting for the owner. It does not restate the table.
 
 Every "checked" below means checked by an AI model session separate from the session that wrote the work. No human cryptographer has reviewed anything here. Nothing has been audited. Nothing has run on a radio.
 
 Commit ids are those of the public history. Dated records quote the ids from before the rewrite of 2026-11-21; the map is in [history-rewrite-2026-11-21.md](history-rewrite-2026-11-21.md).
+
+## Since 2026-11-29 evening: the speedrun (2026-11-30)
+
+AI-written, no human review, no security claim. Location of each item: **S0** = on `pqp/s0-close` (`b8f87ac`, local only, not on GitHub because the upload is blocked for this session; `P=QP` is at `8a19b7d`); **branch** = on its own branch only. Source: [the session log](sessions/2026-11-30-speedrun.md) and the section "2026-11-30 (afternoon)" of `stages/00_design/output/decisions.md`.
+
+Owner's rulings of the day: D adopted; an "LLM council" of AI sessions stands in for the human cryptographer (its answers are AI rulings, never a human review); the maintainer merges into `P=QP`; `main` is the owner's and has not moved; one review per stage.
+
+| Item | Where | State |
+|---|---|---|
+| Lost boot RESYNC | S0 | Fixed by D (`912c8cc`, merged `8b21cfa`): boot gate at `Session::load_served`, the boot RESYNC repeated, the statement resent without doubling. Exit 3 and `known_unread.txt` retired. `accept-smoke`: 0 violations, 0 never-read (was 846 in 38). |
+| M-08 (a stopped store was silent) | S0 | Fixed (`715a8b2`): statement arm returns frames plus ShowError; promotion arm shows the error that tick. 4 of 4 tests. Silent cases remain (see harden later in the log). |
+| Stage 0 exit tools | S0 | `make accept-heldout` (6 unseen seeds), `make accept-10k`, `make planted-faults` (28 faults), 23 §16 vectors (partial). Their full runs and one whole-branch review were running on `8b21cfa`. |
+| HSR-1 | S0 / `P=QP` | Write-up branch is contained in S0. Boot fix in `P=QP`. The class stays open at the other `Output` pushes. |
+| Stage 1 rest (mailbox, relay) | S0 | CLOSE, DESTROY, relay clock and retention, descriptor rotation, invitations. Oracles s1 (81) and s1a (27) pass. Exit test uses a model core, not paired nodes. |
+| Contacts (Phase 2) | S0 | Draft §17, `cairn-contacts` 61 of 61, ProVerif `make model-contacts`. Not wired into the node. |
+| Offline bitcoin B0 | S0 | `cairn-btc`, `cairn-btc-gateway`, draft `btc-app.md`, 62 tests. Host only, regtest only, no signature check yet. B1 is next. |
+| ML-KEM Braid replacement (M5) | branches | The AI council adopted C1a. Oracle 79 units; build `pqp/m5-build` 76 of 79 when reported; wiring on `pqp/m5-wire`. Not in S0. |
+| Phase 3 flash store | branch | `pqp/p3-flash` created, no commits yet. |
+
+The rows "Open findings" below for the lost boot RESYNC and for HSR-1 predate this section; this section is newer.
+
+Never done: a radio run, a review by a human cryptographer (the AI council is not one), an audit.
 
 ## Phase 0: on `main`
 
