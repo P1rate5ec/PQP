@@ -304,11 +304,52 @@ fn requests_are_rate_limited_per_peer() {
         .1,
         RelayOutcome::AlreadyKnown
     );
-    // A third peer does not fit the table.
+    // A third peer takes the slot of peer 8, idle in this window; a fourth
+    // finds every slot active in this window and does not fit.
     assert_eq!(
-        g.on_message(9, 60, &relay(Network::Regtest, 6, &txs[3])),
+        report(
+            &g.on_message(9, 60, &relay(Network::Regtest, 6, &txs[3]))
+                .unwrap()
+        )
+        .1,
+        RelayOutcome::AlreadyKnown
+    );
+    assert_eq!(
+        g.on_message(10, 61, &relay(Network::Regtest, 7, &txs[3])),
         Err(GatewayError::PeerTableFull)
     );
+}
+
+/// Harden-later item of B0-U5: a full peer table evicts a peer with no
+/// request in the current window (its count would reset anyway, so no rate
+/// limit is lost); peers active in this window are never evicted.
+#[test]
+fn idle_peers_are_evicted_when_the_table_is_full() {
+    let cfg = GatewayConfig {
+        per_peer_limit: 2,
+        window: 60,
+        max_peers: 2,
+        max_seen: 64,
+    };
+    let mut g = Gateway::new(MockChain::regtest(), cfg).unwrap();
+    let f = g.backend_mut().fund(&p2wpkh(0x33), &[100_000]);
+    let tx = spend(&[(txid(&f), 0)], &[(90_000, p2wpkh(0x11))]);
+    let ask = |g: &mut Gateway<MockChain>, peer: u64, now: u64| {
+        g.on_message(peer, now, &relay(Network::Regtest, 1, &tx))
+            .map(|r| report(&r).1)
+    };
+    assert!(ask(&mut g, 1, 0).is_ok());
+    assert!(ask(&mut g, 2, 0).is_ok());
+    assert_eq!(ask(&mut g, 3, 59), Err(GatewayError::PeerTableFull));
+    // Peer 1 uses its whole limit in window 1; peer 2 stays idle.
+    assert!(ask(&mut g, 1, 60).is_ok());
+    assert!(ask(&mut g, 1, 61).is_ok());
+    assert_eq!(ask(&mut g, 1, 62), Ok(RelayOutcome::RefusedRateLimited));
+    // Peer 3 takes idle peer 2's slot; peer 1 keeps its exhausted count.
+    assert_eq!(ask(&mut g, 3, 63), Ok(RelayOutcome::AlreadyKnown));
+    assert_eq!(ask(&mut g, 1, 64), Ok(RelayOutcome::RefusedRateLimited));
+    // Now both slots are active in window 1: peer 2 does not fit.
+    assert_eq!(ask(&mut g, 2, 65), Err(GatewayError::PeerTableFull));
 }
 
 #[test]
