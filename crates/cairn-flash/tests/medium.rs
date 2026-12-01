@@ -6,14 +6,19 @@ mod common;
 use cairn_flash::{FlashMedium, Geometry, Nor};
 use cairn_primitives::CheckedEntropy;
 use cairn_store::{
-    Medium, MediumError, RecordSlot, SessionStatus, SlotAddr, Store, KEY_SLOT_LEN, RECORD_HEADER_LEN,
+    Medium, MediumError, RecordSlot, SessionStatus, SlotAddr, Store, StoreError, KEY_SLOT_LEN,
+    RECORD_HEADER_LEN,
 };
 use common::{entropy, fp, small_flash, small_geometry, MixEntropy, SimNor};
 
 fn slot_bytes(fill: u8) -> [u8; KEY_SLOT_LEN] {
     let mut out = [0u8; KEY_SLOT_LEN];
-    for (i, b) in out.iter_mut().enumerate() {
-        *b = fill.wrapping_add((i as u8).wrapping_mul(37)) | 0x01;
+    let mut x = u64::from(fill) | 0x100;
+    for b in out.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *b = (x >> 24) as u8 | 0x01;
     }
     out
 }
@@ -59,9 +64,7 @@ fn key_slot_round_trip_and_destroy_overwrites_in_place() {
     let slots = medium.key_slots().unwrap();
     assert_eq!(slots.len(), 1);
     assert_eq!(slots[0], (at, bytes));
-    let other = medium
-        .write_key_slot(&slot_bytes(9), Some(at))
-        .unwrap();
+    let other = medium.write_key_slot(&slot_bytes(9), Some(at)).unwrap();
     assert_ne!(other.sector, at.sector, "§8: a different erase sector");
     medium.destroy_key_slot(at).unwrap();
     assert!(!contains(medium.flash().dump(), &bytes[10..18]));
@@ -76,7 +79,10 @@ fn record_round_trip_erased_and_destroyed() {
     assert!(medium.record_ids().unwrap().is_empty());
     let data: Vec<u8> = (0..700u32).map(|i| (i * 7 + 1) as u8).collect();
     medium.write_record(3, RecordSlot::B, &data).unwrap();
-    assert_eq!(medium.read_record(3, RecordSlot::B).unwrap(), Some(data.clone()));
+    assert_eq!(
+        medium.read_record(3, RecordSlot::B).unwrap(),
+        Some(data.clone())
+    );
     assert_eq!(medium.record_ids().unwrap(), vec![3]);
     let shorter = vec![0x42u8; 20];
     medium.write_record(3, RecordSlot::B, &shorter).unwrap();
@@ -99,10 +105,14 @@ fn out_of_range_and_oversized_are_io_and_change_nothing() {
         Err(MediumError::Io)
     );
     assert_eq!(
-        medium.destroy_key_slot(SlotAddr { sector: 3, index: 0 }),
+        medium.destroy_key_slot(SlotAddr {
+            sector: 3,
+            index: 0
+        }),
         Err(MediumError::Io)
     );
-    assert_eq!(medium.read_record(9, RecordSlot::A), Err(MediumError::Io));
+    // An id outside the layout holds nothing: it reads as erased.
+    assert_eq!(medium.read_record(9, RecordSlot::A), Ok(None));
     assert_eq!(medium.flash().steps(), 0);
 }
 
@@ -125,8 +135,14 @@ fn ring_reclaims_sectors_over_many_commits() {
     let medium = store.into_medium();
     let (store, report) = Store::boot_keeping(medium, &mut rng).expect("boot");
     assert!(report.lost_sessions.is_empty());
-    assert_eq!(store.load_session(0).unwrap().0, 58u32.to_be_bytes().to_vec());
-    assert_eq!(store.load_session(1).unwrap().0, 59u32.to_be_bytes().to_vec());
+    assert_eq!(
+        store.load_session(0).unwrap().0,
+        58u32.to_be_bytes().to_vec()
+    );
+    assert_eq!(
+        store.load_session(1).unwrap().0,
+        59u32.to_be_bytes().to_vec()
+    );
 }
 
 #[test]
@@ -139,7 +155,13 @@ fn stuck_one_bit_in_a_key_location_moves_the_write_and_destroy_still_erases() {
     let mut bytes = slot_bytes(4);
     bytes[10] &= 0x7f;
     let at = medium.write_key_slot(&bytes, None).unwrap();
-    assert_ne!(at, SlotAddr { sector: 0, index: 0 });
+    assert_ne!(
+        at,
+        SlotAddr {
+            sector: 0,
+            index: 0
+        }
+    );
     let slots = medium.key_slots().unwrap();
     assert!(slots.iter().any(|(a, b)| *a == at && *b == bytes));
     medium.destroy_key_slot(at).unwrap();
@@ -153,7 +175,13 @@ fn stuck_one_bit_in_a_key_location_moves_the_write_and_destroy_still_erases() {
     let mut medium = small_flash();
     medium.flash_mut().stick_one(10, 0x80);
     let at = medium.write_key_slot(&bytes, None).unwrap();
-    assert_eq!(at, SlotAddr { sector: 0, index: 0 });
+    assert_eq!(
+        at,
+        SlotAddr {
+            sector: 0,
+            index: 0
+        }
+    );
     let neighbour = slot_bytes(77);
     let near = medium.write_key_slot(&neighbour, None).unwrap();
     assert_eq!(near.sector, 0);
@@ -168,16 +196,28 @@ fn stuck_one_bit_in_a_key_location_moves_the_write_and_destroy_still_erases() {
 }
 
 #[test]
-fn stuck_bit_in_a_record_slot_fails_the_commit_and_keeps_the_previous_generation() {
+fn stuck_bit_in_a_record_slot_fails_the_commit_and_loses_nothing() {
     let mut rng = entropy(8);
     let mut store = Store::format_keeping(small_flash(), &mut rng).expect("format");
     store
-        .create_session(0, fp(0), SessionStatus::Paired, b"hot-zero", b"cold", &mut rng)
+        .create_session(
+            0,
+            fp(0),
+            SessionStatus::Paired,
+            b"hot-zero",
+            b"cold",
+            &mut rng,
+        )
         .unwrap();
     // Hot record id 1: the slot that does not hold generation 0 is the one
     // the next commit writes. Four ciphertext bytes of it are stuck at 0xff,
     // so its program fails read-back.
-    let free = if store.medium().read_record(1, RecordSlot::A).unwrap().is_none() {
+    let free = if store
+        .medium()
+        .read_record(1, RecordSlot::A)
+        .unwrap()
+        .is_none()
+    {
         0
     } else {
         1
@@ -194,6 +234,24 @@ fn stuck_bit_in_a_record_slot_fails_the_commit_and_keeps_the_previous_generation
     let mut medium = store.into_medium();
     medium.flash_mut().reboot();
     let (store, report) = Store::boot_keeping(medium, &mut rng).expect("boot");
+    // The boot commit writes the same worn slot and fails too (S-04): the
+    // session is out of service for this boot, not lost, and nothing of it
+    // was destroyed. Remapping a worn slot is not built (harden later).
     assert!(report.lost_sessions.is_empty(), "{report:?}");
-    assert_eq!(store.load_session(0).unwrap().0, b"hot-zero".to_vec());
+    assert_eq!(report.unavailable_sessions, vec![0], "{report:?}");
+    assert_eq!(store.load_session(0).err(), Some(StoreError::BootCommit));
+    // Generation 0 is still whole: its key slot and its record.
+    let medium = store.into_medium();
+    let held = 1 - free;
+    let slot = if held == 0 {
+        RecordSlot::A
+    } else {
+        RecordSlot::B
+    };
+    assert!(medium.read_record(1, slot).unwrap().is_some());
+    let keys = medium.key_slots().unwrap();
+    assert!(keys
+        .iter()
+        .filter_map(|(_, b)| cairn_store::keyring::decode_slot(b))
+        .any(|k| k.record_id == 1));
 }

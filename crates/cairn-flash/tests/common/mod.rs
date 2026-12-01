@@ -32,6 +32,7 @@ pub struct SimNor {
     stuck_one: Vec<(usize, u8)>,
     stuck_zero: Vec<(usize, u8)>,
     programs: Vec<(u32, Vec<u8>)>,
+    erases: Vec<u32>,
 }
 
 impl SimNor {
@@ -45,6 +46,7 @@ impl SimNor {
             stuck_one: Vec::new(),
             stuck_zero: Vec::new(),
             programs: Vec::new(),
+            erases: Vec::new(),
         }
     }
 
@@ -68,6 +70,11 @@ impl SimNor {
 
     pub fn programs(&self) -> &[(u32, Vec<u8>)] {
         &self.programs
+    }
+
+    /// Blocks erased, in order, torn erases included.
+    pub fn erases(&self) -> &[u32] {
+        &self.erases
     }
 
     pub fn stick_one(&mut self, offset: usize, mask: u8) {
@@ -153,6 +160,7 @@ impl Nor for SimNor {
             return Err(NorError::Io);
         }
         let torn = self.gate()?;
+        self.erases.push(block);
         for i in 0..size {
             if !torn || i < size / 2 {
                 self.bytes[start + i] = 0xff;
@@ -260,7 +268,9 @@ pub fn check_dump(
 ) -> Result<(), String> {
     let nor = medium.flash();
     let dump = nor.dump();
-    let slots = medium.key_slots().map_err(|e| format!("key_slots: {e:?}"))?;
+    let slots = medium
+        .key_slots()
+        .map_err(|e| format!("key_slots: {e:?}"))?;
     let mut live: Vec<[u8; 32]> = Vec::new();
     for id in listed {
         let mut keys: Vec<[u8; 32]> = Vec::new();

@@ -3,6 +3,9 @@
 //! any plaintext, with a power cut (clean and torn) at every device step of
 //! the script. AI-written, no human review.
 
+// Test code: the medium is moved by value between steps on purpose.
+#![allow(clippy::large_enum_variant, clippy::result_large_err)]
+
 mod common;
 
 use cairn_flash::FlashMedium;
@@ -49,7 +52,9 @@ fn payload(kind: u8, s: u8, n: u8) -> Vec<u8> {
     let mut seed = u64::from(kind) << 16 | u64::from(s) << 8 | u64::from(n);
     let mut out = Vec::new();
     for _ in 0..3 {
-        seed = seed.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+        seed = seed
+            .wrapping_mul(0x5851_F42D_4C95_7F2D)
+            .wrapping_add(0x1405_7B7E_F767_814F);
         out.extend_from_slice(&(seed ^ (seed >> 29)).to_le_bytes());
     }
     out
@@ -96,12 +101,9 @@ fn step(
                     &payload(1, s, 0),
                     rng,
                 ),
-                Op::Commit(s, n) => store.commit_session(
-                    s,
-                    &payload(0, s, n),
-                    Some(&payload(1, s, n)),
-                    no_reseed(),
-                ),
+                Op::Commit(s, n) => {
+                    store.commit_session(s, &payload(0, s, n), Some(&payload(1, s, n)), no_reseed())
+                }
                 Op::Delete(s) => store.delete_session(s, rng),
                 Op::Reboot => {
                     let medium = store.into_medium();
@@ -186,13 +188,28 @@ fn run(cut: Option<(u64, bool)>) -> u64 {
         unreachable!("script starts with a format")
     };
     assert!(cut.is_none(), "cut {cut:?} never reached");
+    let ring = u32::from(store.medium().geometry().ring_sectors);
+    let reclaims = store
+        .medium()
+        .flash()
+        .erases()
+        .iter()
+        .filter(|b| **b < ring)
+        .count();
+    assert!(
+        reclaims >= 2,
+        "the script reclaimed {reclaims} ring sectors"
+    );
     store.medium().flash().steps()
 }
 
 #[test]
 fn deleted_keys_leave_no_trace_in_a_flash_dump() {
     let steps = run(None);
-    assert!(steps > 40, "script too short to reach a sector reclaim: {steps}");
+    assert!(
+        steps > 40,
+        "script too short to reach a sector reclaim: {steps}"
+    );
 }
 
 #[test]
