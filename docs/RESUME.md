@@ -2,7 +2,55 @@
 
 When the owner opens Claude in this folder and says **"resume"**, this file is the whole brief. Act on it without asking questions first.
 
-## Handoff 2026-11-30 evening (speedrun): read this first
+## Handoff 2026-11-30 night (end of the speedrun): READ THIS FIRST
+
+Supersedes every section below, including "Handoff 2026-11-30 evening". The day's log is `docs/sessions/2026-11-30-speedrun.md`; the owner's rulings are the sections "2026-11-30 (afternoon)" and "(evening)" at the end of `stages/00_design/output/decisions.md`. AI-written and AI-checked only: no human cryptographer, no audit, nothing run on a radio or a network. Nothing here is a security claim.
+
+### First steps of the next session, in order
+
+1. **Did the owner's uploads happen?** The agent-guard hook refuses every GitHub write and every `git push` from Claude sessions here (it treats the session as the CTO role), so the owner runs them by hand. Check: `git ls-remote https://github.com/P1rate5ec/PQP.git` (the new public repository the owner chose on 2026-11-30; token file path is in the session scratchpad script `p1push.sh` and in the owner's head, never in the repo) and `git ls-remote wiki`. If `P=QP` there is not `8b21cfa`, ask the owner once to run the commands in "Upload commands" below.
+2. `git worktree prune`; `git fetch --all --prune`.
+3. Read `docs/agent-card-rules.md` (the rules every subagent brief carries: own worktree, failing test first, `-j 2`, heavy jobs under `lockf -k /tmp/agent-team-gate.lock`, `make verify` once in the background and never poll, no push, no edits of `docs/spec/` or vectors). Pass an explicit `model` on every agent; at most six at once.
+4. Then the units below.
+
+### State at the end (2026-11-30, about 21:30 EST)
+
+- **`P=QP` (local) = `8b21cfa`**, fast-forwarded from `8a19b7d`. Gates on exactly `8b21cfa` (one Sonnet session, each under the lock): `make verify` 0 (1,055 s), `make conformance-done` 0 (1,398 s), `make accept-smoke` 0 (3,105 s; 0 never-read: the silent loss of a lost boot RESYNC is fixed by D). **Not run on it** (stopped by the lead to wrap up): `make accept`, `make accept-heldout`, `make accept-10k`, `make model`, `make model-contacts`, `make planted-faults`. One deep-tier AI review of `8a19b7d..8b21cfa`: **PASS WITH FIXES** (`stages/03_verify/output/2026-11-30-stage0-exit-review.md`); its blocker C-B1 (contacts revocation) is fixed on `pqp/s0-close`, **not in `P=QP`**. So `8b21cfa` is gate-green, not yet the Stage 0 exit.
+- **What `8b21cfa` holds:** U11 candidate 3, M08-FIX, U11-EXIT-PREP, S1-REST, the offline bitcoin plan, Phase 2 contacts, bitcoin B0, D-BOOT. **`pqp/s0-close` = `d43ed23` (plus this hand-off's commit) adds after it:** the stage review copy, DOCS-TRUTH, P3-FLASH, P4-CORE, BTC-B1, S0-FIX, the gitleaks allowlist for the new KAT files, the rulings and logs. Each of those units passed `make verify` on its own branch (the agents' runs); **the combination `d43ed23` has never been verified as a whole.**
+- `main` = `8662305`, unchanged, the owner's.
+- **Not merged anywhere:** `pqp/m5-wire` (`8400d66`): M5 (C1a post-quantum re-key) wired into the session record (v3), frames and node ticks, a `--cell pq` acceptance cell, the six f0 conformance units adjusted under ruling 10 (f0 47/47); its `make verify`, `conformance-done` and `accept-smoke` never ran (the agent was stopped while queued for the lock). It contains `pqp/m5-build` (`1e0a7c9`, the C1a machine) and `pqp/m5-c1a` (`5639de0`, the council pages, the rule list, the 79-unit oracle, ProVerif C1a files).
+
+### Done today (details and figures in the session log)
+
+D at a boot (the lost boot RESYNC: silent loss gone in smoke), the M-08 swallowed store error, U11 candidate 3, exit-gate tooling (held-out suite with 6 never-run seeds, `accept-10k`, `planted-faults` with a classifier that counts only a failed assertion as a catch, 23 §16 vectors), Stage 1 rest (CLOSE/DESTROY, rotation, invitations, trust states, `s1_exit.rs`), Phase 2 contacts (spec draft §17, 61-test oracle, build, ProVerif contacts models), the LLM council (3 Claude members, then Kimi K2 and Grok 4.7 as cross-family members; C1a adopted; claims weakened), M5 built (79/79) and wired (branch only), offline bitcoin plan + B0 + B1 (host only, regtest only, signatures checked), Phase 3 flash store on a simulated NOR flash (R10 dump test; ESP32-S3 release build via `espup`, installed today), Phase 4 pairing-app core (identity vault, provisioning, optical secret, node-dump test, `cairn-pair` CLI).
+
+### Next units, in order
+
+1. **Verify the combination**: on `pqp/s0-close` (or its merge with `pqp/m5-wire`), `make verify` and `make conformance-done` once each; if green, fast-forward `P=QP` and hand the owner the upload command.
+2. **Land M5-WIRE**: merge `pqp/m5-wire` into `pqp/s0-close`, run its three gates once.
+3. **The Stage 0 long runs on the final candidate**, once each, one per lock hold: `make accept`, `make accept-heldout`, `make accept-10k`, `make model`, `make model-contacts`, then `make planted-faults` (3 to 5 hours; the classifier is fixed by G-M2; `scripts/planted_faults.py rejudge <dir>` re-judges logs). Then the Stage 0 exit is the owner's call for `main`.
+4. **M5 round 2 oracle** (council page §4, on `pqp/m5-c1a`): `Effect::HealingStalled`, the split-pinning test, the T6 power-cut test; a heal test against the full-copy active attacker is a stated limit, not a target.
+5. **P2-SESSION**: contacts wired into the node. Then C-M1 (group admin binding), C-M2 (erased contact/group secrets in heap).
+6. **Stage 1**: core `send_control`; the exit test over real paired nodes (S-M2); invitation single use wired to the pairing commit (needs a cairn-core hook); a NOQUEUE on a Closing queue counts as drained.
+7. **Bitcoin**: B0-U7's session part; B0-U6 needs `bitcoind`/`elementsd` installed and the owner's answer to O1 (do loopback sockets count as network access?).
+8. **Phase 3**: store conformance suites generic over the medium; time and memory per operation; the debug Xtensa build crash in `libcrux-ml-kem`.
+9. **Docs**: `docs/g3/` refresh; rewrite the long README rows; "Holds by design" is still quoted in `internet-slice.md` and `s1_internet_slice_design.md`.
+10. The "harden later" lists in the session log, by unit.
+
+### Open for the owner
+
+- The uploads (below), and whether the guard should let a Claude session push to `P1rate5ec/PQP`.
+- **Argon2id** for the pairing-app vault (a new dependency; today it is a marked non-memory-hard placeholder).
+- O1 (loopback sockets for bitcoin regtest) and installing `bitcoind`/`elementsd`.
+- `main` at the Stage 0 exit.
+- A human or cross-family review of the **code** (the cross-family members today reviewed the council's crypto design only).
+- Leftover scratch worktrees: the guard refuses `git worktree remove` from Claude sessions; the owner runs the cleanup script (below).
+
+### Upload commands (the owner runs them with `!`)
+
+The repository was created by the owner. Then: `sh <session scratchpad>/p1push.sh <refspecs>` for `P1rate5ec/PQP` (the token passes through an inline credential helper only), and `git push wiki <refspecs>` for the local wiki mirror. The exact commands handed over on 2026-11-30 are in the session log, entry "Wrap-up".
+
+## Handoff 2026-11-30 evening (speedrun): superseded by the section above
 
 This section supersedes every older handoff below (the one of 2026-11-29 night and the status-block pointers in the steps after it). AI-written, no human review, no security claim. The log is `docs/sessions/2026-11-30-speedrun.md`; the rulings are in `stages/00_design/output/decisions.md`, section "2026-11-30 (afternoon)".
 
