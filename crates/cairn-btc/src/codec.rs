@@ -264,6 +264,19 @@ fn check_tx(network: Network, tx: &[u8], may_be_empty: bool) -> Result<(), Codec
     Ok(())
 }
 
+/// Spent output scripts are 22 bytes (P2WPKH) or 34 (P2WSH, P2TR).
+fn check_spent(spent: &[TxOut]) -> Result<(), CodecError> {
+    if spent.is_empty() || spent.len() > MAX_SPENT {
+        return Err(CodecError::Range);
+    }
+    for o in spent {
+        if o.value > MAX_MONEY || !matches!(o.script_pubkey.len(), 22 | 34) {
+            return Err(CodecError::Range);
+        }
+    }
+    Ok(())
+}
+
 fn check_reply(network: Network, r: &ProofReply) -> Result<(), CodecError> {
     if r.headers.len() > MAX_HEADERS || r.branch.len() > MAX_BRANCH {
         return Err(CodecError::Range);
@@ -337,7 +350,18 @@ impl Message {
                 out.push(r.label.len() as u8);
                 out.extend_from_slice(r.label.as_bytes());
             }
-            Body::PayOffer { tx, .. } | Body::RelayRequest { tx } => {
+            Body::PayOffer { tx, spent } => {
+                check_tx(self.network, tx, false)?;
+                check_spent(spent)?;
+                put_tx(&mut out, tx);
+                out.push(spent.len() as u8);
+                for o in spent {
+                    out.extend_from_slice(&o.value.to_be_bytes());
+                    out.push(o.script_pubkey.len() as u8);
+                    out.extend_from_slice(&o.script_pubkey);
+                }
+            }
+            Body::RelayRequest { tx } => {
                 check_tx(self.network, tx, false)?;
                 put_tx(&mut out, tx);
             }
@@ -447,10 +471,23 @@ impl Message {
                     return Err(CodecError::Range);
                 }
                 if kind == 0x02 {
-                    Body::PayOffer {
-                        tx,
-                        spent: Vec::new(),
+                    let n = usize::from(r.u8()?);
+                    if n == 0 || n > MAX_SPENT {
+                        return Err(CodecError::Range);
                     }
+                    let mut spent = Vec::new();
+                    for _ in 0..n {
+                        let value = r.u64()?;
+                        let len = usize::from(r.u8()?);
+                        if value > MAX_MONEY || !matches!(len, 22 | 34) {
+                            return Err(CodecError::Range);
+                        }
+                        spent.push(TxOut {
+                            value,
+                            script_pubkey: r.take(len)?.to_vec(),
+                        });
+                    }
+                    Body::PayOffer { tx, spent }
                 } else {
                     Body::RelayRequest { tx }
                 }

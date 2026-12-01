@@ -73,7 +73,7 @@ Decision (v0.4 draft). Mainnet chain parameters are absent from the code; a gate
 | Kind | Name | Direction | Fields after the 11-byte header | Total |
 |---|---|---|---|---|
 | 0x01 | PayRequest | payee to payer | `script_len` u8 = 22; `script` 22 bytes, P2WPKH only (`0x00 0x14` then 20 bytes); `amount` u64, 1 to `MAX_MONEY` satoshis; `min_feerate` u32, sat/kvB; `expiry` u32, the payee's clock; `label_len` u8, 0 to 32; `label`, UTF-8 | 51 + label_len (51 to 83) |
-| 0x02 | PayOffer | payer to payee | `tx_len` u16, 1 to cap; `tx` | 13 + tx_len |
+| 0x02 | PayOffer | payer to payee | `tx_len` u16, 1 to cap; `tx`; `spent_count` u8, 1 to 64; per spent output, in input order: `amount` u64, 0 to `MAX_MONEY`, `script_len` u8 = 22 or 34, `script` (the output the input spends, as the payer states it; the payee checks every signature against it, and a funding proof must match it exactly) | 14 + tx_len + Σ(9 + script_len) |
 | 0x03 | PayAck | either | `outcome` u8: 0x00 accepted, 0x01 underpaid, 0x02 wrong script, 0x03 feerate too low, 0x04 expired, 0x05 malformed, 0x06 busy | 12 |
 | 0x04 | RelayRequest | anyone to gateway | `tx_len` u16, 1 to cap; `tx` | 13 + tx_len |
 | 0x05 | RelayReport | gateway | `txid` 32; `outcome` u8: 0x00 accepted, 0x01 already known, 0x02 conflict, 0x03 refused invalid, 0x04 refused feerate, 0x05 refused rate limited, 0x06 refused network; `mempool_min_feerate` u32 sat/kvB; `tip_height` u32; `tip_hash` 32 | 84 |
