@@ -201,7 +201,10 @@ name = "cairn-btc-gateway"
 version = "0.0.0"
 dependencies = [
  "cairn-btc",
+ "k256",
  "proptest",
+ "ripemd",
+ "sha2",
 ]
 
 [[package]]

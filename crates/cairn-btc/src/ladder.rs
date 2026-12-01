@@ -6,16 +6,18 @@
 //! the step shown is derived from that evidence and the chain as it is now.
 //! So a reorganisation that removes a block lowers the step it supported:
 //! the one downward move, besides Conflicted, which is terminal. Nothing
-//! below Final is ever shown as paid or settled. Signatures are not checked
-//! in B0, and regtest proof of work has no security value.
+//! below Final is ever shown as paid or settled. Every input's signature is
+//! checked at the offer against the outputs the payer states (module `sig`),
+//! and funding proofs must show exactly those outputs. Regtest proof of work
+//! has no security value.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::chain::{HeaderChain, ProofError};
-use crate::codec::{AckOutcome, Network, PayRequest, RelayOutcome};
-use crate::sig::InputError;
+use crate::codec::{AckOutcome, Body, Message, Network, PayRequest, RelayOutcome};
+use crate::sig::{verify_inputs, InputError};
 use crate::hash::Hash32;
 use crate::tx::{
     check_parsed_offer, offer_feerate, Feerate, OfferError, Transaction, TxError, TxOut,
@@ -64,11 +66,11 @@ impl Step {
     /// The step's evidence and meaning, as shown beside the label.
     pub fn evidence(&self) -> &'static str {
         match self {
-            Step::Offered => "Regtest only, no real money. The payer sent a transaction that claims to pay this request; signatures unchecked. Not money.",
+            Step::Offered => "Regtest only, no real money. The payer sent a transaction that pays this request, with signatures checked against the coins the payer says it spends; those coins are not yet proved to exist. Not money.",
             Step::FundedAt(_) => {
-                "Regtest only, no real money. The coins it spends existed at this height, by proofs checked here; signatures unchecked. Does not mean they are still unspent."
+                "Regtest only, no real money. The coins it spends existed at this height, by proofs checked here, with signatures checked against them. Does not mean they are still unspent."
             }
-            Step::Relayed => "Regtest only, no real money. Funded, and one gateway says its node accepted it; signatures unchecked here. Its word only; it can still be replaced.",
+            Step::Relayed => "Regtest only, no real money. Funded, with signatures checked, and one gateway says its node accepted it. Its word only; it can still be replaced.",
             Step::Confirmed(_) => "Regtest only, no real money. In a block of the best chain this device has checked, this many deep.",
             Step::Final => "Regtest only, no real money. Confirmed at the depth the app's policy requires, which the app treats as settled; regtest proof of work has no security value, so anyone can make such a chain.",
             Step::Conflicted => "Regtest only, no real money. A checked proof shows another transaction spending its coins. This payment failed.",
@@ -101,16 +103,31 @@ pub enum LadderError {
 }
 
 impl LadderError {
-    /// The PayAck outcome the payee sends the payer for this refusal, when
-    /// it is a refusal of the offer itself (stub).
+    /// The PayAck outcome the payee sends the payer when this error refuses
+    /// the offer itself; None for errors about later evidence, which the
+    /// payer is not told about.
     pub fn ack(&self) -> Option<AckOutcome> {
-        None
+        match self {
+            LadderError::Offer(e) => Some(e.ack()),
+            LadderError::FeerateTooLow => Some(AckOutcome::FeerateTooLow),
+            LadderError::Signature(_) => Some(AckOutcome::Malformed),
+            _ => None,
+        }
     }
 }
 
-/// The PayAck message for a refused offer, or None (stub).
-pub fn refusal(_network: Network, _id: u64, _e: &LadderError) -> Option<Vec<u8>> {
-    None
+/// The encoded PayAck (draft section 2.2, kind 0x03) telling the payer why
+/// its offer for request `id` was refused, or None when `e` is not an offer
+/// refusal.
+pub fn refusal(network: Network, id: u64, e: &LadderError) -> Option<Vec<u8>> {
+    let outcome = e.ack()?;
+    Message {
+        network,
+        id,
+        body: Body::PayAck { outcome },
+    }
+    .encode()
+    .ok()
 }
 
 /// One payment record.
@@ -119,6 +136,9 @@ pub struct Payment {
     id: u64,
     request: PayRequest,
     tx: Transaction,
+    /// The outputs the payer stated its inputs spend; every signature was
+    /// checked against them, and funding proofs must match them.
+    spent: Vec<TxOut>,
     /// Per input: the block (hash, height) holding its funding transaction,
     /// and the funded amount.
     funding: Vec<Option<(Hash32, u32, u64)>>,
@@ -134,7 +154,11 @@ fn parse(raw: &[u8]) -> Result<Transaction, LadderError> {
 }
 
 impl Payment {
-    /// Record a PayOffer that passes the offer check at `now`.
+    /// Record a PayOffer that passes the offer check at `now` with the
+    /// payee's best checked height `tip_height` (lock time), whose every
+    /// input's signature verifies against `spent` (the outputs the payer
+    /// states its inputs spend, in input order), and whose feerate from
+    /// those amounts is at least the request's minimum.
     pub fn offer(
         id: u64,
         request: PayRequest,
@@ -143,15 +167,24 @@ impl Payment {
         tip_height: u32,
         now: u32,
     ) -> Result<Payment, LadderError> {
-        let _ = (spent, tip_height);
         let tx =
             Transaction::parse(tx).map_err(|e| LadderError::Offer(OfferError::Malformed(e)))?;
-        check_parsed_offer(&request, &tx, now, 0, None).map_err(LadderError::Offer)?;
+        check_parsed_offer(&request, &tx, now, tip_height, None).map_err(LadderError::Offer)?;
+        verify_inputs(&tx, spent).map_err(LadderError::Signature)?;
+        // The stated amounts are signed over (BIP-143 per input, BIP-341
+        // all), so the feerate they give is the one the signatures allow;
+        // it is shown as Known only once funding proofs confirm them.
+        let amounts: Vec<u64> = spent.iter().map(|o| o.value).collect();
+        offer_feerate(&request, &tx, &amounts).map_err(|e| match e {
+            OfferError::FeerateTooLow => LadderError::FeerateTooLow,
+            e => LadderError::Offer(e),
+        })?;
         let funding = alloc::vec![None; tx.inputs.len()];
         Ok(Payment {
             id,
             request,
             tx,
+            spent: spent.to_vec(),
             funding,
             feerate: Feerate::Unknown,
             relayed: false,
@@ -249,6 +282,9 @@ impl Payment {
                 .outputs
                 .get(input.prevout.vout as usize)
                 .ok_or(LadderError::NotFunding)?;
+            if *out != self.spent[k] {
+                return Err(LadderError::SpentMismatch);
+            }
             funding[k] = Some(([0u8; 32], block_height, out.value));
             any = true;
         }

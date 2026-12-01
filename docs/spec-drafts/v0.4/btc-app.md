@@ -93,8 +93,8 @@ Copied from plan section 3.5; the code (`crates/cairn-btc`, module `ladder`) fol
 
 | Step | Evidence | What it means |
 |---|---|---|
-| Offered | A PayOffer that parses, pays the request's script at least the amount, for this network, before expiry; at a feerate at least the minimum when the input amounts are known | The payer sent something that claims to be signed. Signatures are not checked in B0 |
-| Funded at h | For every input, a merkle branch of its funding transaction to a header the payee checked by proof of work, at least k deep, and the funding output exists | The coins existed at height h. Says nothing about whether they are still unspent |
+| Offered | A PayOffer that parses, pays the request's script at least the amount, for this network, before expiry, final at the payee's tip (§2.2, offer finality); every input's signature verifies against the spent output the offer states (P2WPKH, P2WSH single-key or P2TR key path; strict DER, low S, SIGHASH_ALL, or Taproot SIGHASH_DEFAULT/ALL); a feerate, from the stated amounts, at least the minimum | The payer signed a transaction that would pay, if the coins it names exist. Not money |
+| Funded at h | For every input, a merkle branch of its funding transaction to a header the payee checked by proof of work, at least k deep, and the funding output equals the stated spent output (amount and script) | The coins existed at height h. Says nothing about whether they are still unspent |
 | Relayed | Everything Funded needs, plus a RelayReport "accepted" or "already known" for this txid, with no "conflict" report since (Stage 0 review B-M2: a report alone is shown as a note, never as a step; a "conflict" report clears it for good) | One gateway's word that its node took it. Replaceable |
 | Confirmed n | A merkle branch of this transaction to a checked header, n deep | In the best chain the payee has seen |
 | Final | Confirmed at the policy depth (owner's decision O-B9; no default) | The app's word for settled |
@@ -108,5 +108,5 @@ Regtest proof of work has no security value: on regtest every header's target is
 
 1. Whether 0x02 (Liquid regtest) should be accepted by the codec before any Liquid code exists.
 2. Whether a PayOffer with an input that has no witness (a legacy input, whose txid a third party can change) should be refused outright. `crates/cairn-btc` refuses it in the offer check, because a changed txid would look like a conflict to the ladder.
-3. Whether Offered should require a signature check against the funding output's script once a funding proof is present (not done in B0).
+3. Settled in B0 (signature checks): the PayOffer carries the outputs its inputs spend (as PSBT's witness UTXO does); Offered requires every signature to verify against them (the signatures commit to the amounts, and in Taproot to every spent script), and a funding proof must show exactly those outputs. A refused offer is answered with a PayAck (feerate too low, underpaid, wrong script, expired, or malformed for a bad signature).
 4. ProofReply's headers start where the requester's best header is on the replier's chain, else at height 1; a reply may need several rounds to reach a deep block (16 headers per reply).

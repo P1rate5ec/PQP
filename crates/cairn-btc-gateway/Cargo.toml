@@ -12,4 +12,9 @@ workspace = true
 cairn-btc = { path = "../cairn-btc", version = "=0.0.0" }
 
 [dev-dependencies]
+# For the shared test support of cairn-btc (test-key signing, hashing), all
+# already in the workspace through cairn-btc.
+k256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "schnorr"] }
 proptest = "=1.12.0"
+ripemd = { version = "=0.2.0", default-features = false }
+sha2 = { version = "=0.11.1", default-features = false }

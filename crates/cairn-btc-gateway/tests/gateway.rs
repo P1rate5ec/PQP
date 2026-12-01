@@ -15,6 +15,26 @@ use cairn_btc_gateway::mock::MockChain;
 use cairn_btc_gateway::{ChainBackend, Gateway, GatewayConfig, GatewayError};
 use proptest::prelude::*;
 
+#[path = "../../cairn-btc/tests/support/mod.rs"]
+#[allow(dead_code, unused_imports)]
+mod support;
+use support::{sign, spk, Key, Spend};
+
+/// A payment from the test key `Wpkh(3)`'s output `(fid, 0)` of `amount`,
+/// signed (SIGHASH_ALL), and the outputs it spends.
+fn signed(fid: [u8; 32], amount: u64, outputs: &[(u64, Vec<u8>)]) -> (Vec<u8>, Vec<cairn_btc::tx::TxOut>) {
+    sign(
+        &[Spend {
+            txid: fid,
+            vout: 0,
+            key: Key::Wpkh(3),
+            amount,
+        }],
+        outputs,
+        0,
+    )
+}
+
 const CONFIG: GatewayConfig = GatewayConfig {
     per_peer_limit: 100,
     window: 60,
@@ -295,9 +315,9 @@ fn requests_are_rate_limited_per_peer() {
 #[test]
 fn a_proof_reply_verifies_under_the_header_chain_and_drives_the_ladder() {
     let mut g = gateway();
-    let f = g.backend_mut().fund(&p2wpkh(0x33), &[100_000]);
+    let f = g.backend_mut().fund(&spk(Key::Wpkh(3)), &[100_000]);
     let fid = txid(&f);
-    let pay = spend(&[(fid, 0)], &[(90_000, p2wpkh(0x11))]);
+    let (pay, spent) = signed(fid, 100_000, &[(90_000, p2wpkh(0x11))]);
     let request = PayRequest {
         script: p2wpkh(0x11).try_into().unwrap(),
         amount: 90_000,
@@ -305,7 +325,7 @@ fn a_proof_reply_verifies_under_the_header_chain_and_drives_the_ladder() {
         expiry: 10,
         label: "".into(),
     };
-    let mut payment = Payment::offer(1, request, &pay, 0).unwrap();
+    let mut payment = Payment::offer(1, request, &pay, &spent, 0, 0).unwrap();
     let mut chain = HeaderChain::regtest(U256::ZERO, 1000).unwrap();
 
     let r = g
@@ -313,7 +333,9 @@ fn a_proof_reply_verifies_under_the_header_chain_and_drives_the_ladder() {
         .unwrap();
     let (id, o) = report(&r);
     payment.on_relay_report(id, o).unwrap();
-    assert_eq!(payment.step(&chain, &POLICY), Step::Relayed);
+    // B-M2: the gateway's word alone is a note, not a step.
+    assert!(payment.relay_reported());
+    assert_eq!(payment.step(&chain, &POLICY), Step::Offered);
 
     // Pending until mined.
     let r = proof_reply(
@@ -385,9 +407,9 @@ fn a_proof_reply_verifies_under_the_header_chain_and_drives_the_ladder() {
 #[test]
 fn a_replacement_is_reported_as_conflict_to_the_first_requester() {
     let mut g = gateway();
-    let f = g.backend_mut().fund(&p2wpkh(0x33), &[100_000]);
+    let f = g.backend_mut().fund(&spk(Key::Wpkh(3)), &[100_000]);
     let fid = txid(&f);
-    let first = spend(&[(fid, 0)], &[(99_000, p2wpkh(0x11))]); // fee 1,000
+    let (first, spent) = signed(fid, 100_000, &[(99_000, p2wpkh(0x11))]); // fee 1,000
     let low = spend(&[(fid, 0)], &[(99_500, p2wpkh(0x44))]); // fee 500: does not beat it
     let replacement = spend(&[(fid, 0)], &[(95_000, p2wpkh(0x55))]); // fee 5,000
     let request = PayRequest {
@@ -397,7 +419,7 @@ fn a_replacement_is_reported_as_conflict_to_the_first_requester() {
         expiry: 10,
         label: "".into(),
     };
-    let mut payment = Payment::offer(1, request, &first, 0).unwrap();
+    let mut payment = Payment::offer(1, request, &first, &spent, 0, 0).unwrap();
     let mut chain = HeaderChain::regtest(U256::ZERO, 1000).unwrap();
 
     assert_eq!(
