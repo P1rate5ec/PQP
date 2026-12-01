@@ -5,7 +5,8 @@ AI-written, no human review.
 
 Usage:
   python3.11 scripts/planted_faults.py check [--root DIR]
-  python3.11 scripts/planted_faults.py run [--root DIR] [--work DIR] [--only A01,A16]
+  python3.11 scripts/planted_faults.py run [--root DIR] [--work DIR] [--only A01,A16] [--timeout-s N]
+  python3.11 scripts/planted_faults.py rejudge DIR [--results FILE]
 
 The faults are A01 to A28 of the M7 reviews (`stages/03_verify/output/m7_fix_review.md`,
 appendix `muts_acc.py`; `m7_slice_review.md` section 3 adapted A04 and A24 to the C7
@@ -26,8 +27,26 @@ the first that fails (CAUGHT by that check), restore the files. The checks:
   core         `cargo test -p cairn-core --features pairing,test-hooks --locked`.
   conformance  `scripts/conformance_done.py` (the frozen oracles' done units).
 
+A fault is CAUGHT only when a check fails on an assertion (review G-M2, S0-FIX):
+  smoke        exit exactly 1, the suite's last line `accept suite smoke: exit 1`
+               printed and at least one `VIOLATION ` or `UNREAD ` line;
+  core         exit exactly 101 with `test result: FAILED`;
+  conformance  exit exactly 1 with `test result: FAILED` and no `timed out`.
+A compile error (`error[E` or `could not compile`) at any check means the fault does
+not apply (DOES NOT BUILD, re-plant it). Anything else, a kill by a signal, a timeout,
+an abort, a usage error, a full disk, is INCONCLUSIVE. Both count as failures.
+
 The baseline must pass every check (smoke at 0), or the run is invalid. Exit 0 only
-when the baseline is clean and every fault is CAUGHT; 1 otherwise; 2 on usage. Every
+when the baseline is clean and every fault is CAUGHT; 1 otherwise; 2 on usage. Each
+check is killed after --timeout-s seconds (default 7200; a timeout is INCONCLUSIVE),
+and every log ends with a line `# exit N`.
+
+`rejudge DIR` re-reads a finished run under these rules without building anything:
+the results file (DIR/results.txt, or --results FILE: the run's printed output serves
+too) and the per-fault logs in DIR/logs (or DIR). The exit code of a check is the
+log's own `# exit N` line, else the one the results line names. A fault the old rules
+counted CAUGHT is re-judged from the log of the check that caught it; a missing log is
+INCONCLUSIVE. Every
 cargo command runs with CARGO_BUILD_JOBS=2 and RUST_TEST_THREADS=2 unless the caller set
 them. Run it under the machine lock, one hold:
   lockf -k /tmp/agent-team-gate.lock make planted-faults
@@ -37,6 +56,8 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
+import signal
 import shutil
 import subprocess
 import sys
@@ -143,11 +164,28 @@ def check(root: pathlib.Path) -> int:
     return 1 if bad else 0
 
 
-def run_cmd(args: list[str], cwd: pathlib.Path, env: dict[str, str], log: pathlib.Path) -> int:
+TIMEOUT_S = 7200
+
+
+def run_cmd(args: list[str], cwd: pathlib.Path, env: dict[str, str], log: pathlib.Path, timeout_s: float = TIMEOUT_S) -> int:
+    """Runs `args` with its output in `log`, which ends with `# exit N`. A run that
+    outlives `timeout_s` is killed with its process group and returns -9."""
     with log.open("w") as fh:
         fh.write(" ".join(args) + "\n")
         fh.flush()
-        return subprocess.run(args, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT).returncode
+        proc = subprocess.Popen(args, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = proc.wait(timeout=timeout_s)
+            fh.write(f"\n# exit {code}\n")
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            code = -9
+            fh.write(f"\n# timed out after {timeout_s:.0f} s; exit {code}\n")
+        return code
 
 
 def smoke_passes(code: int) -> bool:
@@ -155,25 +193,78 @@ def smoke_passes(code: int) -> bool:
     return code == 0
 
 
-def gate(tree: pathlib.Path, env: dict[str, str], logs: pathlib.Path, tag: str) -> tuple[str | None, str]:
-    """Runs the checks in order. Returns (the first check that failed, or None, detail)."""
+COMPILE_ERROR = re.compile(r"^error\[E\d+\]|^error: could not compile", re.M)
+EXIT_LINE = re.compile(r"^# (?:timed out after \d+ s; )?exit (-?\d+)\s*$", re.M)
+
+
+def logged_exit(text: str) -> int | None:
+    """The exit code a log records on its own last `# exit N` line, if any."""
+    found = EXIT_LINE.findall(text)
+    return int(found[-1]) if found else None
+
+
+def judge(check: str, code: int, text: str) -> tuple[str, str]:
+    """One check's verdict from its exit code and log (review G-M2): `pass`, `caught`
+    (a failed assertion), `no-build` (the fault does not apply) or `inconclusive`."""
+    if code == 0:
+        return "pass", "exit 0"
+    if code < 0:
+        return "inconclusive", f"killed by signal {-code}"
+    if COMPILE_ERROR.search(text):
+        return "no-build", f"exit {code}, compile error"
+    if check == "smoke":
+        finished = re.search(r"^accept suite \w+: exit 1\s*$", text, re.M)
+        violation = re.search(r"^(VIOLATION|UNREAD) ", text, re.M)
+        if code == 1 and finished and violation:
+            return "caught", "exit 1 with a violation line"
+        return "inconclusive", f"exit {code}" + ("" if finished else ", the suite did not finish") + ("" if violation else ", no violation line")
+    if check == "core":
+        if code == 101 and "test result: FAILED" in text:
+            return "caught", "exit 101, a test failed"
+        return "inconclusive", f"exit {code}, no failed test result"
+    if check == "conformance":
+        if code == 1 and "test result: FAILED" in text and "timed out" not in text:
+            return "caught", "exit 1, a done unit failed"
+        return "inconclusive", f"exit {code}, no failed test result" + (" (timed out)" if "timed out" in text else "")
+    return "inconclusive", f"exit {code}"
+
+
+CHECKS = ("build", "smoke", "core", "conformance")
+
+
+def gate(tree: pathlib.Path, env: dict[str, str], logs: pathlib.Path, tag: str, timeout_s: float = TIMEOUT_S) -> tuple[str | None, str, str]:
+    """Runs the checks in order and stops at the first that does not pass. Returns
+    (that check or None, its verdict, detail)."""
     target = pathlib.Path(env["CARGO_TARGET_DIR"])
-    build = run_cmd(["cargo", "build", "--release", "-p", "cairn-accept", "--bin", "accept", "--locked"], tree, env, logs / f"{tag}_build.log")
-    if build != 0:
-        return "build", f"accept build exit {build}"
-    smoke = run_cmd([str(target / "release" / "accept"), "--suite", "smoke"], tree, env, logs / f"{tag}_smoke.log")
-    if not smoke_passes(smoke):
-        return "smoke", f"accept --suite smoke exit {smoke}"
-    core = run_cmd(["cargo", "test", "-p", "cairn-core", "--features", "pairing,test-hooks", "--locked"], tree, env, logs / f"{tag}_core.log")
-    if core != 0:
-        return "core", f"cairn-core tests exit {core}"
-    conf = run_cmd(["python3.11", "scripts/conformance_done.py", "--root", str(tree)], tree, env, logs / f"{tag}_conformance.log")
-    if conf != 0:
-        return "conformance", f"conformance_done exit {conf}"
-    return None, f"smoke exit {smoke}, core 0, conformance 0"
+    commands = {
+        "build": ["cargo", "build", "--release", "-p", "cairn-accept", "--bin", "accept", "--locked"],
+        "smoke": [str(target / "release" / "accept"), "--suite", "smoke"],
+        "core": ["cargo", "test", "-p", "cairn-core", "--features", "pairing,test-hooks", "--locked"],
+        "conformance": ["python3.11", "scripts/conformance_done.py", "--root", str(tree)],
+    }
+    codes = []
+    for check in CHECKS:
+        log = logs / f"{tag}_{check}.log"
+        code = run_cmd(commands[check], tree, env, log, timeout_s)
+        verdict, why = judge(check, code, log.read_text(errors="replace"))
+        if verdict != "pass":
+            return check, verdict, f"{check} exit {code}: {why}"
+        codes.append(f"{check} 0")
+    return None, "pass", ", ".join(codes)
 
 
-def run(root: pathlib.Path, work: pathlib.Path, only: list[str]) -> int:
+def report(name: str, check: str | None, verdict: str, detail: str) -> tuple[str, bool]:
+    """The results line of one fault and whether it counts as caught."""
+    if verdict == "caught":
+        return f"{name}: CAUGHT by {check} ({detail})", True
+    if verdict == "no-build":
+        return f"{name}: DOES NOT BUILD at {check} ({detail}); the fault does not apply, re-plant it", False
+    if verdict == "inconclusive":
+        return f"{name}: INCONCLUSIVE at {check} ({detail}); counts as a failure", False
+    return f"{name}: MISSED, the gate passed ({detail})", False
+
+
+def run(root: pathlib.Path, work: pathlib.Path, only: list[str], timeout_s: float = TIMEOUT_S) -> int:
     unknown = [n for n in only if not any(full.startswith(n) for full in FAULTS)]
     if unknown:
         print(f"unknown fault: {', '.join(unknown)}")
@@ -196,7 +287,7 @@ def run(root: pathlib.Path, work: pathlib.Path, only: list[str]) -> int:
 
     out(f"planted-fault run of {head}, {time.strftime('%Y-%m-%d %H:%M')}")
     start = time.time()
-    failed, detail = gate(tree, env, logs, "A00_none")
+    failed, _, detail = gate(tree, env, logs, "A00_none", timeout_s)
     if failed:
         out(f"A00_none: BASELINE FAILS at {failed} ({detail}); the run is invalid")
         out("planted faults: exit 1")
@@ -211,28 +302,81 @@ def run(root: pathlib.Path, work: pathlib.Path, only: list[str]) -> int:
             bad += 1
             continue
         try:
-            failed, detail = gate(tree, env, logs, name)
+            failed, verdict, detail = gate(tree, env, logs, name, timeout_s)
         finally:
             restore(saved)
-        took = f"{time.time() - t0:.0f} s"
-        if failed == "build":
-            out(f"{name}: DOES NOT BUILD ({detail}, {took}); re-plant it")
-            bad += 1
-        elif failed:
-            out(f"{name}: CAUGHT by {failed} ({detail}, {took})")
-        else:
-            out(f"{name}: MISSED, the gate passed ({detail}, {took})")
-            bad += 1
+        line, caught = report(name, failed, verdict, f"{detail}, {time.time() - t0:.0f} s")
+        out(line)
+        bad += 0 if caught else 1
     code = 1 if bad else 0
     out(f"planted faults: {len(names) - bad} of {len(names)} caught, {time.time() - start:.0f} s; exit {code}")
     return code
 
 
+RESULT_LINE = re.compile(r"^(A\d\d_\w+): (.*)$")
+OLD_CAUGHT = re.compile(r"^CAUGHT by (\w+) \(.*?exit (-?\d+)")
+
+
+def rejudge(work: pathlib.Path, results: pathlib.Path | None) -> int:
+    """Re-judges a finished run from its results and per-fault logs (see the module
+    text). Prints one line per fault and the total; 0 only when all are CAUGHT."""
+    results = results or work / "results.txt"
+    logs = work / "logs" if (work / "logs").is_dir() else work
+    if not results.is_file():
+        print(f"rejudge: no results file {results}")
+        return 1
+    baseline = False
+    names: list[str] = []
+    caught = 0
+    for raw in results.read_text(errors="replace").splitlines():
+        m = RESULT_LINE.match(raw.strip())
+        if not m:
+            continue
+        name, rest = m.groups()
+        if name == "A00_none":
+            baseline = rest.startswith("baseline clean")
+            print(f"{name}: {'baseline clean' if baseline else 'BASELINE NOT CLEAN'} (as the run printed it)")
+            continue
+        names.append(name)
+        old = OLD_CAUGHT.match(rest)
+        if not old:
+            # MISSED, NOT APPLIED, DOES NOT BUILD, INCONCLUSIVE: failures under both rules.
+            print(f"{name}: {rest} (not a catch under either rule)")
+            continue
+        check, code = old.group(1), int(old.group(2))
+        log = logs / f"{name}_{check}.log"
+        if not log.is_file():
+            print(f"{name}: INCONCLUSIVE at {check} (no log {log.name}); counts as a failure")
+            continue
+        text = log.read_text(errors="replace")
+        own = logged_exit(text)
+        code = code if own is None else own
+        verdict, why = judge(check, code, text)
+        if verdict == "pass":
+            verdict, why = "inconclusive", f"the run counted exit {code} at {check} but the log passes"
+        line, ok = report(name, check, verdict, f"{check} exit {code}: {why}")
+        print(line)
+        caught += int(ok)
+    good = baseline and caught == len(names)
+    if not baseline:
+        print("rejudge: no clean baseline line; the run is invalid")
+    print(f"planted faults (re-judged): {caught} of {len(names)} caught; exit {0 if good else 1}")
+    return 0 if good else 1
+
+
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in ("check", "run"):
+    if not argv or argv[0] not in ("check", "run", "rejudge"):
         print(__doc__)
         return 2
-    opts = {"--root": ".", "--work": "target/planted", "--only": ""}
+    if argv[0] == "rejudge":
+        rest = argv[1:]
+        if len(rest) == 1:
+            return rejudge(pathlib.Path(rest[0]), None)
+        if len(rest) == 3 and rest[1] == "--results":
+            return rejudge(pathlib.Path(rest[0]), pathlib.Path(rest[2]))
+        print(__doc__)
+        return 2
+    opts = {"--root": ".", "--work": "target/planted", "--only": "", "--timeout-s": str(TIMEOUT_S)}
     rest = argv[1:]
     while rest:
         if len(rest) < 2 or rest[0] not in opts or (argv[0] == "check" and rest[0] != "--root"):
@@ -243,8 +387,16 @@ def main(argv: list[str]) -> int:
     root = pathlib.Path(opts["--root"]).resolve()
     if argv[0] == "check":
         return check(root)
+    try:
+        timeout_s = float(opts["--timeout-s"])
+    except ValueError:
+        print(__doc__)
+        return 2
+    if timeout_s <= 0:
+        print(__doc__)
+        return 2
     only = [n for n in opts["--only"].split(",") if n]
-    return run(root, pathlib.Path(opts["--work"]).resolve(), only)
+    return run(root, pathlib.Path(opts["--work"]).resolve(), only, timeout_s)
 
 
 if __name__ == "__main__":
