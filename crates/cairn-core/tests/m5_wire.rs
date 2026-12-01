@@ -112,7 +112,10 @@ impl Side {
     }
 
     fn rekey(&self) -> (Phase, u64) {
-        self.session.view().braid.expect("a full session holds the rekey")
+        self.session
+            .view()
+            .braid
+            .expect("a full session holds the rekey")
     }
 }
 
@@ -183,7 +186,10 @@ fn w2_one_epoch_between_two_sessions_then_absorbed() {
     }
     assert_eq!(i.rekey(), (Phase::AwaitEk, 2), "I completed epoch 1 (T4)");
     assert_eq!(r.rekey(), (Phase::Idle, 2), "R completed epoch 1 (T7)");
-    assert!(kinds.iter().any(|(t, _)| *t == 0x03), "CHUNK frames were sent");
+    assert!(
+        kinds.iter().any(|(t, _)| *t == 0x03),
+        "CHUNK frames were sent"
+    );
     assert_eq!(i.session.view().queue_len, 1, "I holds K_pq(1), confirmed");
     assert_eq!(r.session.view().queue_len, 1, "R holds K_pq(1), confirmed");
     // I holds the turn at c = 0: its next send proposes with absorb = 1 (T10).
@@ -226,15 +232,45 @@ fn w2_malformed_chunks_and_acks_deliver_nothing() {
     let mut r = Side::new(Role::R);
     let cases: Vec<(&str, Plain, FailureId)> = vec![
         // R awaits EK(1): k = 0 is C-02.
-        ("k zero", Plain::Chunk { chunk: chunk(4, 0, 0, 1216, 206) }, FailureId::C02),
+        (
+            "k zero",
+            Plain::Chunk {
+                chunk: chunk(4, 0, 0, 1216, 206),
+            },
+            FailureId::C02,
+        ),
         // Kind 2 is C-06.
-        ("kind 2", Plain::Chunk { chunk: chunk(6, 6, 0, 1216, 206) }, FailureId::C06),
+        (
+            "kind 2",
+            Plain::Chunk {
+                chunk: chunk(6, 6, 0, 1216, 206),
+            },
+            FailureId::C06,
+        ),
         // An EK object of the wrong length is C-06.
-        ("ek length", Plain::Chunk { chunk: chunk(4, 6, 0, 1215, 206) }, FailureId::C06),
+        (
+            "ek length",
+            Plain::Chunk {
+                chunk: chunk(4, 6, 0, 1215, 206),
+            },
+            FailureId::C06,
+        ),
         // A CT chunk of epoch 1 while R awaits EK(1): Other, B-01.
-        ("ct in AwaitEk", Plain::Chunk { chunk: chunk(5, 6, 0, 1120, 206) }, FailureId::B01),
+        (
+            "ct in AwaitEk",
+            Plain::Chunk {
+                chunk: chunk(5, 6, 0, 1120, 206),
+            },
+            FailureId::B01,
+        ),
         // An EK chunk of epoch 7: Other, B-01.
-        ("epoch 7", Plain::Chunk { chunk: chunk(28, 6, 0, 1216, 206) }, FailureId::B01),
+        (
+            "epoch 7",
+            Plain::Chunk {
+                chunk: chunk(28, 6, 0, 1216, 206),
+            },
+            FailureId::B01,
+        ),
         // The v0.3 two-byte ACK: not 34 bytes, B-01.
         ("v0.3 ack", Plain::Ack { object_id: 5 }, FailureId::B01),
     ];
@@ -322,14 +358,30 @@ fn w3_node_ticks_drive_an_epoch_after_200_user_frames() {
     }
     let mut now = 10_000u64;
     let mut log = Vec::new();
-    run_ticks(&mut i, &mut r, &mut now, 1_000, 200, &mut None, &mut log, |i, r| {
-        rekey_of(i, 2).1 >= 2 && rekey_of(r, 1).1 >= 2
-    });
+    run_ticks(
+        &mut i,
+        &mut r,
+        &mut now,
+        1_000,
+        200,
+        &mut None,
+        &mut log,
+        |i, r| rekey_of(i, 2).1 >= 2 && rekey_of(r, 1).1 >= 2,
+    );
     assert_eq!(rekey_of(&i, 2), (Phase::AwaitEk, 2));
     assert_eq!(rekey_of(&r, 1), (Phase::Idle, 2));
-    assert!(log.iter().any(|(from, f)| *from == 0 && f[0] == 0x03), "I sent EK chunks");
-    assert!(log.iter().any(|(from, f)| *from == 1 && f[0] == 0x03), "R sent CT chunks");
-    assert!(log.iter().any(|(from, f)| *from == 0 && f[0] == 0x04), "I sent the CONF ACK");
+    assert!(
+        log.iter().any(|(from, f)| *from == 0 && f[0] == 0x03),
+        "I sent EK chunks"
+    );
+    assert!(
+        log.iter().any(|(from, f)| *from == 1 && f[0] == 0x03),
+        "R sent CT chunks"
+    );
+    assert!(
+        log.iter().any(|(from, f)| *from == 0 && f[0] == 0x04),
+        "I sent the CONF ACK"
+    );
 }
 
 // ---- W4: heal post-quantum in both directions over 20% loss -------------------
@@ -372,9 +424,16 @@ fn w4_two_nodes_heal_post_quantum_in_both_directions_over_20pct_loss() {
     let mut now = 10_000u64;
     i.request_healing(&ns::fp(2)).unwrap();
     for epoch in [1u64, 2] {
-        run_ticks(&mut i, &mut r, &mut now, 1_000, 2_000, &mut chans, &mut log, |i, r| {
-            rekey_of(i, 2).1 > epoch && rekey_of(r, 1).1 > epoch
-        });
+        run_ticks(
+            &mut i,
+            &mut r,
+            &mut now,
+            1_000,
+            2_000,
+            &mut chans,
+            &mut log,
+            |i, r| rekey_of(i, 2).1 > epoch && rekey_of(r, 1).1 > epoch,
+        );
         assert!(
             rekey_of(&i, 2).1 > epoch && rekey_of(&r, 1).1 > epoch,
             "epoch {epoch} completed at both: I {:?}, R {:?}",
@@ -401,17 +460,37 @@ fn w4_two_nodes_heal_post_quantum_in_both_directions_over_20pct_loss() {
                     }
                 }
             }
-            run_ticks(&mut i, &mut r, &mut now, 1_000, 1, &mut chans, &mut log, |_, _| false);
+            run_ticks(
+                &mut i,
+                &mut r,
+                &mut now,
+                1_000,
+                1,
+                &mut chans,
+                &mut log,
+                |_, _| false,
+            );
         }
-        assert_eq!(ns::view(&i, ns::fp(2)).queue_len, 0, "epoch {epoch}: I absorbed");
-        assert_eq!(ns::view(&r, ns::fp(1)).queue_len, 0, "epoch {epoch}: R absorbed");
+        assert_eq!(
+            ns::view(&i, ns::fp(2)).queue_len,
+            0,
+            "epoch {epoch}: I absorbed"
+        );
+        assert_eq!(
+            ns::view(&r, ns::fp(1)).queue_len,
+            0,
+            "epoch {epoch}: R absorbed"
+        );
         if epoch == 1 {
             r.request_healing(&ns::fp(1)).unwrap();
         }
     }
     // After the heal, one message each way, carried without loss.
     let mut after = Vec::new();
-    for (from, peer, body) in [(0usize, 2u8, b"after-i".to_vec()), (1, 1, b"after-r".to_vec())] {
+    for (from, peer, body) in [
+        (0usize, 2u8, b"after-i".to_vec()),
+        (1, 1, b"after-r".to_vec()),
+    ] {
         let node = if from == 0 { &mut i } else { &mut r };
         let out = node.send(&ns::fp(peer), &body).unwrap();
         for frame in ns::frames(&out) {
@@ -444,21 +523,31 @@ fn w4_two_nodes_heal_post_quantum_in_both_directions_over_20pct_loss() {
 
 /// A whole epoch (I requested healing) with the medium of `side` losing power
 /// at its `k`-th mutation, plain or torn. After the reboot the run goes on
-/// (healing requested again if it had not started); the epoch completes at
-/// both, nothing halts, and no message entry sealed two different frames.
+/// (healing requested again if it had not started), with a user message from
+/// each side every round, so that a spent allowance is refilled (draft T11);
+/// the epoch completes at both, nothing halts, and no message entry sealed
+/// two different frames.
 fn epoch_with_power_loss(side: usize, k: Option<u64>, torn: bool) -> u64 {
     let (i, r) = ns::pair();
     let mut nodes = [Some(i), Some(r)];
     let peer = [ns::fp(2), ns::fp(1)];
-    nodes[0].as_mut().unwrap().request_healing(&peer[0]).unwrap();
+    nodes[0]
+        .as_mut()
+        .unwrap()
+        .request_healing(&peer[0])
+        .unwrap();
     let start = nodes[side].as_ref().unwrap().medium().mutations();
     if let Some(k) = k {
-        nodes[side].as_mut().unwrap().medium_mut().fail_at(start + k, torn);
+        nodes[side]
+            .as_mut()
+            .unwrap()
+            .medium_mut()
+            .fail_at(start + k, torn);
     }
     let mut seen: HashMap<[u8; 4], Vec<u8>> = HashMap::new();
     let mut now = 10_000u64;
     let mut boots = 0u128;
-    for _ in 0..600 {
+    for round in 0..2_000u32 {
         let done = (0..2).all(|s| {
             let n = nodes[s].as_ref().unwrap();
             ns::view(n, peer[s]).braid.is_some_and(|(_, e)| e >= 2)
@@ -474,6 +563,20 @@ fn epoch_with_power_loss(side: usize, k: Option<u64>, torn: bool) -> u64 {
             if failed(&out) {
                 boots += 1;
                 reboot_side(&mut nodes, s, boots, &peer);
+            }
+        }
+        for s in 0..2 {
+            match nodes[s]
+                .as_mut()
+                .unwrap()
+                .send(&peer[s], &round.to_be_bytes())
+            {
+                Ok(out) => queue.extend(ns::frames(&out).into_iter().map(|f| (s, f))),
+                Err(CoreError::Reject(FailureId::M08)) => {
+                    boots += 1;
+                    reboot_side(&mut nodes, s, boots, &peer);
+                }
+                Err(_) => {}
             }
         }
         while !queue.is_empty() {
@@ -505,9 +608,15 @@ fn epoch_with_power_loss(side: usize, k: Option<u64>, torn: bool) -> u64 {
 }
 
 fn failed(outputs: &[Output]) -> bool {
-    outputs
-        .iter()
-        .any(|o| matches!(o, Output::Status { status: Status::StoreError, .. }))
+    outputs.iter().any(|o| {
+        matches!(
+            o,
+            Output::Status {
+                status: Status::StoreError,
+                ..
+            }
+        )
+    })
 }
 
 fn reboot_side(nodes: &mut [Option<ns::N>; 2], s: usize, boots: u128, peer: &[[u8; 32]; 2]) {

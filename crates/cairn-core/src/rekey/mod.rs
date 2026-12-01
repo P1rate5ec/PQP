@@ -301,6 +301,21 @@ impl Rekey {
         self.queue.as_ref().map(|q| (q.epoch, q.confirmed))
     }
 
+    /// Chunks of the current object sent since its emission started or was
+    /// refilled (draft §6 `allowance_used`).
+    pub fn allowance_used(&self) -> u16 {
+        self.allowance_used
+    }
+
+    /// M5-WIRE: a copy of the queued key, for the classical ratchet's view of
+    /// the absorb queue (the ratchet decides; the pop goes through T8, T9 or
+    /// T10). The copy is wiped when dropped.
+    pub(crate) fn queued_copy(&self) -> Option<(u64, bool, SecretBytes<32>)> {
+        self.queue
+            .as_ref()
+            .map(|q| (q.epoch, q.confirmed, SecretBytes::new(*q.key.expose())))
+    }
+
     /// Draft §7 and §8. Pure: `self` is unchanged.
     pub fn on_event<E: Entropy>(
         &self,
@@ -325,6 +340,27 @@ impl Rekey {
             body: self.body.dup(),
             ram: self.ram.clone(),
         }
+    }
+}
+
+/// The draft §12 parameters of a carrier profile (M5-WIRE): payload P, and
+/// the allowances n_A (ek sender) and n_B (ek receiver) of the 20% column,
+/// copied from the table of `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §12
+/// (SHA-256 `c78a711f963e37979abea0ed3b6004e17f04652474992f71fa4cb26c460c9264`
+/// at the commit that wired it). A payload the table does not list keeps the
+/// profile's own v0.3 allowances.
+pub fn params_for(profile: &crate::profile::Profile) -> Params {
+    let (allowance_sender, allowance_receiver) = match profile.chunk_payload {
+        206 => (10, 11),
+        194 => (12, 11),
+        155 => (13, 14),
+        249 => (9, 9),
+        _ => profile.allowance_20,
+    };
+    Params {
+        payload: profile.chunk_payload,
+        allowance_sender,
+        allowance_receiver,
     }
 }
 

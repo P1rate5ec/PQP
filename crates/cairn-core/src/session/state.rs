@@ -11,10 +11,11 @@
 use alloc::vec::Vec;
 use cairn_primitives::SecretBytes;
 
-use crate::braid::{BraidCold, BraidHot, BraidState};
+use crate::braid::BraidHot;
 use crate::caps::CapsState;
 use crate::chain::{RecvChain, SendChain};
 use crate::ratchet::{AbsorbQueue, RatchetCold, RatchetState};
+use crate::rekey::{Phase, Rekey};
 use crate::resync::{RecvResync, SendResync};
 use crate::skipped::Skipped;
 use crate::{Fingerprint, Role};
@@ -85,8 +86,12 @@ pub struct ColdState {
     /// `None` only for sessions made by the legacy constructors (1.9).
     pub ratchet: Option<RatchetCold>,
     pub queue: AbsorbQueue,
-    /// `None` only for sessions made by the legacy constructors (1.9).
-    pub braid: Option<BraidCold>,
+    /// The post-quantum rekey, C1a (M5-WIRE, draft
+    /// `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §6), which replaced the v0.3
+    /// Braid slots (AI council ruling of 2026-11-30). The field keeps its
+    /// name, as the rule list keeps the component name "braid" (§4). `None`
+    /// only for sessions made by the legacy constructors (1.9).
+    pub braid: Option<Rekey>,
 }
 
 /// Everything pairing hands to `Session::establish_full` (1.6.4).
@@ -119,7 +124,8 @@ pub struct SessionView {
     pub limit: bool,
     pub ratchet: Option<RatchetState>,
     pub cs: u32,
-    pub braid: Option<(BraidState, u64)>,
+    /// The C1a rekey's phase and epoch (M5-WIRE; the field keeps its name).
+    pub braid: Option<(Phase, u64)>,
     /// The absorb queue, not messages.
     pub queue_len: u8,
 }

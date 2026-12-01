@@ -427,7 +427,7 @@ impl Sim {
     /// One round: DUE and SLOT at both parties, then delivery, then absorption.
     pub fn round(&mut self, epochs: u64) {
         self.rounds += 1;
-        if self.refill_every > 0 && self.rounds % self.refill_every == 0 {
+        if self.refill_every > 0 && self.rounds.is_multiple_of(self.refill_every) {
             for who in [Role::I, Role::R] {
                 if self.party(who).halted.is_none() {
                     self.step(who, Event::Refill);

@@ -62,6 +62,8 @@ pub(crate) struct Received {
     pub(crate) held: bool,
     /// R7-C11 H-01: a body above the budget, shown the first time.
     pub(crate) not_held_shown: bool,
+    /// M5-WIRE: the rekey ACK this CHUNK made this party owe (T4, Late).
+    pub(super) rekey_ack: Option<Vec<u8>>,
 }
 
 /// How one receipt commits: M2's commit, or the staged commit of 1.5. A
@@ -270,8 +272,18 @@ impl Session {
             self.commit_receipt::<M, E>(store, receipt, false, audit)?;
             return Err(CoreError::Reject(FailureId::M05));
         }
+        // M5-WIRE: a full session's CHUNK and ACK go to the C1a rekey as they
+        // opened (draft §3: the ACK plaintext is 34 bytes; v0.3's parse of
+        // these two types stays the legacy sessions'). The stand-in plaintext
+        // is what the ratchet's row reads: RX of a message frame.
+        let rekey_frame = self.is_full() && matches!(ty, FrameType::Chunk | FrameType::Ack);
         // Step 6 (M-06).
-        let mut plain = match Plain::parse(ty, &bytes) {
+        let parsed = if rekey_frame {
+            Ok(Plain::Chunk { chunk: Vec::new() })
+        } else {
+            Plain::parse(ty, &bytes)
+        };
+        let mut plain = match parsed {
             Ok(plain) => plain,
             Err(FailureId::M06) => {
                 self.count_invalid_plaintext();
@@ -314,6 +326,45 @@ impl Session {
             self.erase(held)?;
             return self.halt_receipt::<M, E>(store, receipt, cause, audit);
         }
+        // M5-WIRE: the rekey's row (draft §7, §8), pure, before anything
+        // changes. A rejected CHUNK or ACK is dropped like M-06: its entry
+        // erased and committed, nothing else (B-01, C-01 to C-07).
+        let rekey_step = if rekey_frame {
+            let event = if ty == FrameType::Chunk {
+                crate::rekey::Event::Chunk(&bytes)
+            } else {
+                crate::rekey::Event::Ack(&bytes)
+            };
+            match self.rekey_event::<super::heal::NoDraw>(event, None) {
+                Ok(step) => step,
+                Err(refused) => {
+                    let id = match refused {
+                        crate::rekey::RekeyError::Reject(fail) => super::heal::fail_id(fail),
+                        crate::rekey::RekeyError::Halted(_) => FailureId::B01,
+                        crate::rekey::RekeyError::Internal => FailureId::M06,
+                    };
+                    self.count_invalid_plaintext();
+                    self.erase(held)?;
+                    self.commit_receipt::<M, E>(store, receipt, false, audit)?;
+                    return Err(CoreError::Reject(id));
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(cause) = rekey_step
+            .as_ref()
+            .and_then(|step| super::heal::halt_cause(&step.effects))
+        {
+            self.erase(held)?;
+            if let Some(undo) = receipt.undo.as_mut() {
+                undo.save_cold(&self.state.cold)?;
+            }
+            if let Some(step) = rekey_step {
+                drop(self.apply_rekey_step(step));
+            }
+            return self.halt_receipt::<M, E>(store, receipt, cause, audit);
+        }
         let capped_before = self.capped_now();
         // Then the entry where it is held, R7-07 item 2, and the row's
         // effects, which may replace the sending chain (G14).
@@ -321,6 +372,16 @@ impl Session {
         self.advance_recv_epoch(epoch)?;
         if let Some(row) = row {
             self.apply_ratchet(row, receipt.undo.as_mut())?;
+        }
+        if let Some(step) = rekey_step {
+            if let Some(undo) = receipt.undo.as_mut() {
+                undo.save_cold(&self.state.cold)?;
+            }
+            for effect in self.apply_rekey_step(step) {
+                if let crate::rekey::Effect::SendAck(ack) = effect {
+                    outcome.rekey_ack = Some(ack);
+                }
+            }
         }
         if epoch == self.state.hot.recv.epoch() {
             // G12 (R7-29): k is cleared by a frame of block k or later.

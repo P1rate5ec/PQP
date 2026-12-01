@@ -27,7 +27,6 @@ use zeroize::Zeroizing;
 
 use super::state::{ColdState, HotState, SessionState};
 use super::{establish_counters, fresh_send_resync};
-use crate::braid::{BraidCold, BraidSlots};
 use crate::chain::{RecvChain, SendChain};
 use crate::ratchet::{AbsorbQueue, RatchetCold, RatchetState};
 use crate::resync::{RecvResync, SendResync};
@@ -93,7 +92,7 @@ fn blank() -> Box<SessionState> {
             fp_r: [0; 32],
             ratchet: Some(blank_ratchet()),
             queue: AbsorbQueue::new(),
-            braid: Some(BraidCold::blank(Role::I)),
+            braid: None,
         },
     })
 }
@@ -181,7 +180,7 @@ pub(super) fn put_cold(place: &mut ColdState, value: ColdState) {
     for (place, slot) in place.queue.slots.iter_mut().zip(slots) {
         put(place, slot);
     }
-    put_braid(&mut place.braid, braid);
+    put(&mut place.braid, braid);
 }
 
 fn put_ratchet(place: &mut Option<RatchetCold>, value: Option<RatchetCold>) {
@@ -205,36 +204,4 @@ fn put_ratchet(place: &mut Option<RatchetCold>, value: Option<RatchetCold>) {
     put(&mut place.peer_x, peer_x);
     place.peer_absorb = peer_absorb;
     put(&mut place.own, own);
-}
-
-fn put_braid(place: &mut Option<BraidCold>, value: Option<BraidCold>) {
-    let (Some(place), Some(_)) = (place.as_mut(), value.as_ref()) else {
-        return put(place, value);
-    };
-    let Some(BraidCold {
-        state,
-        epoch,
-        auth,
-        slots,
-    }) = value
-    else {
-        return;
-    };
-    place.state = state;
-    place.epoch = epoch;
-    place.auth = auth;
-    let BraidSlots {
-        dk,
-        hdr,
-        ek,
-        ct1,
-        ct2,
-        encaps,
-    } = slots;
-    put(&mut place.slots.dk, dk);
-    put(&mut place.slots.hdr, hdr);
-    put(&mut place.slots.ek, ek);
-    put(&mut place.slots.ct1, ct1);
-    put(&mut place.slots.ct2, ct2);
-    put(&mut place.slots.encaps, encaps);
 }

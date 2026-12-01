@@ -107,11 +107,24 @@ impl Session {
         audit: &mut dyn Audit,
         rng: Option<&mut CheckedEntropy<E>>,
     ) -> Result<Released, CoreError> {
+        let mut rng = rng;
         let mut released = self.poll_resync::<M, E>(store, monotonic_ms, audit)?;
-        match self.poll_statement::<M, E>(store, monotonic_ms, audit, rng) {
+        match self.poll_statement::<M, E>(store, monotonic_ms, audit, rng.as_deref_mut()) {
             Ok(statement) => {
                 released.frames.extend(statement.frames);
                 released.notices.extend(statement.notices);
+                // M5-WIRE: the rekey's DUE, REFILL and paced SLOT.
+                match self.poll_rekey::<M, E>(store, audit, rng) {
+                    Ok(rekey) => {
+                        released.frames.extend(rekey.frames);
+                        released.notices.extend(rekey.notices);
+                    }
+                    Err(error) if released.frames.is_empty() => return Err(error),
+                    Err(CoreError::Reject(FailureId::M08)) => released
+                        .notices
+                        .push(Notice::ShowError(ShowError::CommitFailed)),
+                    Err(_) => {}
+                }
                 Ok(released)
             }
             Err(error) if released.frames.is_empty() => Err(error),

@@ -16,9 +16,10 @@
 //!
 //! With the feature `pairing` the node also runs the controller link and the
 //! pairing link (`wiring.rs`: §5 provisioning, §6.1, §6.2, §6.4, §12 after
-//! Done). What it does not do yet: chunks and the Braid (`slot`,
-//! `request_healing`; M5), so a CHUNK or ACK frame is dropped, and a message
-//! queue, which Phase 1 does not have (Q-1, R7-37): a `send` to a capped
+//! Done). The C1a post-quantum rekey (M5-WIRE) runs in each session:
+//! [`Node::tick`] polls its chunks, a CHUNK or ACK frame is tried like any
+//! other, and [`Node::request_healing`] asks for an epoch. What it does not
+//! do yet: a message queue, which Phase 1 does not have (Q-1, R7-37): a `send` to a capped
 //! session returns [`CoreError::Capped`] and the node keeps no copy of the
 //! body.
 
@@ -449,6 +450,24 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// the exchange gate refuses sends (K-09).
     pub fn max_user_body(&self, peer: &Fingerprint) -> Option<usize> {
         self.session(self.send_row_of(peer)?)?.max_user_body()
+    }
+
+    /// M5-WIRE: the user asks for post-quantum healing with `peer` (draft
+    /// §8 DUE, "a user request"). RAM only: the next [`Node::tick`] starts a
+    /// rekey epoch when this side is the ek sender in Idle, or later when it
+    /// becomes one; a reboot forgets the request.
+    ///
+    /// # Errors
+    /// `UnknownPeer` for a peer with no loaded session.
+    pub fn request_healing(&mut self, peer: &Fingerprint) -> Result<(), CoreError> {
+        let index = self.send_row_of(peer).ok_or(CoreError::UnknownPeer)?;
+        let session = self
+            .rows
+            .get_mut(index)
+            .and_then(|row| row.session.as_mut())
+            .ok_or(CoreError::UnknownPeer)?;
+        session.request_healing();
+        Ok(())
     }
 
     /// The §13 "count" diagnostics of a loaded session.

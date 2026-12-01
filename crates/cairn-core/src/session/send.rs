@@ -145,9 +145,18 @@ impl Session {
         let wrapped = self.is_full().then(|| Self::user_message(body));
         let body = wrapped.as_ref().map_or(body, |wrapped| wrapped.as_slice());
         let mut undo = self.undo_point()?;
+        // M5-WIRE: a user body counts toward the rekey's DUE and REFILL
+        // (draft §8), in this send's commit.
+        let counts = self.state.hot.counters.braid;
+        if self.is_full() {
+            self.note_user_frame();
+        }
         let result = self.send_staged::<M, E>(store, body, audit, rng, &mut undo);
-        if result.is_err() {
-            self.roll_back(undo);
+        match &result {
+            Err(_) => self.roll_back(undo),
+            // Nothing was sealed or committed (R7-33): nothing counted.
+            Ok(released) if released.frames.is_empty() => self.state.hot.counters.braid = counts,
+            Ok(_) => {}
         }
         // A proposal computed an ahead chain: its window is live now (G12).
         self.ensure_window();

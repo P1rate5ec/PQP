@@ -48,6 +48,7 @@ mod commit;
 mod compose;
 mod create;
 mod epochs;
+mod heal;
 #[cfg(feature = "test-hooks")]
 mod hooks;
 pub(crate) mod inbox;
@@ -144,6 +145,11 @@ pub struct Session {
     caps: statement::CapsRam,
     /// R7-C11: the held body and its mark (`session/inbox.rs`).
     inbox: inbox::Inbox,
+    /// M5-WIRE (draft §8 DUE): the user asked for healing. RAM only.
+    heal_requested: bool,
+    /// M5-WIRE: when the last rekey chunk left (pacing, §12 `chunk_gap_ms`).
+    /// RAM only.
+    last_chunk_ms: Option<u64>,
 }
 
 /// What one session did with a frame whose trials the node shares.
@@ -202,6 +208,8 @@ impl Session {
             cold_dirty: false,
             caps: statement::CapsRam::default(),
             inbox: inbox::Inbox::default(),
+            heal_requested: false,
+            last_chunk_ms: None,
         };
         session.ensure_window();
         session
@@ -323,6 +331,7 @@ impl Session {
                     seal_with(entry, FrameType::DataRk, &plaintext)?
                 }
                 Seal::Data => seal_with(entry, FrameType::Data, body)?,
+                Seal::Control(ty) => seal_with(entry, *ty, body)?,
             };
             (frame, wants_digests.then(|| entry.digest()))
         };
@@ -432,13 +441,9 @@ impl Session {
         let Some(ty) = frame.first().copied().and_then(FrameType::from_code) else {
             return Err(CoreError::Reject(FailureId::M02));
         };
-        // CHUNK and ACK are M5's (controller ruling 8 of 2026-11-23): refused
-        // before the lookup, so no entry is consumed. DATA_RK is M4b's ratchet
-        // proposal row.
-        let later_milestone = matches!(ty, FrameType::Chunk | FrameType::Ack);
-        if later_milestone && self.is_full() {
-            return Err(CoreError::NotImplemented);
-        }
+        // M5-WIRE: CHUNK and ACK go to the C1a rekey after the receipt's
+        // checks (`session/receive.rs`).
+        let _ = ty;
         audit.event(AuditEvent::TagLookup);
         let shared = self.on_frame_shared::<M, E>(store, frame, audit, MAX_CANDIDATES)?;
         match shared.released {
@@ -513,6 +518,10 @@ impl Session {
         released.deliver = received.body.map(Body::new);
         // 1.7 receive step 12: the emission commit, after the receipt's.
         self.emit::<M, E>(store, received.owed, audit, &mut released);
+        // M5-WIRE: the rekey ACK the receipt owes, in a commit of its own.
+        if let Some(ack) = received.rekey_ack.as_deref() {
+            self.emit_rekey_ack::<M, E>(store, ack, audit, &mut released);
+        }
         // 1.5 item 2: capped before the call, not after its last successful
         // commit (an emission may cap the session again).
         if received.cap_released && !self.capped_now() {
@@ -528,21 +537,32 @@ impl Session {
         })
     }
 
+    /// M5-WIRE: one rekey chunk slot now (draft §8 SLOT), unpaced; `poll`
+    /// offers the same slot at the profile's pace.
+    ///
+    /// # Errors
+    /// `Halted` for a halted or lost session; as `poll` otherwise.
     pub fn on_slot<M: Medium, E: Entropy>(
         &mut self,
-        _store: &mut Store<M>,
-        _monotonic_ms: u64,
-        _audit: &mut dyn Audit,
-        _rng: Option<&mut CheckedEntropy<E>>,
+        store: &mut Store<M>,
+        monotonic_ms: u64,
+        audit: &mut dyn Audit,
+        rng: Option<&mut CheckedEntropy<E>>,
     ) -> Result<Released, CoreError> {
         if self.refuses_all() {
             return Err(CoreError::Halted);
         }
-        Err(CoreError::NotImplemented)
+        self.tick(monotonic_ms);
+        self.last_chunk_ms = None;
+        self.poll_rekey::<M, E>(store, audit, rng)
     }
 
-    /// RAM DUE (R7-16). Placeholder until M5: does nothing.
-    pub fn request_healing(&mut self) {}
+    /// M5-WIRE: RAM DUE (draft §8 DUE, "a user request"). The next `poll`
+    /// starts a rekey epoch when this party is the ek sender in Idle; a
+    /// reboot forgets the request.
+    pub fn request_healing(&mut self) {
+        self.heal_requested = true;
+    }
 
     /// R7-37 item 3: `send_lease >= A + 240` for the current sending chain,
     /// from stored state (G2 right after a load), in exact arithmetic.
@@ -573,8 +593,8 @@ impl Session {
             limit,
             ratchet,
             cs: cold.ratchet.as_ref().map_or(0, |r| r.cs),
-            braid: cold.braid.as_ref().map(|b| (b.state, b.epoch)),
-            queue_len: u8::try_from(cold.queue.len()).unwrap_or(u8::MAX),
+            braid: cold.braid.as_ref().map(|b| (b.phase(), b.epoch())),
+            queue_len: u8::try_from(self.absorb_len()).unwrap_or(u8::MAX),
         }
     }
 

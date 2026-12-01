@@ -205,6 +205,10 @@ pub enum CoreError {
 pub enum RuledFailure {
     R05,
     R06,
+    /// M5-WIRE: B-06 of the C1a rule list (draft
+    /// `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §10, a CONF that fails in
+    /// CtSending), a new row the frozen table does not hold.
+    B06,
 }
 
 /// Why a session halted (R7-26): a §13 row or a ruled row.

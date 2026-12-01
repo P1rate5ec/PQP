@@ -428,6 +428,9 @@ fn a_capped_sender_with_nothing_due_is_quiet() {
     net.up = [true, true];
     net.tick_until(10 * CAP_GAP_MS, |n| !n.capped())
         .expect("released");
+    // M5-WIRE: the thousands of user frames made the C1a rekey due (draft
+    // §8 DUE, 200 user-body frames); its epoch runs and ends first.
+    net.tick_until(3_600_000, |_| false);
     let marks = [net.sent[I].len(), net.sent[R].len()];
     let writes = [net.writes(I), net.writes(R)];
     net.tick_until(hour, |_| false);
@@ -497,6 +500,9 @@ fn two_capped_parties_release_each_other_by_tick_alone() {
         "released after {} ms",
         at - start
     );
+    // M5-WIRE: the user frames made the C1a rekey due (draft §8 DUE); its
+    // epoch runs and ends first.
+    net.tick_until(3_600_000, |_| false);
     let marks = [net.sent[I].len(), net.sent[R].len()];
     net.tick_until(3_600_000, |_| false);
     assert_eq!(
