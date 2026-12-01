@@ -2,6 +2,65 @@
 
 When the owner opens Claude in this folder and says **"resume"**, this file is the whole brief. Act on it without asking questions first.
 
+## Handoff 2026-11-30 evening (speedrun): read this first
+
+This section supersedes every older handoff below (the one of 2026-11-29 night and the status-block pointers in the steps after it). AI-written, no human review, no security claim. The log is `docs/sessions/2026-11-30-speedrun.md`; the rulings are in `stages/00_design/output/decisions.md`, section "2026-11-30 (afternoon)".
+
+### State
+
+- `P=QP` is at `8a19b7d` (origin). `main` has not moved (`8662305`) and is the owner's.
+- **`pqp/s0-close` (`b8f87aca8e615b3fd035d8f3317a45e02feba89e`) is the Stage 0 exit candidate.** It is local: 88 commits ahead of `origin/P=QP`, not on GitHub. It holds: U11 candidate 3, the M-08 fix, D (the lost boot RESYNC fixed), the exit tools, Stage 1 rest (CLOSE/DESTROY, rotation, invitations), contacts (Phase 2), offline bitcoin B0, and the status pages of this unit.
+- Owner's rulings of the day: D adopted; an "LLM council" of AI sessions replaces the human cryptographer (AI rulings, never a human review; no page may call it one); the maintainer merges into `P=QP`; `main` is the owner's; one review per stage.
+- Where each fact is true is in the README status table (rows marked 2026-11-30) and in `docs/status.md`.
+
+### Branches made on 2026-11-30 (heads from `git rev-parse` when this was written; they move, check again)
+
+- `pqp/s0-close` `b8f87aca8e61` (= `pqp/btc-b1` and `pqp/p3-flash`, which have no commits of their own yet; `pqp/docs-truth` adds this page).
+- Merged into s0-close: `pqp/m08-red` `9b401a65d411`, `pqp/m08-fix` `715a8b2fd38c`, `pqp/d-boot` `912c8cc31f12`, `pqp/s0-exit-prep` `98bc11f07c5e`, `pqp/s1-rest` `2fe4f633f504`, `pqp/p2-contacts` `88618b62c73e`, `pqp/p2-build` `c1934b2ebb6d`, `pqp/btc-design` `736c6f871520`, `pqp/btc-b0` `6ba7e3d08693`.
+- Not in s0-close (M5, outside Stage 0): `pqp/m5-c1a` `1909b4b06a08` (council synthesis, v0.4 `pq-rekey-c1a.md`, M5 oracle 79 units, ProVerif L3r and L4), `pqp/m5-build` `1e0a7c9c77ba` (76 of 79 green when reported), `pqp/m5-wire` `8d5c3e3f8acb`.
+- Older `pqp/*` branches (u11-*, c7/c8/c9, inbox-*, review-*, and so on) are from earlier days and are described in the older handoff below.
+
+### In progress
+
+- Stage 0 exit gates on `8b21cfa` (same code as s0-close; the later commits are docs): verify, conformance-done, accept-smoke, accept, accept-heldout, accept-10k, model, model-contacts, planted-faults (est. 3 to 5 hours under the machine lock), then one whole-branch review of `8a19b7d..8b21cfa`. Read their results from the session log before anything else; this page does not know them.
+- M5: the C1a rekey wired into the node (`pqp/m5-wire`), then merged after Stage 0.
+- Offline bitcoin B1 (`pqp/btc-b1`): gateway work after B0; signature checks still to come.
+- Phase 3 flash store (`pqp/p3-flash`): started, nothing committed.
+
+### Open owner items
+
+- **GitHub upload is blocked for this session** by the agent-guard hook (it treats the session as the CTO role and refuses without Bobby's word). Nothing here is on GitHub until he says so; it was not routed around.
+- `main`: the owner's. `P=QP` into `main` waits for him at the stage exit.
+- Reversible AI rulings of the day (D, the council's C1a, the rule that D applies at `Session::load_served`) stay his to reverse.
+- A probe-bound rule is proposed, not adopted (1.5 times the longest measured wait, rounded up to 5 minutes, floor 1,860 s).
+- Still his alone: radios, the phone app, a human audit, spending, releases, security claims.
+
+### Harden later (collected from the session log; nothing here is fixed)
+
+- M-08: a refusal that writes nothing in a combined poll is still silent; a retried promotion refused again is silent; K-09 after a stop.
+- D: narrow `Session::load` (visibility); no planted never-read source is left in the tests; the gate is skipped at generation `u32::MAX`; the airtime of the repeats is unmeasured.
+- Stage 1: the exit test uses a model core, not paired nodes; no core `send_control`; M8 delete list, withdrawal, forced rotation not built; the pairing root does not mark remote pairing (needs a frozen-text amendment); remote pairing not run end to end.
+- Contacts: secrets briefly copied on the stack; no spec row for a card whose X-Wing key fails the FIPS 203 check; linear table search; not wired into the node (P2-SESSION).
+- Bitcoin B0: no signature check (so "Offered"/"Funded" prove nothing about spendability); header time rules; idle gateway peers never evicted; Liquid unparsed; `bitcoind`/`elementsd` not installed; the licence gate refuses CC0 crates (rust-bitcoin and others), so LWK/BDK stay out of the workspace.
+- Exit tools: planted-faults is slow (3 to 5 hours); §16 vectors are 23 and partial, with one independent implementation.
+- Council findings not yet fixed: old-epoch sending after a completed epoch, queued-key confusion, ESP32-S3 RNG entropy without radio sources, CHUNK drops stopping healing; four mild overclaims in `pq-claims.md` were weakened on `pqp/m5-c1a`.
+- HSR-1 class at the other `Output` pushes: measured, not reproduced, not closed.
+- The G3 packet under `docs/g3/` is stale (see below).
+
+### Stale: G3 packet (not refreshed in this unit)
+
+`docs/g3/STATUS_SNAPSHOT.md` stops at 2026-11-26. `docs/g3/ARTIFACTS.md` hashes, `docs/g3/QUESTIONS.md` (question 7, C1 to C8, C-1 to C-4) and `docs/review-packet.md` need: the D fix and the lost boot RESYNC finding as closed; the council's answers (AI, not human); M5 and C1a state; the 2026-11-30 gate figures once the exit gates finish; and every status line that still says "exit 3". Do this after the gate results are in, because the hashes change with them.
+
+### Next units
+
+1. Read the gate results and the whole-branch review in the session log; fix what is red; record "harden later" for the rest.
+2. Merge `pqp/s0-close` into `P=QP` (maintainer, green gates). It cannot be pushed until the owner lifts the block.
+3. M5 wiring, then the M5 gates and review.
+4. Bitcoin B1; Phase 3 flash store.
+5. Refresh the G3 packet.
+
+*The sections below are older. They are superseded by this one where they disagree: the first one still describes the lost boot RESYNC as open and the acceptance gate as ending at exit 3.*
+
 ## Handoff 2026-11-29 night (orch-pqp auto runs; rewritten on 2026-11-30 after the first U11 merge): read this first
 
 This section supersedes the status-block pointer in step 2 below for where the work stands. The logs are `docs/sessions/2026-11-29-orch-auto-r7c11.md` (first run) and `docs/sessions/2026-11-29-orch-auto-run2.md` (second run, the merge). Every ruling is at the end of `stages/00_design/output/decisions.md` (entries dated 2026-11-29, "2026-11-29 (night)" and "2026-11-29 (night, second run)"). Nothing here is a security claim: AI-written and AI-checked only, no human cryptographer, nothing audited, nothing run on a network or a radio.
