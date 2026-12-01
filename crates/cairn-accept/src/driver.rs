@@ -200,6 +200,10 @@ pub enum DrainFault {
     /// dropped (what the drain before U11-DRAIN-FIX did to seeds 1005047 and
     /// 3002023).
     LoseBootResync,
+    /// Review G-M1, a planted never-read source: the peer reads the first
+    /// message this side sends, but the harness loses that delivery before
+    /// the application sees it. Applies in every phase, not only the drain.
+    LoseFirstDeliveryFrom(u8),
 }
 
 pub struct Outcome {
@@ -389,6 +393,8 @@ struct Driver {
     /// RESYNC) is lost before the channel. A boot that releases none drops
     /// nothing, later or ever.
     lose_resync: [bool; 2],
+    /// `DrainFault::LoseFirstDeliveryFrom` has struck.
+    delivery_lost: bool,
     /// Every user message `send` accepted (sim carrier only), and the map
     /// from each of its message frames to its index.
     tracked: Vec<Tracked>,
@@ -520,7 +526,9 @@ impl Driver {
             let dropped = match self.drain.fault {
                 Some(DrainFault::DropFrom(from)) => usize::from(from & 1) == side,
                 Some(DrainFault::DropResyncsFrom(from)) => usize::from(from & 1) == side && resync,
-                Some(DrainFault::LoseBootResync) | None => false,
+                Some(DrainFault::LoseBootResync | DrainFault::LoseFirstDeliveryFrom(_)) | None => {
+                    false
+                }
             };
             if dropped {
                 return;
@@ -726,6 +734,23 @@ impl Driver {
         Some(row.view?.cs)
     }
 
+    /// `DrainFault::LoseFirstDeliveryFrom`: true once, for the first
+    /// delivery to `side` of a followed message from the planted side.
+    fn planted_loss(&mut self, side: usize, body: &[u8]) -> bool {
+        let Some(DrainFault::LoseFirstDeliveryFrom(from)) = self.drain.fault else {
+            return false;
+        };
+        let from = from & 1;
+        let hit = !self.delivery_lost
+            && side == usize::from(1 - from)
+            && self
+                .tracked
+                .iter()
+                .any(|t| t.from & 1 == from && t.body == body);
+        self.delivery_lost |= hit;
+        hit
+    }
+
     fn handle(&mut self, side: usize, outputs: &[Output]) {
         for output in outputs {
             match output {
@@ -734,6 +759,9 @@ impl Driver {
                 Output::Carrier { frame, .. } => self.transmit(side, frame.clone()),
                 Output::PairingLink(record) if self.link_open => {
                     self.link_out.push((side, record.clone()));
+                }
+                Output::Deliver { body, .. } if self.planted_loss(side, body) => {
+                    self.say(|| format!("      {}'s delivery is lost (planted)", name(side)));
                 }
                 Output::Deliver { body, .. } => {
                     self.stats.delivered += 1;
@@ -1770,6 +1798,7 @@ fn run_on(
         held: Vec::new(),
         lost_from: None,
         lose_resync: [false; 2],
+        delivery_lost: false,
         tracked: Vec::new(),
         tracked_frames: std::collections::HashMap::new(),
         resyncs: [Vec::new(), Vec::new()],

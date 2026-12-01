@@ -306,11 +306,16 @@ pub struct Established {
 }
 
 /// Outcome of an accepted REVOKE (§17.5 steps 3 to 6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RevocationOutcome {
     OwnDevice,
     AlreadyRecorded,
+    /// Exactly one held card carried the hash.
     Removed(Fingerprint),
+    /// More than one held card carried the hash (a party copied another's public hash,
+    /// review C-B1): every one of them was removed, in table order (entries, then pending
+    /// out, then pending in).
+    RemovedSeveral(Vec<Fingerprint>),
     Recorded,
 }
 

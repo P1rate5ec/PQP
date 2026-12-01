@@ -3,6 +3,14 @@
 //! duplicated and reordered mailbox delivery, expired descriptors and
 //! rotation, with no loss, no duplication and no rollback.
 //!
+//! **What "no duplication" means here (review S-M2, 2026-11-30).** The model
+//! core itself answers `NoTag` for any copy, and the sender's outbox and the
+//! receiver's delivered list are test RAM that survives every power loss, so
+//! `check_delivered`'s duplicate check cannot fail on the mailbox layer alone:
+//! it judges the model, not the layer. Making it able to fail (count the
+//! `NoTag` re-offers and assert their sources, or run the real-core sink of
+//! S1-U1a) is not built.
+//!
 //! AI-written (unit S1-REST, 2026-11-30), no human review. Experimental. No
 //! sockets, no network, no radio.
 //!

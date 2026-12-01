@@ -1,5 +1,5 @@
 # Written by crates/cairn-contacts/tests/kat/gen_kat.py (python3.11, standard library).
-# draft sha256 d14764172168ddffb426c667c911eb4eb64404efaceebd08d9e9bc7937c1863d
+# draft sha256 bb9e2d39abe17f24f5551a999d413392656f7edcd2a6df00a9a930fa9571717d
 # hkdf self-check file sha256 8d36a641003662f580707ebcc17067d0cd34e4c17787388f40d4ad4b31ff6ce8 (3 of 3 RFC 5869 cases reproduced)
 revocation_hash = c3224f8b6817710f0fe60e7e2f591ac94f0a75129e777c497da2a1847f0ed114
 intro_early_root = e69dd80b99bd41a65f76783e2cab40f1f6ed12cf6e6ff3e0b9019112abe2bdd5

@@ -180,8 +180,17 @@ pub enum Wait {
     FrameTooLong,
 }
 
+/// A receive queue whose fetch cycle failed in a poll (review S-M1): the poll
+/// went on with the other queues.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct QueueFailure {
+    pub recv_id: [u8; 16],
+    pub state: QueueState,
+    pub error: MbxError,
+}
+
 /// One poll of every receive queue.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct PollReport {
     /// Cells the relay confirmed erased.
     pub deleted: usize,
@@ -191,6 +200,8 @@ pub struct PollReport {
     pub rotation_due: bool,
     /// A frame came back `NotCommitted`; the poll stopped (draft 4.6 step 4).
     pub not_committed: bool,
+    /// The queues whose fetch cycle failed, in the record's order.
+    pub failed: Vec<QueueFailure>,
 }
 
 /// One receive queue as the record holds it (draft 7.4).
@@ -842,9 +853,14 @@ impl Mailbox {
     /// bound passed (M5); `Destroying` for a `Closing` queue found empty (M6);
     /// DESTROY and removal (M7).
     ///
+    /// A queue whose fetch cycle fails (a request error: `Link`,
+    /// `BadResponse`, `Backoff`, ...) does not stop the poll: it is listed in
+    /// `PollReport::failed` and the other queues are fetched (review S-M1).
+    ///
     /// # Errors
-    /// `Link` or `BadResponse` from a request; `Store` or `PowerLost` from a
-    /// commit. What was committed before the error stays.
+    /// `Link` or `BadResponse` from a request when every queue's fetch cycle
+    /// failed (the first queue's error), or from a CLOSE or DESTROY; `Store`
+    /// or `PowerLost` from a commit. What was committed before the error stays.
     pub fn poll(
         &mut self,
         region: &mut dyn Region,
@@ -865,13 +881,24 @@ impl Mailbox {
             })
             .map(|q| (q.recv_id, q.state))
             .collect();
+        let attempted = fetched.len();
         for (recv_id, state) in fetched {
             let client = self
                 .clients
                 .iter_mut()
                 .find(|c| c.recv_id() == recv_id)
                 .ok_or(MbxError::Unreadable)?;
-            let cycle = client.poll(link, core)?;
+            let cycle = match client.poll(link, core) {
+                Ok(cycle) => cycle,
+                Err(error) => {
+                    report.failed.push(QueueFailure {
+                        recv_id,
+                        state,
+                        error: error.into(),
+                    });
+                    continue;
+                }
+            };
             report.deleted += cycle.deleted;
             if cycle.end == CycleEnd::NotServed {
                 continue;
@@ -892,6 +919,11 @@ impl Mailbox {
             if state == QueueState::Closing && cycle.end == CycleEnd::Drained && cycle.fetched == 0
             {
                 self.set_state(region, &recv_id, QueueState::Destroying)?;
+            }
+        }
+        if attempted > 0 && report.failed.len() == attempted {
+            if let Some(first) = report.failed.first() {
+                return Err(first.error);
             }
         }
         // Step 4: CLOSE the old queue, then commit Closing (M5).

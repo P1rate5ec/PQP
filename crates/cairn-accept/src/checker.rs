@@ -251,6 +251,27 @@ pub struct UnreadCase {
     pub count: usize,
 }
 
+/// One conversation's never-read cases (with `seed`) and whether it had any
+/// other violation: what the runner collects per conversation before
+/// [`unread_outcome`] (review G-M1).
+#[must_use]
+pub fn unread_cases(seed: u64, violations: &[Violation]) -> (Vec<UnreadCase>, bool) {
+    let mut cases = Vec::new();
+    let mut other = false;
+    for violation in violations {
+        match *violation {
+            Violation::ArrivedUnread { from, class, count } => cases.push(UnreadCase {
+                seed,
+                from,
+                class,
+                count,
+            }),
+            _ => other = true,
+        }
+    }
+    (cases, other)
+}
+
 /// The runner's decision on one cell: its exit code and the lines to print.
 /// `cases` are the cell's never-read cases, `other_violations` whether the
 /// cell had any other violation, `label` the cell as its lines name it
