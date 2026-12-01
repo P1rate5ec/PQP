@@ -84,11 +84,7 @@ fn samples() -> Vec<Message> {
             2,
             Body::PayRequest(request("coffee \u{2615}")),
         ),
-        m(
-            Network::Regtest,
-            3,
-            offer(vec![0x55; 251]),
-        ),
+        m(Network::Regtest, 3, offer(vec![0x55; 251])),
         m(
             Network::LiquidRegtest,
             4,
@@ -327,10 +323,7 @@ fn transaction_caps_per_network() {
         (Network::Regtest, BTC_TX_CAP),
         (Network::LiquidRegtest, LIQUID_TX_CAP),
     ] {
-        for body in [
-            offer(vec![1; cap]),
-            Body::RelayRequest { tx: vec![1; cap] },
-        ] {
+        for body in [offer(vec![1; cap]), Body::RelayRequest { tx: vec![1; cap] }] {
             let ok = Message {
                 network,
                 id: 1,
@@ -384,10 +377,7 @@ fn pay_offer_spent_outputs_are_bounded() {
         value,
         script_pubkey: vec![0; len],
     };
-    for ok in [
-        vec![one(MAX_MONEY, 22)],
-        vec![one(0, 34); MAX_SPENT],
-    ] {
+    for ok in [vec![one(MAX_MONEY, 22)], vec![one(0, 34); MAX_SPENT]] {
         let msg = m(ok);
         assert_eq!(Message::decode(&msg.encode().unwrap()), Ok(msg));
     }

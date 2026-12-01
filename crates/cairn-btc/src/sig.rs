@@ -135,7 +135,11 @@ pub fn bip143_sighash(
     let base = hash_type & 0x1f;
     let single = base == u32::from(SIGHASH_SINGLE);
     let none = base == u32::from(SIGHASH_NONE);
-    let hash_prevouts = if acp { [0; 32] } else { sha256d(&outpoints(tx)) };
+    let hash_prevouts = if acp {
+        [0; 32]
+    } else {
+        sha256d(&outpoints(tx))
+    };
     let hash_sequence = if acp || single || none {
         [0; 32]
     } else {
@@ -417,8 +421,8 @@ pub fn verify_input(tx: &Transaction, index: usize, spent: &[TxOut]) -> Result<(
             };
             let digest = bip341_sighash(tx, index, spent, ht)?;
             let vk = k256::schnorr::VerifyingKey::from_slice(key).map_err(|_| SigError::PubKey)?;
-            let s = k256::schnorr::Signature::from_slice(sig64)
-                .map_err(|_| SigError::BadSignature)?;
+            let s =
+                k256::schnorr::Signature::from_slice(sig64).map_err(|_| SigError::BadSignature)?;
             vk.verify_raw(&digest, &s)
                 .map_err(|_| SigError::BadSignature)?;
             if ht != SIGHASH_DEFAULT && ht != SIGHASH_ALL {

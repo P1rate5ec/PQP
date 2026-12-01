@@ -141,7 +141,10 @@ fn high_s_and_loose_der_are_refused() {
     let mut bad = sig.clone();
     bad[0] = 0x31;
     assert_eq!(check_ecdsa(&pk, &h, &bad), Err(SigError::Der));
-    assert_eq!(check_ecdsa(&pk, &h, &sig[..sig.len() - 2]), Err(SigError::Der));
+    assert_eq!(
+        check_ecdsa(&pk, &h, &sig[..sig.len() - 2]),
+        Err(SigError::Der)
+    );
     let mut long = sig.clone();
     long.push(0x01);
     assert_eq!(check_ecdsa(&pk, &h, &long), Err(SigError::Der));
@@ -269,9 +272,15 @@ fn bip341_key_path_sighash_matches_every_vector() {
     }
     // Undefined hash types are refused (BIP-341: only 0x00-0x03, 0x81-0x83).
     for ht in [0x04, 0x80, 0x84, 0xff] {
-        assert_eq!(bip341_sighash(&tx, 0, &utxos, ht), Err(SigError::SighashType));
+        assert_eq!(
+            bip341_sighash(&tx, 0, &utxos, ht),
+            Err(SigError::SighashType)
+        );
     }
-    assert_eq!(bip341_sighash(&tx, 0, &utxos[..8], 0), Err(SigError::SpentCount));
+    assert_eq!(
+        bip341_sighash(&tx, 0, &utxos[..8], 0),
+        Err(SigError::SpentCount)
+    );
 }
 
 #[test]
@@ -348,13 +357,25 @@ fn other_ecdsa_sighash_types_are_refused() {
     for ht in [0x02u8, 0x03, 0x81, 0x82, 0x83] {
         let (raw, spent) = sign_with(&spends(&[Key::Wpkh(3), Key::Wsh(4)]), &outs, 0, ht, 0);
         let tx = Transaction::parse(&raw).unwrap();
-        assert_eq!(verify_input(&tx, 0, &spent), Err(SigError::SighashType), "{ht}");
-        assert_eq!(verify_input(&tx, 1, &spent), Err(SigError::SighashType), "{ht}");
+        assert_eq!(
+            verify_input(&tx, 0, &spent),
+            Err(SigError::SighashType),
+            "{ht}"
+        );
+        assert_eq!(
+            verify_input(&tx, 1, &spent),
+            Err(SigError::SighashType),
+            "{ht}"
+        );
     }
     for ht in [0x02u8, 0x03, 0x81, 0x82, 0x83] {
         let (raw, spent) = sign_with(&spends(&[Key::Tr(5)]), &outs, 0, 1, ht);
         let tx = Transaction::parse(&raw).unwrap();
-        assert_eq!(verify_input(&tx, 0, &spent), Err(SigError::SighashType), "{ht}");
+        assert_eq!(
+            verify_input(&tx, 0, &spent),
+            Err(SigError::SighashType),
+            "{ht}"
+        );
     }
 }
 
@@ -386,12 +407,20 @@ fn malformed_witnesses_and_script_sigs_are_refused() {
     assert_eq!(verify_input(&t, 0, &spent), Err(SigError::Program));
     // A signature from another transaction under the right key.
     let other_outs = [(49_000, p2wpkh(0x11).to_vec())];
-    let (raw3, _) = sign(&spends(&[Key::Wpkh(3), Key::Wsh(4), Key::Tr(5)]), &other_outs, 0);
+    let (raw3, _) = sign(
+        &spends(&[Key::Wpkh(3), Key::Wsh(4), Key::Tr(5)]),
+        &other_outs,
+        0,
+    );
     let t3 = Transaction::parse(&raw3).unwrap();
     for k in 0..3 {
         let mut t = tx.clone();
         t.inputs[k].witness = t3.inputs[k].witness.clone();
-        assert_eq!(verify_input(&t, k, &spent), Err(SigError::BadSignature), "{k}");
+        assert_eq!(
+            verify_input(&t, k, &spent),
+            Err(SigError::BadSignature),
+            "{k}"
+        );
     }
 }
 

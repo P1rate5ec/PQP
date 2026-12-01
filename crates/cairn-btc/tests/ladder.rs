@@ -38,10 +38,7 @@ fn txid(raw: &[u8]) -> [u8; 32] {
 fn world() -> World {
     let f = build_tx(
         &[In::segwit([0xF0; 32], 0)],
-        &[
-            (30_000, spk(Key::Wpkh(3))),
-            (25_000, spk(Key::Tr(5))),
-        ],
+        &[(30_000, spk(Key::Wpkh(3))), (25_000, spk(Key::Tr(5)))],
         0,
     );
     let fid = txid(&f);
@@ -219,7 +216,10 @@ fn an_unsigned_or_wrongly_signed_offer_is_never_offered() {
     // Placeholder witnesses (signature-shaped, not signatures).
     let unsigned = build_tx(&[In::segwit(fid, 0), In::segwit(fid, 1)], &outs, 0);
     let e = Payment::offer(7, request(1_000), &unsigned, &w.spent, 0, 10).unwrap_err();
-    assert!(matches!(e, LadderError::Signature(InputError { index: 0, .. })), "{e:?}");
+    assert!(
+        matches!(e, LadderError::Signature(InputError { index: 0, .. })),
+        "{e:?}"
+    );
     assert_eq!(e.ack(), Some(AckOutcome::Malformed));
     // The real signatures, but the payer states another amount for input 0.
     let mut lie = w.spent.clone();
@@ -246,18 +246,40 @@ fn an_unsigned_or_wrongly_signed_offer_is_never_offered() {
     // Input 1's signature swapped for one made over another transaction.
     let (other, _) = sign(
         &[
-            Spend { txid: fid, vout: 0, key: Key::Wpkh(3), amount: 30_000 },
-            Spend { txid: fid, vout: 1, key: Key::Tr(5), amount: 25_000 },
+            Spend {
+                txid: fid,
+                vout: 0,
+                key: Key::Wpkh(3),
+                amount: 30_000,
+            },
+            Spend {
+                txid: fid,
+                vout: 1,
+                key: Key::Tr(5),
+                amount: 25_000,
+            },
         ],
         &[(49_000, p2wpkh(0x11).to_vec())],
         0,
     );
     let mut t = Transaction::parse(&w.p).unwrap();
-    t.inputs[1].witness = Transaction::parse(&other).unwrap().inputs[1].witness.clone();
+    t.inputs[1].witness = Transaction::parse(&other).unwrap().inputs[1]
+        .witness
+        .clone();
     let swapped = build_tx(
         &[
-            In { txid: fid, vout: 0, script_sig: vec![], witness: t.inputs[0].witness.clone() },
-            In { txid: fid, vout: 1, script_sig: vec![], witness: t.inputs[1].witness.clone() },
+            In {
+                txid: fid,
+                vout: 0,
+                script_sig: vec![],
+                witness: t.inputs[0].witness.clone(),
+            },
+            In {
+                txid: fid,
+                vout: 1,
+                script_sig: vec![],
+                witness: t.inputs[1].witness.clone(),
+            },
         ],
         &outs,
         0,
@@ -289,8 +311,18 @@ fn a_funding_proof_that_differs_from_the_stated_outputs_is_refused() {
         let fid2 = txid(&f2);
         let (p2, spent2) = sign(
             &[
-                Spend { txid: fid2, vout: 0, key: Key::Wpkh(3), amount: 30_000 },
-                Spend { txid: fid2, vout: 1, key: Key::Tr(5), amount: 25_000 },
+                Spend {
+                    txid: fid2,
+                    vout: 0,
+                    key: Key::Wpkh(3),
+                    amount: 30_000,
+                },
+                Spend {
+                    txid: fid2,
+                    vout: 1,
+                    key: Key::Tr(5),
+                    amount: 25_000,
+                },
             ],
             &[(50_000, p2wpkh(0x11).to_vec())],
             0,
@@ -315,8 +347,18 @@ fn a_time_locked_offer_is_not_offered_before_its_height() {
     let fid = txid(&w.f);
     let (p, spent) = sign(
         &[
-            Spend { txid: fid, vout: 0, key: Key::Wpkh(3), amount: 30_000 },
-            Spend { txid: fid, vout: 1, key: Key::Tr(5), amount: 25_000 },
+            Spend {
+                txid: fid,
+                vout: 0,
+                key: Key::Wpkh(3),
+                amount: 30_000,
+            },
+            Spend {
+                txid: fid,
+                vout: 1,
+                key: Key::Tr(5),
+                amount: 25_000,
+            },
         ],
         &[(50_000, p2wpkh(0x11).to_vec())],
         150,

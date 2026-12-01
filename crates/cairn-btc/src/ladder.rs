@@ -17,8 +17,8 @@ use alloc::vec::Vec;
 
 use crate::chain::{HeaderChain, ProofError};
 use crate::codec::{AckOutcome, Body, Message, Network, PayRequest, RelayOutcome};
-use crate::sig::{verify_inputs, InputError};
 use crate::hash::Hash32;
+use crate::sig::{verify_inputs, InputError};
 use crate::tx::{
     check_parsed_offer, offer_feerate, Feerate, OfferError, Transaction, TxError, TxOut,
 };

@@ -229,13 +229,26 @@ impl Payee {
                 let chain = &self.chain;
                 match (m.id, r.outcome) {
                     (PROOF_TX, ProofOutcome::Included) => {
-                        let _ = p.on_inclusion_proof(chain, &r.tx, r.block_height, &r.branch, r.position);
+                        let _ = p.on_inclusion_proof(
+                            chain,
+                            &r.tx,
+                            r.block_height,
+                            &r.branch,
+                            r.position,
+                        );
                     }
                     (PROOF_FUNDING, ProofOutcome::Included) => {
-                        let _ = p.on_funding_proof(chain, &r.tx, r.block_height, &r.branch, r.position);
+                        let _ =
+                            p.on_funding_proof(chain, &r.tx, r.block_height, &r.branch, r.position);
                     }
                     (PROOF_TX, ProofOutcome::Conflict) if r.block_height >= 1 => {
-                        let _ = p.on_conflict_proof(chain, &r.tx, r.block_height, &r.branch, r.position);
+                        let _ = p.on_conflict_proof(
+                            chain,
+                            &r.tx,
+                            r.block_height,
+                            &r.branch,
+                            r.position,
+                        );
                     }
                     _ => {}
                 }
@@ -376,10 +389,8 @@ fn run(seed: u64, kind: Run) -> Outcome {
             let Lookup::Included(inc) = g.backend().lookup(&id) else {
                 panic!("Final without the transaction in a block (seed {seed})");
             };
-            let node_hash = cairn_btc::chain::Header::parse(
-                &g.backend().header_at(inc.height).unwrap(),
-            )
-            .hash();
+            let node_hash =
+                cairn_btc::chain::Header::parse(&g.backend().header_at(inc.height).unwrap()).hash();
             let held = payee.chain.header_at(inc.height).map(|h| h.hash());
             assert_eq!(held, Some(node_hash), "seed {seed}");
             assert!(payee.chain.depth_of(&node_hash).unwrap() >= POLICY.final_depth);

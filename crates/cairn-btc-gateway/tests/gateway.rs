@@ -21,7 +21,11 @@ use support::{sign, spk, Key, Spend};
 
 /// A payment from the test key `Wpkh(3)`'s output `(fid, 0)` of `amount`,
 /// signed (SIGHASH_ALL), and the outputs it spends.
-fn signed(fid: [u8; 32], amount: u64, outputs: &[(u64, Vec<u8>)]) -> (Vec<u8>, Vec<cairn_btc::tx::TxOut>) {
+fn signed(
+    fid: [u8; 32],
+    amount: u64,
+    outputs: &[(u64, Vec<u8>)],
+) -> (Vec<u8>, Vec<cairn_btc::tx::TxOut>) {
     sign(
         &[Spend {
             txid: fid,
