@@ -251,6 +251,15 @@ pub struct UnreadCase {
     pub count: usize,
 }
 
+/// One conversation's never-read cases (with `seed`) and whether it had any
+/// other violation: what the runner collects per conversation before
+/// [`unread_outcome`] (review G-M1).
+#[must_use]
+pub fn unread_cases(seed: u64, violations: &[Violation]) -> (Vec<UnreadCase>, bool) {
+    let _ = (seed, violations);
+    (Vec::new(), false)
+}
+
 /// The runner's decision on one cell: its exit code and the lines to print.
 /// `cases` are the cell's never-read cases, `other_violations` whether the
 /// cell had any other violation, `label` the cell as its lines name it

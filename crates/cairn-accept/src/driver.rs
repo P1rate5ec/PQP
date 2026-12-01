@@ -200,6 +200,10 @@ pub enum DrainFault {
     /// dropped (what the drain before U11-DRAIN-FIX did to seeds 1005047 and
     /// 3002023).
     LoseBootResync,
+    /// Review G-M1, a planted never-read source: the peer reads the first
+    /// message this side sends, but the harness loses that delivery before
+    /// the application sees it. Applies in every phase, not only the drain.
+    LoseFirstDeliveryFrom(u8),
 }
 
 pub struct Outcome {
@@ -520,7 +524,9 @@ impl Driver {
             let dropped = match self.drain.fault {
                 Some(DrainFault::DropFrom(from)) => usize::from(from & 1) == side,
                 Some(DrainFault::DropResyncsFrom(from)) => usize::from(from & 1) == side && resync,
-                Some(DrainFault::LoseBootResync) | None => false,
+                Some(DrainFault::LoseBootResync | DrainFault::LoseFirstDeliveryFrom(_)) | None => {
+                    false
+                }
             };
             if dropped {
                 return;
