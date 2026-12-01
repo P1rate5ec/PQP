@@ -1,0 +1,30 @@
+[package]
+name = "cairn-pairing-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Phone side of Cairn (Phase 4, host only): identity sealed under a passphrase, node provisioning, optical secret (AI-written, no human review)"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "cairn-pair"
+path = "src/bin/cairn-pair.rs"
+
+[dependencies]
+cairn-core = { path = "../cairn-core", version = "=0.0.0" }
+cairn-contacts = { path = "../cairn-contacts", version = "=0.0.0" }
+cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["zeroize"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+getrandom = { version = "=0.4.3", default-features = false }
+
+[dev-dependencies]
+# The dump test runs a real pairing through two nodes: cairn-core's `pairing`
+# feature (already enabled in the workspace by cairn-accept) and the in-memory
+# medium of cairn-store (`test-util`), and carries messages over cairn-sim.
+cairn-core = { path = "../cairn-core", version = "=0.0.0", features = ["pairing"] }
+cairn-store = { path = "../cairn-store", version = "=0.0.0", features = ["test-util"] }
+cairn-sim = { path = "../cairn-sim", version = "=0.0.0" }
