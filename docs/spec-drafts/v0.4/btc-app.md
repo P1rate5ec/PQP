@@ -95,7 +95,7 @@ Copied from plan section 3.5; the code (`crates/cairn-btc`, module `ladder`) fol
 |---|---|---|
 | Offered | A PayOffer that parses, pays the request's script at least the amount, for this network, before expiry; at a feerate at least the minimum when the input amounts are known | The payer sent something that claims to be signed. Signatures are not checked in B0 |
 | Funded at h | For every input, a merkle branch of its funding transaction to a header the payee checked by proof of work, at least k deep, and the funding output exists | The coins existed at height h. Says nothing about whether they are still unspent |
-| Relayed | A RelayReport "accepted" or "already known" for this txid | One gateway's word that its node took it. Replaceable |
+| Relayed | Everything Funded needs, plus a RelayReport "accepted" or "already known" for this txid, with no "conflict" report since (Stage 0 review B-M2: a report alone is shown as a note, never as a step; a "conflict" report clears it for good) | One gateway's word that its node took it. Replaceable |
 | Confirmed n | A merkle branch of this transaction to a checked header, n deep | In the best chain the payee has seen |
 | Final | Confirmed at the policy depth (owner's decision O-B9; no default) | The app's word for settled |
 | Conflicted | A checked proof that another transaction spending one of its inputs is in a checked header | Failed. Terminal |

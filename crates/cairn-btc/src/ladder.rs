@@ -156,7 +156,9 @@ impl Payment {
         self.conflict_reported
     }
 
-    /// A gateway said "accepted" or "already known" (stub for B-M2).
+    /// A gateway said "accepted" or "already known", and no gateway has
+    /// said "conflict" since: shown as a note. It gives the step Relayed only
+    /// once the record is Funded.
     pub fn relay_reported(&self) -> bool {
         self.relayed
     }
@@ -173,9 +175,6 @@ impl Payment {
                 Step::Confirmed(depth)
             };
         }
-        if self.relayed {
-            return Step::Relayed;
-        }
         let mut height = 0;
         for f in &self.funding {
             match f {
@@ -185,6 +184,11 @@ impl Payment {
                 }
                 _ => return Step::Offered,
             }
+        }
+        // B-M2: a gateway's word ranks above Funded only on top of Funded's
+        // own evidence; without it, the report is a note (relay_reported).
+        if self.relayed {
+            return Step::Relayed;
         }
         Step::FundedAt(height)
     }
@@ -262,8 +266,15 @@ impl Payment {
             return Err(LadderError::WrongTx);
         }
         match outcome {
-            RelayOutcome::Accepted | RelayOutcome::AlreadyKnown => self.relayed = true,
-            RelayOutcome::Conflict => self.conflict_reported = true,
+            // After a conflict report, no gateway's "accepted" restores
+            // Relayed (B-M2); only proofs move the record on.
+            RelayOutcome::Accepted | RelayOutcome::AlreadyKnown => {
+                self.relayed = !self.conflict_reported
+            }
+            RelayOutcome::Conflict => {
+                self.conflict_reported = true;
+                self.relayed = false;
+            }
             _ => {}
         }
         Ok(())
