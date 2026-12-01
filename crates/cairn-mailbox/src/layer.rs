@@ -180,8 +180,17 @@ pub enum Wait {
     FrameTooLong,
 }
 
+/// A receive queue whose fetch cycle failed in a poll (review S-M1): the poll
+/// went on with the other queues.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct QueueFailure {
+    pub recv_id: [u8; 16],
+    pub state: QueueState,
+    pub error: MbxError,
+}
+
 /// One poll of every receive queue.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct PollReport {
     /// Cells the relay confirmed erased.
     pub deleted: usize,
@@ -191,6 +200,8 @@ pub struct PollReport {
     pub rotation_due: bool,
     /// A frame came back `NotCommitted`; the poll stopped (draft 4.6 step 4).
     pub not_committed: bool,
+    /// The queues whose fetch cycle failed, in the record's order.
+    pub failed: Vec<QueueFailure>,
 }
 
 /// One receive queue as the record holds it (draft 7.4).

@@ -7,9 +7,11 @@
 mod common;
 
 use cairn_mailbox::control::{self, ControlMessage, Descriptor, MailboxState};
-use cairn_mailbox::layer::{Mailbox, MbxError, Put, QueueState, Wait, OVERLAP_BOUND_S};
+use cairn_mailbox::layer::{
+    Mailbox, MbxError, Put, QueueFailure, QueueState, Wait, OVERLAP_BOUND_S,
+};
 use cairn_primitives::SecretBytes;
-use cairn_relay::{InProcessLink, SharedRelay, Store};
+use cairn_relay::{Change, InProcessLink, SharedRelay, Store};
 use common::*;
 use std::sync::{Arc, Mutex};
 
@@ -565,5 +567,89 @@ fn a_descriptor_past_not_after_is_reported_expired_even_when_marked() {
     assert_eq!(
         a.mbx.put(&mut link, &msg_frame(0), T0 + 101).unwrap(),
         Put::Wait(Wait::Expired)
+    );
+}
+
+/// Review S-M1 (S0-FIX): the relay may erase a closed, empty queue (draft
+/// 4.3), and an `Overlap` queue may expire while the device is offline. One
+/// queue's failed fetch cycle must not stop the poll: the `Live` queue is
+/// still fetched, and the failing queue is reported. Before the fix every
+/// poll ended at the erased queue and the `Live` queue was never fetched.
+#[test]
+fn a_queue_the_relay_erased_does_not_stop_the_poll_of_the_others() {
+    for acknowledged in [false, true] {
+        let relay = shared();
+        let mut link = InProcessLink::new(relay.clone());
+        let (mut a, mut b) = (side(1), side(2));
+        let mut d = draws(1);
+        let mut core = ModelCore::new(8);
+        rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
+        let old = relay.lock().unwrap().store().queues()[0].recv_id;
+        tell(&b, &mut a).unwrap();
+        rotate(&mut b, &mut link, &mut d, 30 * DAY, T0 + 10);
+        tell(&b, &mut a).unwrap();
+        let state = if acknowledged {
+            // The peer acknowledges; the next poll closes the old queue.
+            tell(&a, &mut b).unwrap();
+            b.mbx
+                .poll(&mut b.region, &mut link, &mut core, T0 + 20)
+                .unwrap();
+            QueueState::Closing
+        } else {
+            QueueState::Overlap
+        };
+        assert_eq!(b.mbx.queue_states(), vec![state, QueueState::Live]);
+        // The relay erases the old queue.
+        relay
+            .lock()
+            .unwrap()
+            .store_mut()
+            .commit(vec![Change::DestroyQueue { recv_id: old }])
+            .unwrap();
+        assert_eq!(
+            a.mbx.put(&mut link, &msg_frame(0), T0 + 30).unwrap(),
+            Put::Stored { dup: false }
+        );
+        let report = b
+            .mbx
+            .poll(&mut b.region, &mut link, &mut core, T0 + 40)
+            .unwrap();
+        assert_eq!(core.delivered, vec![0], "acknowledged {acknowledged}");
+        assert_eq!(
+            report.failed,
+            vec![QueueFailure {
+                recv_id: old,
+                state,
+                error: MbxError::BadResponse,
+            }],
+            "acknowledged {acknowledged}"
+        );
+        // Every later poll goes on too.
+        assert_eq!(
+            a.mbx.put(&mut link, &msg_frame(1), T0 + 50).unwrap(),
+            Put::Stored { dup: false }
+        );
+        b.mbx
+            .poll(&mut b.region, &mut link, &mut core, T0 + 60)
+            .unwrap();
+        assert_eq!(core.delivered, vec![0, 1], "acknowledged {acknowledged}");
+    }
+}
+
+/// A poll whose every queue fails still returns the error (a lost link).
+#[test]
+fn a_poll_whose_every_queue_fails_returns_the_error() {
+    let relay = shared();
+    let mut link = InProcessLink::new(relay.clone());
+    let mut b = side(2);
+    let mut d = draws(1);
+    let mut core = ModelCore::new(8);
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
+    link.lose_next_request();
+    assert_eq!(
+        b.mbx
+            .poll(&mut b.region, &mut link, &mut core, T0 + 10)
+            .err(),
+        Some(MbxError::Link)
     );
 }
