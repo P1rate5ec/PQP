@@ -1,7 +1,8 @@
 //! An in-memory regtest chain for tests: mines blocks, keeps a mempool with
 //! first-seen and full replace-by-fee (a replacement must pay more fee than
 //! everything it evicts; BIP-125's other rules are not modelled), and reports
-//! conflicts. It checks no signature and no script.
+//! conflicts, including a submitted transaction whose input a mined block
+//! already spends. It checks no signature and no script.
 
 use alloc::collections::BTreeMap;
 use alloc::vec;
@@ -212,11 +213,15 @@ impl ChainBackend for MockChain {
         if tx.is_coinbase() {
             return SubmitOutcome::RefusedInvalid;
         }
-        if tx
+        // An input a mined block already spends: a conflict, remembered so
+        // the next lookup answers with the mined double spend and its proof
+        // (B0-U7), as a node with a transaction index could.
+        if let Some(by) = tx
             .inputs
             .iter()
-            .any(|i| self.spent.contains_key(&i.prevout))
+            .find_map(|i| self.spent.get(&i.prevout).copied())
         {
+            self.replaced.insert(id, by);
             return SubmitOutcome::Conflict;
         }
         let mut sum: u64 = 0;

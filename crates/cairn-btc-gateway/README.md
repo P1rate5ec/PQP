@@ -24,6 +24,19 @@ conflicts from the mempool and from blocks). `no_std` with `alloc`.
   most 16, and the merkle branch), pending, unknown, or conflict (the
   replacing transaction, with its branch once mined).
 
+B0-U7, gateway and mock-chain parts (`tests/e2e.rs`): payee, payer and
+gateway in one process, exchanging encoded messages over a seeded lossy link
+(20% loss, 10% duplicates, reordering), each side retrying at the
+application level. Checked: one PayAck value, one ladder record and one
+submission per request; Final only when the payee's own chain holds the
+node's block at the policy depth; a double spend mined by another path,
+before or after the relay, reaches Conflicted and never Final; no key bytes
+in any message. The payer signs with test keys, standing in for the wallet
+link's signer. The session part (`cairn-sim`, the ferry, type 0x03) waits for
+the Stage 0 exit gate and the core's session API, as the plan says. The mock
+remembers a submitted transaction whose input a mined block already spends,
+so the next proof request is answered with the mined double spend.
+
 Not done (harden later): eviction of idle peers (a full peer table refuses new
 peers); deep blocks need several requests (16 headers per reply); BIP-125
 rules other than "pays more fee"; a real `bitcoind` backend (B0-U6, owner

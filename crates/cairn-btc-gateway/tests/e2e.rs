@@ -13,7 +13,6 @@
 //! key's bytes in any message.
 
 #[path = "../../cairn-btc/tests/support/mod.rs"]
-#[allow(dead_code, unused_imports)]
 mod support;
 
 use cairn_btc::chain::{HeaderChain, U256};

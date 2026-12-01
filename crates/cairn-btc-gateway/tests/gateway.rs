@@ -16,7 +16,6 @@ use cairn_btc_gateway::{ChainBackend, Gateway, GatewayConfig, GatewayError};
 use proptest::prelude::*;
 
 #[path = "../../cairn-btc/tests/support/mod.rs"]
-#[allow(dead_code, unused_imports)]
 mod support;
 use support::{sign, spk, Key, Spend};
 
