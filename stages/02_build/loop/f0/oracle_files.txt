@@ -21,3 +21,6 @@ crates/cairn-core/src/braid/auth.rs
 crates/cairn-core/src/session/state.rs
 crates/cairn-core/src/session/notice.rs
 conformance/Cargo.toml
+crates/cairn-core/src/rekey/mod.rs
+crates/cairn-core/src/rekey/record.rs
+docs/spec-drafts/v0.4/pq-rekey-c1a.md

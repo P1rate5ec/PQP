@@ -3,20 +3,21 @@
 # plus six units of the Stage E review of PR #28 (2026-11-23, re-freeze on f0/oracle-fix-2).
 # id<TAB>spec reference<TAB>deps (comma separated). Tests: conformance/tests/f0.rs.
 f0-hot-v2-round-trip	plan 1.1, 1.3; §8 Record size bound (line 687)
-f0-cold-v2-round-trip	plan 1.1, 1.3, 1.6.4 slot sets; §8 line 687
+f0-cold-v3-round-trip	plan 1.1, 1.3; draft docs/spec-drafts/v0.4/pq-rekey-c1a.md §6 (M5-WIRE ruling 2026-11-30)
+f0-cold-v2-record-is-s02	M5-WIRE ruling 2026-11-30: no migration, a version-2 cold record is S-02	f0-cold-v3-round-trip
 f0-hot-v2-strict	plan 1.3; §13 S-02	f0-hot-v2-round-trip
-f0-cold-v2-strict	plan 1.3; §13 S-02	f0-cold-v2-round-trip
-f0-cross-record-checks	plan 1.3 cross-record rules; §13 S-02	f0-hot-v2-round-trip,f0-cold-v2-round-trip,f0-load-round-trip
+f0-cold-v3-strict	plan 1.3; §13 S-02; draft pq-rekey-c1a.md §6 S-02 list (M5-WIRE ruling 2026-11-30)	f0-cold-v3-round-trip
+f0-cross-record-checks	plan 1.3 cross-record rules; §13 S-02	f0-hot-v2-round-trip,f0-cold-v3-round-trip,f0-load-round-trip
 f0-v1-record-is-s02	plan 1.3; §13 S-02	f0-hot-v2-round-trip
 f0-hot-prefix-is-m2-layout	plan 1.1 (M2 prefix kept)	f0-load-round-trip
 f0-hot-bound-fullest	plan 1.2; §8 line 687	f0-hot-v2-round-trip
-f0-cold-bound-fullest	plan 1.2; §8 line 687	f0-cold-v2-round-trip
+f0-cold-bound-fullest	plan 1.2; §8 line 687; draft pq-rekey-c1a.md §6 (M5-WIRE ruling 2026-11-30)	f0-cold-v3-round-trip
 f0-cold-written-only-on-change	§8 commit procedure step 2; plan 1.5
-f0-establish-full-writes-every-section	plan 1.6.4; §9.1 epoch 0; §10.1	f0-cold-v2-round-trip
+f0-establish-full-writes-every-section	plan 1.6.4; §9.1 epoch 0; draft pq-rekey-c1a.md §4 A(1), §6 Initial state (M5-WIRE ruling 2026-11-30)	f0-cold-v3-round-trip
 f0-b-init-not-stored	plan 1.6.4; §10.1	f0-establish-full-writes-every-section
 f0-load-round-trip	plan 1.4a, B4	f0-establish-full-writes-every-section
 f0-load-out-of-service-session-is-refused-alone	plan 1.4a; R7-20, R7-22 (ii), R7-38; §13 S-01, S-04	f0-load-round-trip
-f0-decode-state-never-panics	plan 1.3, N22; R9	f0-hot-v2-strict,f0-cold-v2-strict
+f0-decode-state-never-panics	plan 1.3, N22; R9	f0-hot-v2-strict,f0-cold-v3-strict
 f0-no-release-before-commit-send	plan 1.5 (B6); §8; §13 M-08
 f0-no-release-before-commit-receive	plan 1.5 (B1, B6); §8; §13 M-09
 f0-ram-equals-store-after-failed-commit	plan 1.5 (B6); §8 commit step 3	f0-no-release-before-commit-send,f0-no-release-before-commit-receive
@@ -43,9 +44,8 @@ f0-pin-kdf-ok	plan 1.9 kept list; §10.1 KDF_OK; R7-28
 f0-store-touched-only-in-commit-and-node	plan 1.4 D-1 (B7)
 f0-machines-are-pure	plan 1.4 (B7)
 f0-halted-never-cleared	plan 1.7 halt paragraph (N13)
-f0-cold-braid-parity	plan 1.3; §10.3 ek sender I in odd epochs; implementer's ruling 4 (2026-11-23); Stage E review PR #28	f0-cold-v2-round-trip
+f0-cold-braid-parity	plan 1.3; draft pq-rekey-c1a.md §5 Role, §6 S-02 list; Stage E review PR #28 (M5-WIRE ruling 2026-11-30)	f0-cold-v3-round-trip
 f0-refused-commit-is-store-error	plan 1.4a, mutation 13; Stage E review PR #28
-f0-full-session-chunk-ack-not-implemented	controller's ruling 8 (2026-11-23); plan 4.1 allowed list; Stage E review PR #28	f0-establish-full-writes-every-section
 f0-halt-hook-commit-failure-is-ram-halt	plan 1.7, mutation 5; R7-26 (ii), (iii); Stage E review PR #28	f0-halt-without-frame-committed-first
 f0-resync-entry-never-seals-two-plaintexts	§7.6 resync entry; §7.2 entry nonce; plan 1.4a; Stage E review PR #28 (BLOCKING)
 f0-failed-resync-commit-is-never-retransmitted	plan 1.4a commit before release; §7.6 rule (e) retransmission; Stage E review PR #28

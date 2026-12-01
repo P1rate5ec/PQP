@@ -1006,59 +1006,7 @@ pub fn f0_refused_commit_is_store_error() {
     }
 }
 
-/// Unit `f0-full-session-chunk-ack-not-implemented` (controller's ruling 8
-/// of 2026-11-23, `decisions.md`). At a session made by `establish_full`, a
-/// CHUNK and an ACK return `NotImplemented` (the implementer's ruling 8):
-/// before any lookup, so nothing is consumed, written or released. Its
-/// DATA_RK case is removed at the M4b freeze (M4b processes DATA_RK there,
-/// §9.2 row 03); its replacements are `m4-s9.2-rows-through-session` and
-/// M4a's rows 03, 08 and 14 to 16 (`stages/02_build/loop/m4b/progress.md`).
-pub fn f0_full_session_chunk_ack_not_implemented() {
-    let mut p = full_pair();
-    let held = tag_of("i2r", 0, 0);
-    assert!(p.r.tags().contains(&held), "R holds I's entry (0, 0)");
-    let entry = spec_entry("i2r", 0, 0);
-    let frames = [
-        (
-            "CHUNK",
-            cairn_core::seal_frame(
-                cairn_core::Entry::from_bytes(&entry, false),
-                &cairn_core::Plain::Chunk {
-                    chunk: b"a chunk".to_vec(),
-                },
-            )
-            .unwrap(),
-        ),
-        (
-            "ACK",
-            cairn_core::seal_frame(
-                cairn_core::Entry::from_bytes(&entry, false),
-                &cairn_core::Plain::Ack { object_id: 7 },
-            )
-            .unwrap(),
-        ),
-    ];
-    for (what, frame) in &frames {
-        let before = encoded(&p.r);
-        let tags = p.r.tags();
-        let writes = p.sr.medium().mutations();
-        let mut audit = Events::default();
-        let result =
-            p.r.on_frame::<_, Seq>(&mut p.sr, frame, 0, &mut audit, None);
-        assert_eq!(
-            result.map(drop),
-            Err(CoreError::NotImplemented),
-            "{what} at an establish_full session"
-        );
-        assert_eq!(p.sr.medium().mutations(), writes, "{what}: nothing written");
-        assert_eq!(encoded(&p.r), before, "{what}: RAM unchanged");
-        assert_eq!(p.r.tags(), tags, "{what}: no entry consumed");
-        assert!(
-            !audit
-                .take()
-                .iter()
-                .any(|e| matches!(e, AuditEvent::AeadTrial | AuditEvent::Opened { .. })),
-            "{what}: refused before any lookup"
-        );
-    }
-}
+// Unit `f0-full-session-chunk-ack-not-implemented` is retired (M5-WIRE,
+// lead's ruling of 2026-11-30); its replacements are
+// `node_refusals::malformed_chunk_and_ack_frames_deliver_nothing` and
+// `m5_wire::w2_malformed_chunks_and_acks_deliver_nothing` (crates/cairn-core/tests).
