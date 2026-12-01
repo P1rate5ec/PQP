@@ -1,0 +1,16 @@
+[package]
+name = "cairn-flash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The store's medium over NOR flash: key ring and record slots in erase blocks"
+
+[lints]
+workspace = true
+
+[dependencies]
+cairn-store = { path = "../cairn-store", version = "=0.0.0" }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
