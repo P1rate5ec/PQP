@@ -1,4 +1,4 @@
-.PHONY: verify model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
+.PHONY: verify build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -49,6 +49,15 @@ verify:
 	python3.11 scripts/run_py_tests.py
 	python3.11 scripts/check_spec.py docs/spec
 	python3.11 scripts/check_protected.py --require-core protected.sha256
+
+# Xtensa build check (plan unit P3-FLASH, 2026-11-30). Not part of `verify`:
+# it needs the Espressif toolchain (`espup install --targets esp32s3`, the
+# `esp` channel, Xtensa Rust 1.97.0.0, not the pinned 1.99.1) and builds core
+# and alloc from source. Release only: the debug build stops in the Xtensa
+# LLVM backend ("Cannot select") on libcrux-ml-kem 0.0.11. A compile check:
+# nothing is linked, flashed or run.
+build-esp32s3:
+	cargo +esp build --release -j 2 -p cairn-core -p cairn-flash --target xtensa-esp32s3-none-elf -Zbuild-std=core,alloc --locked --target-dir target/esp32s3
 
 # Symbolic model (Task 3). Not part of `verify`, because ProVerif is not on
 # every machine; see model/README.md for how to install it.

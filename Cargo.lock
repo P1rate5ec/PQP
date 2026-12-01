@@ -246,6 +246,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cairn-flash"
+version = "0.0.0"
+dependencies = [
+ "cairn-primitives",
+ "cairn-store",
+ "zeroize",
+]
+
+[[package]]
 name = "cairn-mailbox"
 version = "0.0.0"
 dependencies = [
