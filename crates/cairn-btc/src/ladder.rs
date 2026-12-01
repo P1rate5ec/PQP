@@ -61,14 +61,14 @@ impl Step {
     /// The step's evidence and meaning, as shown beside the label.
     pub fn evidence(&self) -> &'static str {
         match self {
-            Step::Offered => "The payer sent a transaction that claims to pay this request. Not money; signatures not checked.",
+            Step::Offered => "Regtest only, no real money. The payer sent a transaction that claims to pay this request; signatures unchecked. Not money.",
             Step::FundedAt(_) => {
-                "The coins it spends existed at this height, by proofs checked here. Does not mean they are still unspent."
+                "Regtest only, no real money. The coins it spends existed at this height, by proofs checked here; signatures unchecked. Does not mean they are still unspent."
             }
-            Step::Relayed => "One gateway says its node accepted it. Its word only; it can still be replaced.",
-            Step::Confirmed(_) => "In a block of the best chain this device has checked, this many deep.",
-            Step::Final => "Confirmed at the depth the app's policy requires: the app treats it as settled.",
-            Step::Conflicted => "A checked proof shows another transaction spending its coins. This payment failed.",
+            Step::Relayed => "Regtest only, no real money. Funded, and one gateway says its node accepted it; signatures unchecked here. Its word only; it can still be replaced.",
+            Step::Confirmed(_) => "Regtest only, no real money. In a block of the best chain this device has checked, this many deep.",
+            Step::Final => "Regtest only, no real money. Confirmed at the depth the app's policy requires, which the app treats as settled; regtest proof of work has no security value, so anyone can make such a chain.",
+            Step::Conflicted => "Regtest only, no real money. A checked proof shows another transaction spending its coins. This payment failed.",
         }
     }
 }
