@@ -14,9 +14,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::chain::{HeaderChain, ProofError};
-use crate::codec::{PayRequest, RelayOutcome};
+use crate::codec::{AckOutcome, Network, PayRequest, RelayOutcome};
+use crate::sig::InputError;
 use crate::hash::Hash32;
-use crate::tx::{check_parsed_offer, offer_feerate, Feerate, OfferError, Transaction, TxError};
+use crate::tx::{
+    check_parsed_offer, offer_feerate, Feerate, OfferError, Transaction, TxError, TxOut,
+};
 
 /// Depths the app requires. Both at least 1; no default is shipped
 /// (owner's decision O-B9 for the final depth).
@@ -91,6 +94,23 @@ pub enum LadderError {
     Full,
     UnknownId,
     Policy,
+    /// An input's signature does not verify against the output it spends.
+    Signature(InputError),
+    /// A funding proof shows an output other than the one the payer stated.
+    SpentMismatch,
+}
+
+impl LadderError {
+    /// The PayAck outcome the payee sends the payer for this refusal, when
+    /// it is a refusal of the offer itself (stub).
+    pub fn ack(&self) -> Option<AckOutcome> {
+        None
+    }
+}
+
+/// The PayAck message for a refused offer, or None (stub).
+pub fn refusal(_network: Network, _id: u64, _e: &LadderError) -> Option<Vec<u8>> {
+    None
 }
 
 /// One payment record.
@@ -119,8 +139,11 @@ impl Payment {
         id: u64,
         request: PayRequest,
         tx: &[u8],
+        spent: &[TxOut],
+        tip_height: u32,
         now: u32,
     ) -> Result<Payment, LadderError> {
+        let _ = (spent, tip_height);
         let tx =
             Transaction::parse(tx).map_err(|e| LadderError::Offer(OfferError::Malformed(e)))?;
         check_parsed_offer(&request, &tx, now, 0, None).map_err(LadderError::Offer)?;
