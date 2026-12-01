@@ -346,8 +346,9 @@ impl Rekey {
 /// The draft §12 parameters of a carrier profile (M5-WIRE): payload P, and
 /// the allowances n_A (ek sender) and n_B (ek receiver) of the 20% column,
 /// copied from the table of `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §12
-/// (SHA-256 `c78a711f963e37979abea0ed3b6004e17f04652474992f71fa4cb26c460c9264`
-/// at the commit that wired it). A payload the table does not list keeps the
+/// (SHA-256 `726d273bd09fdc3a87ff93026d6f3b9256d3c6c4475ba2bd4b9cb03ac7850062`
+/// at 5639de0; §12 is unchanged since `c78a711f…`, the file wired first).
+/// A payload the table does not list keeps the
 /// profile's own v0.3 allowances.
 pub fn params_for(profile: &crate::profile::Profile) -> Params {
     let (allowance_sender, allowance_receiver) = match profile.chunk_payload {
