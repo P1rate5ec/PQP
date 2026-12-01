@@ -29,8 +29,8 @@ use std::time::Instant;
 
 use cairn_accept::mailbox::HeldClass;
 use cairn_accept::{
-    generate, generate_capped, heldout_seeds, last_merged_report, run, run_carrier, unread_outcome,
-    violation_line_is_printed, Carrier, Cell, UnreadCase, Violation,
+    generate, generate_capped, heldout_seeds, last_merged_report, run, run_carrier, unread_cases,
+    unread_outcome, violation_line_is_printed, Carrier, Cell, UnreadCase,
 };
 
 /// The last merged figure of each suite (U11-BASELINE), one line per suite;
@@ -397,17 +397,9 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
         } else {
             run(&scenario, false)
         };
-        for violation in &outcome.violations {
-            match *violation {
-                Violation::ArrivedUnread { from, class, count } => cases.push(UnreadCase {
-                    seed,
-                    from,
-                    class,
-                    count,
-                }),
-                _ => other = true,
-            }
-        }
+        let (found, other_here) = unread_cases(seed, &outcome.violations);
+        cases.extend(found);
+        other |= other_here;
         arrived_unread += outcome.stats.arrived_unread as u64;
         unread_in += u64::from(outcome.stats.arrived_unread > 0);
         if !outcome.held.is_empty() {
