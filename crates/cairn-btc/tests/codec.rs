@@ -7,8 +7,9 @@ mod support;
 use cairn_btc::codec::{
     AckOutcome, Body, CodecError, Message, Network, PayRequest, ProofOutcome, ProofReply,
     ProofTarget, RelayOutcome, BTC_TX_CAP, LIQUID_TX_CAP, MAX_BRANCH, MAX_HEADERS, MAX_LABEL,
-    MAX_MONEY, VERSION,
+    MAX_MONEY, MAX_SPENT, VERSION,
 };
+use cairn_btc::tx::TxOut;
 use proptest::prelude::*;
 use support::p2wpkh;
 
@@ -20,6 +21,25 @@ fn request(label: &str) -> PayRequest {
         expiry: 1_700_000_000,
         label: label.into(),
     }
+}
+
+/// The outputs a PayOffer's transaction spends: one P2WPKH (22-byte
+/// script), one P2WSH or P2TR (34-byte script).
+fn spent() -> Vec<TxOut> {
+    vec![
+        TxOut {
+            value: 30_000,
+            script_pubkey: p2wpkh(0x21).to_vec(),
+        },
+        TxOut {
+            value: 25_000,
+            script_pubkey: [vec![0x51, 0x20], vec![0x22; 32]].concat(),
+        },
+    ]
+}
+
+fn offer(tx: Vec<u8>) -> Body {
+    Body::PayOffer { tx, spent: spent() }
 }
 
 fn reply(outcome: ProofOutcome) -> ProofReply {
@@ -67,9 +87,7 @@ fn samples() -> Vec<Message> {
         m(
             Network::Regtest,
             3,
-            Body::PayOffer {
-                tx: vec![0x55; 251],
-            },
+            offer(vec![0x55; 251]),
         ),
         m(
             Network::LiquidRegtest,
@@ -159,8 +177,9 @@ fn every_kind_round_trips() {
 
 #[test]
 fn totals_match_the_draft() {
-    // Draft section 2.2: header 11 bytes; PayRequest 51 + label; PayOffer and
-    // RelayRequest 13 + tx; PayAck 12; RelayReport 84; ProofRequest 84;
+    // Draft section 2.2: header 11 bytes; PayRequest 51 + label; PayOffer
+    // 14 + tx + the spent outputs (9 + script each); RelayRequest 13 + tx;
+    // PayAck 12; RelayReport 84; ProofRequest 84;
     // ProofReply 28 + 80 h + 32 b + tx; Headers 16 + 80 c.
     let len = |b: Body| {
         Message {
@@ -174,7 +193,7 @@ fn totals_match_the_draft() {
     };
     assert_eq!(len(Body::PayRequest(request(""))), 51);
     assert_eq!(len(Body::PayRequest(request(&"x".repeat(MAX_LABEL)))), 83);
-    assert_eq!(len(Body::PayOffer { tx: vec![1; 251] }), 13 + 251);
+    assert_eq!(len(offer(vec![1; 251])), 14 + 251 + (9 + 22) + (9 + 34));
     assert_eq!(len(Body::RelayRequest { tx: vec![1; 343] }), 13 + 343);
     assert_eq!(
         len(Body::PayAck {
@@ -309,7 +328,7 @@ fn transaction_caps_per_network() {
         (Network::LiquidRegtest, LIQUID_TX_CAP),
     ] {
         for body in [
-            Body::PayOffer { tx: vec![1; cap] },
+            offer(vec![1; cap]),
             Body::RelayRequest { tx: vec![1; cap] },
         ] {
             let ok = Message {
@@ -321,13 +340,11 @@ fn transaction_caps_per_network() {
             assert_eq!(Message::decode(&bytes), Ok(ok));
         }
         for body in [
-            Body::PayOffer {
-                tx: vec![1; cap + 1],
-            },
+            offer(vec![1; cap + 1]),
             Body::RelayRequest {
                 tx: vec![1; cap + 1],
             },
-            Body::PayOffer { tx: vec![] },
+            offer(vec![]),
         ] {
             refused_both_ways(
                 Message {
@@ -343,13 +360,61 @@ fn transaction_caps_per_network() {
     let mut b = Message {
         network: Network::LiquidRegtest,
         id: 1,
-        body: Body::PayOffer {
-            tx: vec![1; BTC_TX_CAP + 1],
-        },
+        body: offer(vec![1; BTC_TX_CAP + 1]),
     }
     .encode()
     .unwrap();
     b[2] = Network::Regtest.byte();
+    assert_eq!(Message::decode(&b), Err(CodecError::Range));
+}
+
+/// The spent outputs a PayOffer carries (signature checks need them): one
+/// to MAX_SPENT, each amount within MAX_MONEY, each script 22 or 34 bytes.
+#[test]
+fn pay_offer_spent_outputs_are_bounded() {
+    let m = |spent: Vec<TxOut>| Message {
+        network: Network::Regtest,
+        id: 1,
+        body: Body::PayOffer {
+            tx: vec![1; 100],
+            spent,
+        },
+    };
+    let one = |value: u64, len: usize| TxOut {
+        value,
+        script_pubkey: vec![0; len],
+    };
+    for ok in [
+        vec![one(MAX_MONEY, 22)],
+        vec![one(0, 34); MAX_SPENT],
+    ] {
+        let msg = m(ok);
+        assert_eq!(Message::decode(&msg.encode().unwrap()), Ok(msg));
+    }
+    for bad in [
+        vec![],
+        vec![one(1, 22); MAX_SPENT + 1],
+        vec![one(MAX_MONEY + 1, 22)],
+        vec![one(1, 21)],
+        vec![one(1, 33)],
+        vec![one(1, 0)],
+    ] {
+        refused_both_ways(m(bad), CodecError::Range);
+    }
+    // On the wire: count 0, and a script length of 23, are refused.
+    let good = m(vec![one(5, 22)]).encode().unwrap();
+    let at = 11 + 2 + 100;
+    assert_eq!(good[at], 1);
+    let mut b = good.clone();
+    b[at] = 0;
+    b.truncate(at + 1);
+    assert_eq!(Message::decode(&b), Err(CodecError::Range));
+    let mut b = good.clone();
+    b[at + 9] = 23;
+    b.push(0);
+    assert_eq!(Message::decode(&b), Err(CodecError::Range));
+    let mut b = good.clone();
+    b[at + 1..at + 9].copy_from_slice(&(MAX_MONEY + 1).to_be_bytes());
     assert_eq!(Message::decode(&b), Err(CodecError::Range));
 }
 
@@ -457,7 +522,17 @@ fn any_message() -> impl Strategy<Value = Message> {
                     label,
                 })
             }),
-        tx.clone().prop_map(|tx| Body::PayOffer { tx }),
+        (
+            tx.clone(),
+            proptest::collection::vec(
+                (0..=MAX_MONEY, any::<bool>(), any::<u8>()).prop_map(|(value, long, b)| TxOut {
+                    value,
+                    script_pubkey: vec![b; if long { 34 } else { 22 }],
+                }),
+                1..4
+            )
+        )
+            .prop_map(|(tx, spent)| Body::PayOffer { tx, spent }),
         tx.clone().prop_map(|tx| Body::RelayRequest { tx }),
         (0..7u8).prop_map(|o| Body::PayAck {
             outcome: [

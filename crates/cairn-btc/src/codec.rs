@@ -4,6 +4,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::tx::TxOut;
+
 /// Message format version.
 pub const VERSION: u8 = 0x01;
 /// `MAX_MONEY{21'000'000 * COIN}` with `COIN{100'000'000}`, copied from
@@ -19,6 +21,8 @@ pub const MAX_BRANCH: usize = 20;
 pub const BTC_TX_CAP: usize = 4_000;
 /// Transaction cap for Liquid regtest, bytes.
 pub const LIQUID_TX_CAP: usize = 16_000;
+/// Most spent outputs a PayOffer carries (one per input of its transaction).
+pub const MAX_SPENT: usize = 64;
 /// A block header's length (Bitcoin), bytes.
 pub const HEADER_LEN: usize = 80;
 
@@ -131,8 +135,12 @@ pub struct ProofReply {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Body {
     PayRequest(PayRequest),
+    /// `spent`: the outputs the transaction's inputs spend, in input order,
+    /// as the payer states them; the payee checks every signature against
+    /// them, and a funding proof must match them.
     PayOffer {
         tx: Vec<u8>,
+        spent: Vec<TxOut>,
     },
     PayAck {
         outcome: AckOutcome,
@@ -329,7 +337,7 @@ impl Message {
                 out.push(r.label.len() as u8);
                 out.extend_from_slice(r.label.as_bytes());
             }
-            Body::PayOffer { tx } | Body::RelayRequest { tx } => {
+            Body::PayOffer { tx, .. } | Body::RelayRequest { tx } => {
                 check_tx(self.network, tx, false)?;
                 put_tx(&mut out, tx);
             }
@@ -439,7 +447,10 @@ impl Message {
                     return Err(CodecError::Range);
                 }
                 if kind == 0x02 {
-                    Body::PayOffer { tx }
+                    Body::PayOffer {
+                        tx,
+                        spent: Vec::new(),
+                    }
                 } else {
                     Body::RelayRequest { tx }
                 }
