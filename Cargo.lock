@@ -190,7 +190,9 @@ version = "0.0.0"
 name = "cairn-btc"
 version = "0.0.0"
 dependencies = [
+ "k256",
  "proptest",
+ "ripemd",
  "sha2",
 ]
 
@@ -913,6 +915,7 @@ dependencies = [
  "elliptic-curve",
  "primeorder",
  "sha2",
+ "signature",
  "wnaf",
 ]
 

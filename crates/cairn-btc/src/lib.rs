@@ -21,4 +21,5 @@ pub mod chain;
 pub mod codec;
 pub mod hash;
 pub mod ladder;
+pub mod sig;
 pub mod tx;

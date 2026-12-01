@@ -192,3 +192,179 @@ impl TestChain {
         (merkle_branch(txids, k).unwrap(), k as u32)
     }
 }
+
+pub const SIGHASH143: &str = include_str!("../vectors/bip143_sighash.txt");
+pub const KEYPATH341: &str = include_str!("../vectors/bip341_keypath.txt");
+
+/// RIPEMD-160 of SHA-256, written with the hash crates directly.
+pub fn hash160(data: &[u8]) -> [u8; 20] {
+    use ripemd::Ripemd160;
+    use sha2::{Digest, Sha256};
+    let a: [u8; 32] = Sha256::digest(data).into();
+    Ripemd160::digest(a).into()
+}
+
+fn sha256(data: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data).into()
+}
+
+/// A test-only key (secret `[n; 32]`, never a real key) and how it is spent.
+#[derive(Clone, Copy, Debug)]
+pub enum Key {
+    /// P2WPKH.
+    Wpkh(u8),
+    /// P2WSH of `<33-byte key> OP_CHECKSIG`.
+    Wsh(u8),
+    /// P2TR key path, output key = the key itself (no tweak: verification
+    /// only sees the output key).
+    Tr(u8),
+}
+
+pub fn ecdsa_key(n: u8) -> k256::ecdsa::SigningKey {
+    k256::ecdsa::SigningKey::from_slice(&[n; 32]).unwrap()
+}
+
+pub fn compressed(n: u8) -> Vec<u8> {
+    ecdsa_key(n)
+        .verifying_key()
+        .to_sec1_point(true)
+        .as_bytes()
+        .to_vec()
+}
+
+pub fn schnorr_key(n: u8) -> k256::schnorr::SigningKey {
+    k256::schnorr::SigningKey::from_slice(&[n; 32]).unwrap()
+}
+
+/// `<push 33> <key> OP_CHECKSIG` (0x21 and 0xac, as in BIP-143's scriptCode
+/// examples).
+pub fn wsh_script(n: u8) -> Vec<u8> {
+    let mut s = vec![0x21];
+    s.extend_from_slice(&compressed(n));
+    s.push(0xac);
+    s
+}
+
+/// The output script a key is spent from.
+pub fn spk(k: Key) -> Vec<u8> {
+    match k {
+        Key::Wpkh(n) => {
+            let mut s = vec![0x00, 0x14];
+            s.extend_from_slice(&hash160(&compressed(n)));
+            s
+        }
+        Key::Wsh(n) => {
+            let mut s = vec![0x00, 0x20];
+            s.extend_from_slice(&sha256(&wsh_script(n)));
+            s
+        }
+        Key::Tr(n) => {
+            let mut s = vec![0x51, 0x20];
+            s.extend_from_slice(&schnorr_key(n).verifying_key().to_bytes());
+            s
+        }
+    }
+}
+
+/// Strict DER of (r, s), written here independently of the crate.
+pub fn der(r: &[u8], s: &[u8]) -> Vec<u8> {
+    fn int(v: &[u8]) -> Vec<u8> {
+        let mut v: Vec<u8> = v.iter().copied().skip_while(|b| *b == 0).collect();
+        if v.is_empty() || v[0] & 0x80 != 0 {
+            v.insert(0, 0);
+        }
+        let mut out = vec![0x02, v.len() as u8];
+        out.extend_from_slice(&v);
+        out
+    }
+    let body = [int(r), int(s)].concat();
+    let mut out = vec![0x30, body.len() as u8];
+    out.extend_from_slice(&body);
+    out
+}
+
+/// An input to sign: outpoint, key, amount of the spent output.
+pub struct Spend {
+    pub txid: [u8; 32],
+    pub vout: u32,
+    pub key: Key,
+    pub amount: u64,
+}
+
+/// Build and sign a transaction with test keys: ECDSA inputs with
+/// `hash_type`, Taproot inputs with `tr_hash_type` (0 = SIGHASH_DEFAULT, a
+/// 64-byte signature). Sighashes come from the crate (checked against the
+/// BIP vectors in tests/sig.rs). Returns the raw transaction and the spent
+/// outputs, in input order.
+pub fn sign_with(
+    spends: &[Spend],
+    outputs: &[(u64, Vec<u8>)],
+    lock_time: u32,
+    hash_type: u8,
+    tr_hash_type: u8,
+) -> (Vec<u8>, Vec<cairn_btc::tx::TxOut>) {
+    use cairn_btc::sig::{bip143_sighash, bip341_sighash};
+    use cairn_btc::tx::{Transaction, TxOut};
+    use k256::ecdsa::signature::hazmat::PrehashSigner;
+    let spent: Vec<TxOut> = spends
+        .iter()
+        .map(|s| TxOut {
+            value: s.amount,
+            script_pubkey: spk(s.key),
+        })
+        .collect();
+    let placeholder: Vec<In> = spends.iter().map(|s| In::segwit(s.txid, s.vout)).collect();
+    let tx = Transaction::parse(&build_tx(&placeholder, outputs, lock_time)).unwrap();
+    let mut ins = Vec::new();
+    for (k, s) in spends.iter().enumerate() {
+        let witness = match s.key {
+            Key::Wpkh(n) | Key::Wsh(n) => {
+                let code = match s.key {
+                    Key::Wpkh(_) => {
+                        let mut c = vec![0x76, 0xa9, 0x14];
+                        c.extend_from_slice(&hash160(&compressed(n)));
+                        c.extend_from_slice(&[0x88, 0xac]);
+                        c
+                    }
+                    _ => wsh_script(n),
+                };
+                let h = bip143_sighash(&tx, k, &code, s.amount, u32::from(hash_type)).unwrap();
+                let sig: k256::ecdsa::Signature = ecdsa_key(n).sign_prehash(&h).unwrap();
+                let sig = sig.normalize_s();
+                let (r, sv) = sig.split_bytes();
+                let mut item = der(&r, &sv);
+                item.push(hash_type);
+                match s.key {
+                    Key::Wpkh(_) => vec![item, compressed(n)],
+                    _ => vec![item, wsh_script(n)],
+                }
+            }
+            Key::Tr(n) => {
+                let h = bip341_sighash(&tx, k, &spent, tr_hash_type).unwrap();
+                let sig = schnorr_key(n).sign_raw(&h, &[0u8; 32]).unwrap();
+                let mut item = sig.to_bytes().to_vec();
+                if tr_hash_type != 0 {
+                    item.push(tr_hash_type);
+                }
+                vec![item]
+            }
+        };
+        ins.push(In {
+            txid: s.txid,
+            vout: s.vout,
+            script_sig: vec![],
+            witness,
+        });
+    }
+    (build_tx(&ins, outputs, lock_time), spent)
+}
+
+/// [`sign_with`] with SIGHASH_ALL (ECDSA) and SIGHASH_DEFAULT (Taproot).
+pub fn sign(
+    spends: &[Spend],
+    outputs: &[(u64, Vec<u8>)],
+    lock_time: u32,
+) -> (Vec<u8>, Vec<cairn_btc::tx::TxOut>) {
+    sign_with(spends, outputs, lock_time, 0x01, 0x00)
+}

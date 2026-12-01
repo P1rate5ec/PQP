@@ -9,6 +9,8 @@ description = "Offline bitcoin over Cairn: btc application codec, transaction an
 workspace = true
 
 [dependencies]
+k256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "schnorr"] }
+ripemd = { version = "=0.2.0", default-features = false }
 sha2 = { version = "=0.11.1", default-features = false }
 
 [dev-dependencies]
