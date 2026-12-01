@@ -521,36 +521,41 @@ impl Contacts {
                 .map(|c| ct_eq(c.revocation_hash, &h))
                 .unwrap_or(false)
         };
-        let held = self
+        // Every held card that carries `h`, not only the first one: a party controls its
+        // own card's hash, so a copier must not shield the revoked device (review C-B1).
+        let mut held: Vec<Fingerprint> = Vec::new();
+        let cards = self
             .entries
             .iter()
-            .find(|e| e.card.as_deref().is_some_and(matches))
-            .map(|e| e.fp)
-            .or_else(|| {
-                self.pending_out
-                    .iter()
-                    .find(|p| matches(&p.card))
-                    .map(|p| p.fp)
-            })
-            .or_else(|| {
-                self.pending_in
-                    .iter()
-                    .find(|p| matches(&p.card))
-                    .map(|p| p.fp)
-            });
-        let Some(fp) = held else {
+            .filter_map(|e| e.card.as_deref().map(|c| (e.fp, c)))
+            .chain(self.pending_out.iter().map(|p| (p.fp, p.card.as_slice())))
+            .chain(self.pending_in.iter().map(|p| (p.fp, p.card.as_slice())));
+        for (fp, card) in cards {
+            if matches(card) && !held.iter().any(|f| ct_eq(f, &fp)) {
+                held.push(fp);
+            }
+        }
+        if held.is_empty() {
             self.record(h, None);
             return Ok(RevocationOutcome::Recorded);
-        };
+        }
+        let is_held = |fp: &Fingerprint| held.iter().any(|f| ct_eq(f, fp));
         self.entries.retain(|e| {
-            let introduced_by_fp =
-                matches!(e.mark, Mark::IntroducerCanRead { introducer } if ct_eq(&introducer, &fp));
-            !ct_eq(&e.fp, &fp) && !introduced_by_fp
+            let introduced_by_held = matches!(
+                e.mark,
+                Mark::IntroducerCanRead { introducer } if is_held(&introducer)
+            );
+            !is_held(&e.fp) && !introduced_by_held
         });
-        self.pending_out.retain(|p| !ct_eq(&p.fp, &fp));
-        self.pending_in.retain(|p| !ct_eq(&p.fp, &fp));
-        self.record(h, Some(fp));
-        Ok(RevocationOutcome::Removed(fp))
+        self.pending_out.retain(|p| !is_held(&p.fp));
+        self.pending_in.retain(|p| !is_held(&p.fp));
+        for fp in &held {
+            self.record(h, Some(*fp));
+        }
+        Ok(match held.as_slice() {
+            [fp] => RevocationOutcome::Removed(*fp),
+            _ => RevocationOutcome::RemovedSeveral(held),
+        })
     }
 
     // ------------------------------------------------------------ §17.7
