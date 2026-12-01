@@ -73,7 +73,7 @@ Decision (v0.4 draft). Mainnet chain parameters are absent from the code; a gate
 | Kind | Name | Direction | Fields after the 11-byte header | Total |
 |---|---|---|---|---|
 | 0x01 | PayRequest | payee to payer | `script_len` u8 = 22; `script` 22 bytes, P2WPKH only (`0x00 0x14` then 20 bytes); `amount` u64, 1 to `MAX_MONEY` satoshis; `min_feerate` u32, sat/kvB; `expiry` u32, the payee's clock; `label_len` u8, 0 to 32; `label`, UTF-8 | 51 + label_len (51 to 83) |
-| 0x02 | PayOffer | payer to payee | `tx_len` u16, 1 to cap; `tx` | 13 + tx_len |
+| 0x02 | PayOffer | payer to payee | `tx_len` u16, 1 to cap; `tx`; `spent_count` u8, 1 to 64; per spent output, in input order: `amount` u64, 0 to `MAX_MONEY`, `script_len` u8 = 22 or 34, `script` (the output the input spends, as the payer states it; the payee checks every signature against it, and a funding proof must match it exactly) | 14 + tx_len + Σ(9 + script_len) |
 | 0x03 | PayAck | either | `outcome` u8: 0x00 accepted, 0x01 underpaid, 0x02 wrong script, 0x03 feerate too low, 0x04 expired, 0x05 malformed, 0x06 busy | 12 |
 | 0x04 | RelayRequest | anyone to gateway | `tx_len` u16, 1 to cap; `tx` | 13 + tx_len |
 | 0x05 | RelayReport | gateway | `txid` 32; `outcome` u8: 0x00 accepted, 0x01 already known, 0x02 conflict, 0x03 refused invalid, 0x04 refused feerate, 0x05 refused rate limited, 0x06 refused network; `mempool_min_feerate` u32 sat/kvB; `tip_height` u32; `tip_hash` 32 | 84 |
@@ -85,15 +85,17 @@ Decision (v0.4 draft). Mainnet chain parameters are absent from the code; a gate
 
 Caps (16 headers, 20 branch levels) are Decision (v0.4 draft): 20 levels cover more than 2^20 transactions in a block.
 
+**Offer finality (Stage 0 review B-M1; Decision (v0.4 draft)).** A payee refuses an offered transaction that nodes would refuse as non-final in its next block, before it is shown at all: (a) a BIP-68 relative lock time is enabled (transaction version 2 or more, as unsigned, and any input's sequence has bit 31, `SEQUENCE_LOCKTIME_DISABLE_FLAG`, clear), whatever its value; (b) the lock time is not 0, not every input's sequence is `SEQUENCE_FINAL` (0xffffffff), and either the lock time is a time (at or above `LOCKTIME_THRESHOLD`, 500,000,000) or a height above the payee's best checked header. A time lock is refused outright because an offline payee has no median time past. Constants and the rule are copied from Bitcoin Core `IsFinalTx` (`src/consensus/tx_verify.cpp`), `src/script/script.h` and `src/primitives/transaction.h` at `1ea904d983f8841c28cb8240c576e46ac2efe529`, and BIP-68; source hashes are in `crates/cairn-btc/src/tx.rs`. The PayAck outcome is 0x05 malformed.
+
 ## 3. What the payee is told (the status ladder)
 
 Copied from plan section 3.5; the code (`crates/cairn-btc`, module `ladder`) follows it.
 
 | Step | Evidence | What it means |
 |---|---|---|
-| Offered | A PayOffer that parses, pays the request's script at least the amount, for this network, before expiry; at a feerate at least the minimum when the input amounts are known | The payer sent something that claims to be signed. Signatures are not checked in B0 |
-| Funded at h | For every input, a merkle branch of its funding transaction to a header the payee checked by proof of work, at least k deep, and the funding output exists | The coins existed at height h. Says nothing about whether they are still unspent |
-| Relayed | A RelayReport "accepted" or "already known" for this txid | One gateway's word that its node took it. Replaceable |
+| Offered | A PayOffer that parses, pays the request's script at least the amount, for this network, before expiry, final at the payee's tip (§2.2, offer finality); every input's signature verifies against the spent output the offer states (P2WPKH, P2WSH single-key or P2TR key path; strict DER, low S, SIGHASH_ALL, or Taproot SIGHASH_DEFAULT/ALL); a feerate, from the stated amounts, at least the minimum | The payer signed a transaction that would pay, if the coins it names exist. Not money |
+| Funded at h | For every input, a merkle branch of its funding transaction to a header the payee checked by proof of work, at least k deep, and the funding output equals the stated spent output (amount and script) | The coins existed at height h. Says nothing about whether they are still unspent |
+| Relayed | Everything Funded needs, plus a RelayReport "accepted" or "already known" for this txid, with no "conflict" report since (Stage 0 review B-M2: a report alone is shown as a note, never as a step; a "conflict" report clears it for good) | One gateway's word that its node took it. Replaceable |
 | Confirmed n | A merkle branch of this transaction to a checked header, n deep | In the best chain the payee has seen |
 | Final | Confirmed at the policy depth (owner's decision O-B9; no default) | The app's word for settled |
 | Conflicted | A checked proof that another transaction spending one of its inputs is in a checked header | Failed. Terminal |
@@ -106,5 +108,5 @@ Regtest proof of work has no security value: on regtest every header's target is
 
 1. Whether 0x02 (Liquid regtest) should be accepted by the codec before any Liquid code exists.
 2. Whether a PayOffer with an input that has no witness (a legacy input, whose txid a third party can change) should be refused outright. `crates/cairn-btc` refuses it in the offer check, because a changed txid would look like a conflict to the ladder.
-3. Whether Offered should require a signature check against the funding output's script once a funding proof is present (not done in B0).
+3. Settled in B0 (signature checks): the PayOffer carries the outputs its inputs spend (as PSBT's witness UTXO does); Offered requires every signature to verify against them (the signatures commit to the amounts, and in Taproot to every spent script), and a funding proof must show exactly those outputs. A refused offer is answered with a PayAck (feerate too low, underpaid, wrong script, expired, or malformed for a bad signature).
 4. ProofReply's headers start where the requester's best header is on the replier's chain, else at height 1; a reply may need several rounds to reach a deep block (16 headers per reply).
