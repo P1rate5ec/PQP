@@ -168,11 +168,23 @@ impl Dev {
     }
 
     pub fn with_times(tag: u64, issued_at: u64, not_after: u64) -> Dev {
+        Dev::build(tag, issued_at, not_after, None)
+    }
+
+    /// A device whose card carries `rev_hash` (copied from another device's public card)
+    /// instead of the hash of its own preimage (review C-B1). Its own `preimage` then
+    /// revokes nothing it holds.
+    pub fn copying_revocation_hash(tag: u64, rev_hash: &[u8; 32]) -> Dev {
+        Dev::build(tag, NOW - DAY, NOW + 30 * DAY, Some(*rev_hash))
+    }
+
+    fn build(tag: u64, issued_at: u64, not_after: u64, rev_hash: Option<[u8; 32]>) -> Dev {
         let id = Identity::new(tag);
         let seed = sha256(&[b"test device static seed", &tag.to_be_bytes()]);
         let (_, ek) = xwing::keygen_derand(&SecretBytes::new(seed)).unwrap();
         let preimage = sha256(&[b"test device revocation preimage", &tag.to_be_bytes()]);
-        let card = make_card(&ek, &id.fp(), &revocation_hash_ref(&preimage), not_after);
+        let h = rev_hash.unwrap_or_else(|| revocation_hash_ref(&preimage));
+        let card = make_card(&ek, &id.fp(), &h, not_after);
         let cert = Dev::certificate(&id, &card, issued_at);
         let fp = device_fingerprint(&card);
         Dev {

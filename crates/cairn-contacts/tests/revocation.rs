@@ -2,6 +2,7 @@
 
 mod common;
 use cairn_contacts::*;
+use cairn_primitives::xwing;
 use common::*;
 
 #[test]
@@ -141,4 +142,70 @@ fn revocation_records_are_a_fifo_of_128() {
         Ok(RevocationOutcome::Recorded)
     );
     assert_eq!(me.add_paired(&peer.card), Ok(peer.fp));
+}
+
+// ---------------------------------------------------------------- review C-B1
+//
+// Any party controls its own card's `revocation_hash`, so M can copy X's public hash. A
+// revocation removes every card the node holds that carries the hash, never only the first
+// one found (draft §17.5 step 5, "every card", decision of 2026-11-30 S0-FIX).
+
+/// M (paired first) carries X's hash; X is paired later; X's preimage arrives.
+#[test]
+fn a_revocation_removes_every_holder_of_the_hash() {
+    let mut me = Dev::new(120).node();
+    let x = Dev::new(121);
+    let m = Dev::copying_revocation_hash(122, &revocation_hash_ref(&x.preimage));
+    assert_eq!(me.add_paired(&m.card), Ok(m.fp));
+    assert_eq!(me.add_paired(&x.card), Ok(x.fp));
+    let f = revocation_frame(&x.preimage).unwrap();
+    assert_eq!(
+        me.on_revocation(&f),
+        Ok(RevocationOutcome::RemovedSeveral(vec![m.fp, x.fp]))
+    );
+    assert_eq!(me.contact(&x.fp), None, "the revoked device is no contact");
+    assert_eq!(me.contact(&m.fp), None, "the copier carries the revoked hash");
+    assert_eq!(me.contact_count(), 0);
+    assert_eq!(me.add_paired(&x.card), Err(ContactError::Revoked));
+    assert_eq!(me.add_paired(&m.card), Err(ContactError::Revoked));
+    assert_eq!(me.on_revocation(&f), Ok(RevocationOutcome::AlreadyRecorded));
+}
+
+/// The same with X paired first: the order the cards arrived in does not matter.
+#[test]
+fn a_revocation_removes_every_holder_whatever_the_order() {
+    let mut me = Dev::new(123).node();
+    let x = Dev::new(124);
+    let m = Dev::copying_revocation_hash(125, &revocation_hash_ref(&x.preimage));
+    let other = Dev::new(126);
+    assert_eq!(me.add_paired(&x.card), Ok(x.fp));
+    assert_eq!(me.add_paired(&other.card), Ok(other.fp));
+    assert_eq!(me.add_paired(&m.card), Ok(m.fp));
+    assert_eq!(
+        me.on_revocation(&revocation_frame(&x.preimage).unwrap()),
+        Ok(RevocationOutcome::RemovedSeveral(vec![x.fp, m.fp]))
+    );
+    assert_eq!(me.contact(&x.fp), None);
+    assert_eq!(me.contact(&m.fp), None);
+    assert!(me.contact(&other.fp).is_some(), "an unrelated contact stays");
+    assert_eq!(me.contact_count(), 1);
+}
+
+/// A pending cold contact that copied the hash does not shield the paired device.
+#[test]
+fn a_revocation_removes_a_pending_cold_holder_and_the_paired_device() {
+    let mut me = Dev::new(127).node();
+    let x = Dev::new(128);
+    let m = Dev::copying_revocation_hash(129, &revocation_hash_ref(&x.preimage));
+    let (_, mtk_ek) = xwing::keygen_derand(&SecretBytes::new(mtk_seed(m.tag, 1))).unwrap();
+    let mtk = m.mtk_object(1, NOW - DAY, NOW + 6 * DAY, &mtk_ek);
+    assert!(me
+        .cold_first(&m.card, &mtk, b"hello", &mut TestRng::new(9))
+        .is_ok());
+    assert!(me.contact(&m.fp).is_some(), "M is a pending cold contact");
+    assert_eq!(me.add_paired(&x.card), Ok(x.fp));
+    let out = me.on_revocation(&revocation_frame(&x.preimage).unwrap());
+    assert_eq!(out, Ok(RevocationOutcome::RemovedSeveral(vec![x.fp, m.fp])));
+    assert_eq!(me.contact(&x.fp), None, "the revoked device is no contact");
+    assert_eq!(me.contact(&m.fp), None, "the pending copier is gone too");
 }
