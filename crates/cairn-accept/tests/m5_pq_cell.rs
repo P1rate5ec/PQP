@@ -13,7 +13,10 @@ fn a_pq_conversation_completes_an_epoch_over_20pct_loss() {
     let scenario = generate_pq(1);
     let outcome = run(&scenario, false);
     assert!(outcome.violations.is_empty(), "{:?}", outcome.violations);
-    assert!(outcome.stats.pq_long, "the pq generator makes long conversations");
+    assert!(
+        outcome.stats.pq_long,
+        "the pq generator makes long conversations"
+    );
     assert!(
         outcome.stats.pq_epochs >= 1,
         "PQ epochs completed: {}",
@@ -48,5 +51,7 @@ fn an_ordinary_lossy_conversation_is_not_long_for_pq() {
     };
     let outcome = run(&generate(1000, cell), false);
     assert!(!outcome.stats.pq_long);
-    assert!(PQ_LONG_SENDS >= 400, "DUE (200) and one REFILL (200) at least");
 }
+
+// DUE (200) and one REFILL (200) at least.
+const _: () = assert!(PQ_LONG_SENDS >= 400);

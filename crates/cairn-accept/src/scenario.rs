@@ -203,3 +203,43 @@ pub fn generate_lost_boot_resync(seed: u64) -> Scenario {
         steps,
     }
 }
+
+/// M5-WIRE: the user messages each side sends before a `pq` conversation
+/// counts as long enough to complete a C1a rekey epoch: 200 user-body frames
+/// make it due (draft `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §8 DUE) and 200
+/// more refill a spent allowance (T11), on both sides (the ek sender sends
+/// EK, the ek receiver CT).
+pub const PQ_LONG_SENDS: u64 = 400;
+
+/// M5-WIRE: a conversation of 1,000 messages from seeded sides with one or
+/// two seeded power losses, at 20% independent loss: long enough that both
+/// sides usually pass [`PQ_LONG_SENDS`]. Its own random stream.
+#[must_use]
+pub fn generate_pq(seed: u64) -> Scenario {
+    let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0x5051_4550_4F43_4800);
+    let messages = 1_000usize;
+    let losses = 1 + (rng.next_u64() % 2) as usize;
+    let at: Vec<usize> = (0..losses)
+        .map(|_| (rng.next_u64() % messages as u64) as usize)
+        .collect();
+    let mut steps = Vec::new();
+    for m in 0..messages {
+        for _ in at.iter().filter(|&&i| i == m) {
+            steps.push(Step::PowerLoss {
+                side: (rng.next_u64() & 1) as u8,
+                after: rng.next_u64() % 10,
+                torn: rng.next_u64() & 1 == 1,
+            });
+        }
+        steps.push(Step::Send {
+            side: (rng.next_u64() & 1) as u8,
+            len: 8 + (rng.next_u64() % 90) as usize,
+        });
+    }
+    Scenario {
+        seed,
+        loss: LossModel::Independent { loss_ppm: 200_000 },
+        duplicate_ppm: 20_000,
+        steps,
+    }
+}
