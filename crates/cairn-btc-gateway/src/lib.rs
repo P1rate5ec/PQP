@@ -81,7 +81,8 @@ pub struct GatewayConfig {
     pub per_peer_limit: u32,
     /// Window length, in the caller's clock units.
     pub window: u64,
-    /// Peers tracked at once; a new peer beyond it is refused.
+    /// Peers tracked at once. A new peer beyond it takes the slot of a peer
+    /// idle in the current window, or is refused when every peer is active.
     pub max_peers: usize,
     /// Txids remembered for deduplication (oldest forgotten first).
     pub max_seen: usize,
@@ -160,7 +161,15 @@ impl<B: ChainBackend> Gateway<B> {
             Some(k) => &mut self.peers[k],
             None => {
                 if self.peers.len() >= self.config.max_peers {
-                    return Err(GatewayError::PeerTableFull);
+                    // Evict a peer with no request in this window: its count
+                    // would reset at its next request anyway, so no limit
+                    // is lost. Peers active in this window stay.
+                    let idle = self
+                        .peers
+                        .iter()
+                        .position(|p| p.window != window)
+                        .ok_or(GatewayError::PeerTableFull)?;
+                    self.peers.swap_remove(idle);
                 }
                 self.peers.push(PeerSlot {
                     peer,

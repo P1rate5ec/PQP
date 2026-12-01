@@ -37,8 +37,11 @@ the Stage 0 exit gate and the core's session API, as the plan says. The mock
 remembers a submitted transaction whose input a mined block already spends,
 so the next proof request is answered with the mined double spend.
 
-Not done (harden later): eviction of idle peers (a full peer table refuses new
-peers); deep blocks need several requests (16 headers per reply); BIP-125
+A full peer table evicts a peer idle in the current window (no rate limit is
+lost: its count would reset anyway); new peers are refused only while every
+tracked peer is active in the window.
+
+Not done (harden later): deep blocks need several requests (16 headers per reply); BIP-125
 rules other than "pays more fee"; a real `bitcoind` backend (B0-U6, owner
 question O1); privacy policy (B1-U5).
 
