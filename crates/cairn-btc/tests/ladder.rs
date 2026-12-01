@@ -346,6 +346,32 @@ fn no_label_says_paid_or_settled_below_final() {
     );
 }
 
+/// B-M3 (Stage 0 review): the text shown never overstates the evidence:
+/// every step says regtest; the steps below Confirmed say what is not
+/// checked about signatures; Final says regtest work has no security value.
+#[test]
+fn every_step_says_regtest_and_what_is_unchecked() {
+    for s in [
+        Step::Offered,
+        Step::FundedAt(5),
+        Step::Relayed,
+        Step::Confirmed(2),
+        Step::Final,
+        Step::Conflicted,
+    ] {
+        let text = s.evidence().to_lowercase();
+        assert!(text.contains("regtest"), "{text}");
+    }
+    for s in [Step::Offered, Step::FundedAt(5), Step::Relayed] {
+        let text = s.evidence().to_lowercase();
+        assert!(text.contains("signatures unchecked"), "{text}");
+    }
+    assert!(Step::Final
+        .evidence()
+        .to_lowercase()
+        .contains("no security value"));
+}
+
 #[test]
 fn the_ladder_is_bounded_and_takes_one_record_per_request() {
     assert_eq!(
