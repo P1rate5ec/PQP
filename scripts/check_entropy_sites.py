@@ -75,7 +75,7 @@ CFG_ANY_TEST_WORD_RE = re.compile(r"#\s*\[\s*cfg(?:_attr)?\s*\([^\]]*\btest\b")
 CORE_NODE = "crates/cairn-core/src/node.rs"
 # Host-only crates: exactly the crates passed to `--exclude` in the Makefile's bare-metal
 # `cargo build --workspace` line (scripts/tests/test_entropy_host_only.py).
-HOST_ONLY_CRATES = ("cairn-sim", "cairn-accept", "cairn-relay")
+HOST_ONLY_CRATES = ("cairn-sim", "cairn-accept", "cairn-relay", "cairn-pairing-app")
 REQUIRED_TYPE = "CheckedEntropy"
 
 

@@ -35,7 +35,7 @@ verify:
 	cargo test --manifest-path conformance/Cargo.toml --locked --release --test m2_heap_scan
 	CARGO_INCREMENTAL=0 cargo test --manifest-path conformance/Cargo.toml --locked --test m2_heap_scan
 	cargo test --manifest-path conformance/Cargo.toml --locked --test m1 --test m1_rulings --test m1_rulings_reads
-	cargo build --workspace --exclude cairn-sim --exclude cairn-accept --exclude cairn-relay --target riscv32imac-unknown-none-elf --locked
+	cargo build --workspace --exclude cairn-sim --exclude cairn-accept --exclude cairn-relay --exclude cairn-pairing-app --target riscv32imac-unknown-none-elf --locked
 	cargo build -p cairn-primitives --features pairing-frodo --target riscv32imac-unknown-none-elf --locked
 	cargo build -p cairn-core --features pairing --target riscv32imac-unknown-none-elf --locked
 	cargo deny --locked --all-features check licenses advisories bans sources

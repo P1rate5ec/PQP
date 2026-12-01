@@ -55,7 +55,7 @@ fn seal_then_open_with_the_passphrase_gives_the_same_identity() {
 fn the_sealed_blob_marks_its_kdf_as_the_placeholder() {
     let (v, mut rng) = fresh(4);
     let blob = v.seal(PASS, &mut rng).expect("seal");
-    assert!(!KDF_IS_MEMORY_HARD, "Argon2id is not in the tree yet");
+    const { assert!(!KDF_IS_MEMORY_HARD, "Argon2id is not in the tree yet") };
     assert_eq!(&blob[..8], b"CAIRNVLT");
     assert_eq!(blob[8], 0x01, "format version");
     assert_eq!(blob[9], KDF_PLACEHOLDER);

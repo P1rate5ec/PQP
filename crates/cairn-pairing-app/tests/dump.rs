@@ -5,8 +5,10 @@
 //! two seeds, the Ed25519 expanded scalar, the ML-DSA-65 expanded secret parts) or of any
 //! revocation preimage may appear in it.
 //!
-//! What "everything a node holds" means here: the node's whole medium (`MemMedium::dump`,
-//! every slot of the store) and every byte that ever crossed into or out of the node
+//! What "everything a node holds" means here: the node's whole raw medium
+//! (`MemMedium::dump`, every slot, ciphertext included), the store decrypted (a store
+//! booted on that medium: secret settings, session table, every session's hot and cold
+//! plaintext), and every byte that ever crossed into or out of the node
 //! (controller messages, pairing-link bytes, carrier frames, delivered bodies). The node
 //! has no RAM dump hook and this crate forbids `unsafe`, so RAM is covered by the input
 //! argument: a node's RAM is a function of its inputs and its own RNG, so a secret that
@@ -23,9 +25,10 @@ use cairn_core::controller::{ControllerMsg, PairResult};
 use cairn_core::node::{Node, NodeConfig, Output};
 use cairn_core::{Fingerprint, Role, MESHTASTIC};
 use cairn_pairing_app::{phone, OpticalSecret, Vault};
-use cairn_primitives::{Entropy, PrimError};
+use cairn_primitives::{CheckedEntropy, Entropy, PrimError};
 use cairn_sim::{Channel, ChannelConfig, LossModel};
 use cairn_store::mem::MemMedium;
+use cairn_store::Store;
 use common::*;
 use ed25519_dalek::SigningKey;
 use ml_dsa::{ExpandedSigningKey, MlDsa65};
@@ -348,16 +351,17 @@ fn no_identity_key_or_revocation_preimage_is_in_a_node_dump() {
 
     for (name, side) in [("I", i), ("R", r)] {
         let Side { node, seen, .. } = side;
-        let store = node.into_medium().dump();
-        assert!(
-            store.len() > 6655,
-            "{name}: the store holds at least the certificate"
-        );
-        for (what, hay) in [("store", &store), ("link traffic", &seen)] {
-            // Positive control: the identity public keys are found where they must be.
+        let medium = node.into_medium();
+        let raw = medium.dump();
+        let plain = decrypted_store(medium.reboot());
+        for (what, hay) in [
+            ("raw medium", &raw),
+            ("decrypted store", &plain),
+            ("link traffic", &seen),
+        ] {
             assert!(
-                public.iter().any(|p| find_window(hay, &p[2..34]).is_some()),
-                "{name} {what}: the search finds an identity public key"
+                hay.len() > 6655,
+                "{name} {what}: holds at least a certificate"
             );
             for (secret_name, secret) in &all_secrets {
                 assert_eq!(
@@ -367,7 +371,47 @@ fn no_identity_key_or_revocation_preimage_is_in_a_node_dump() {
                 );
             }
         }
+        // Positive control: the search finds identity public key bytes where they must
+        // be: the node's own certificate in its decrypted store (it keeps only the
+        // peer's card, which holds the peer's identity fingerprint, not its keys), and
+        // both certificates in the link traffic.
+        let own = if name == "I" { &public[0] } else { &public[1] };
+        assert!(
+            find_window(&plain, &own[2..34]).is_some(),
+            "{name} decrypted store: the search finds the node's own identity key"
+        );
+        assert!(
+            public
+                .iter()
+                .all(|p| find_window(&seen, &p[2..34]).is_some()),
+            "{name} link traffic: the search finds both identity keys"
+        );
     }
+}
+
+/// Every plaintext the node's store holds: boot a store on the medium (as the node does
+/// at power-up) and read the secret settings (the node's X-Wing seed and certificate),
+/// the session table and the hot and cold plaintexts of every session.
+fn decrypted_store(medium: MemMedium) -> Vec<u8> {
+    let mut rng = CheckedEntropy::new(SeqEntropy { next: 900_000 });
+    let (store, _) = Store::boot(medium, &mut rng).expect("the store boots");
+    let mut out = store.secret_settings().expose().to_vec();
+    let table = store.table();
+    out.extend_from_slice(&table.settings);
+    let mut sessions = 0;
+    for (s, entry) in table.entries.iter().enumerate() {
+        if let Some((peer, _)) = entry {
+            out.extend_from_slice(peer);
+            let (hot, cold) = store
+                .load_session(u8::try_from(s).unwrap())
+                .expect("the session loads");
+            out.extend_from_slice(&hot);
+            out.extend_from_slice(&cold);
+            sessions += 1;
+        }
+    }
+    assert_eq!(sessions, 1, "one paired session");
+    out
 }
 
 #[test]
