@@ -164,7 +164,11 @@ fn a_revocation_removes_every_holder_of_the_hash() {
         Ok(RevocationOutcome::RemovedSeveral(vec![m.fp, x.fp]))
     );
     assert_eq!(me.contact(&x.fp), None, "the revoked device is no contact");
-    assert_eq!(me.contact(&m.fp), None, "the copier carries the revoked hash");
+    assert_eq!(
+        me.contact(&m.fp),
+        None,
+        "the copier carries the revoked hash"
+    );
     assert_eq!(me.contact_count(), 0);
     assert_eq!(me.add_paired(&x.card), Err(ContactError::Revoked));
     assert_eq!(me.add_paired(&m.card), Err(ContactError::Revoked));
@@ -187,7 +191,10 @@ fn a_revocation_removes_every_holder_whatever_the_order() {
     );
     assert_eq!(me.contact(&x.fp), None);
     assert_eq!(me.contact(&m.fp), None);
-    assert!(me.contact(&other.fp).is_some(), "an unrelated contact stays");
+    assert!(
+        me.contact(&other.fp).is_some(),
+        "an unrelated contact stays"
+    );
     assert_eq!(me.contact_count(), 1);
 }
 
