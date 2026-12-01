@@ -33,3 +33,33 @@ As `healing.pv`: perfect primitives, one session per scenario, one schedule, no 
 ## Item C2 (withdrawn)
 
 `absorb_v03.pv` and `absorb_c2.pv` are cut down from `healing_queue.pv` by the independent reviewer: queue contents given directly, `RK_0` and the first queued key known to the attacker. The single query asks whether, at step 2, I can absorb epoch 2 while R absorbs epoch 1. It is reachable (the query is false) with the flag and with `e_abs` on the wire. The header of each file states the reductions.
+
+## C1a+ (2026-11-30)
+
+AI-written, no human review. Two small files for the C1a+ rule list the council adopted: K_pq and K_auth are separate KDF outputs of ss; the authenticator is a pair (root, mac) updated as `Update(A, e, K_auth)`; MAC_ct is keyed by the updated authenticator A(e+1); and the ek sender returns `CONF = MAC(A(e+1).mac, "confirm", e, H(ct))` in its ACK. Each file is cut down from `rekey_auth.pv` and keeps its primitives and total decapsulation. It covers one post-quantum epoch only: no classical ratchet, no healing schedule, one session per scenario, perfect primitives, chunking abstracted. Run times: ProVerif itself took 0.01 s on the old-key file. The CONF file's ProVerif time was not measured apart from its wall time of 1045 s, nearly all of which was spent waiting for the shared gate lock (another agent's gate run held it). The old-key file's wall time was 204 s, also mostly lock wait. Verbatim lines are in `results.txt`.
+
+| Query | File | Meaning | Expected | Result |
+|---|---|---|---|---|
+| L3r | `rekey_c1a_conf.pv` | Attacker L1 (all chain keys; not the authenticator, not dk; injects any EK, CT or ACK): if the ek receiver marks K confirmed at E1, the ek sender accepted the same K at E1 | true | true |
+| L3r control | same file, scenario `S_NOCONF` | The ek receiver confirms on a bare ACK, with no CONF check | false | false |
+| L3 | same file | Kept from `rekey_auth.pv`: a key the ek sender accepts was made by the ek receiver | true | true |
+| L1_S, L1_R | same file | The K_pq accepted (sender) and confirmed (receiver) stays secret from L1 | true | true |
+| L4 | `rekey_c1a_oldkey.pv`, scenario `S_NEW` | Attacker given A(E1) in full (root and mac), not dk. It reads and injects CT but cannot read ek. MAC_ct is keyed by A(e+1). Claim: the ek sender accepts K for ek only if the ek receiver made K for that ek | true | true |
+| L4 control | same file, `S_OLD` | MAC_ct keyed by the old A(e).mac | false | false |
+| L4 ek-public | same file, `S_NEW_PUB` | As in `S_NEW`, but the attacker also reads ek | false | false |
+| X_reach | both files | Sanity: confirmation and acceptance are reachable in every scenario (must be false) | false | false |
+
+What the results show:
+- CONF closes the gap noted under Bounds above, where a confirming ACK was protected only by chain keys. Against L1 the receiver's confirmation now implies agreement on K. This is non-injective agreement for a single epoch.
+- In the `S_OLD` trace, the attacker sends an arbitrary ciphertext x and MACs it under the known A(e).mac. Implicit rejection then makes the ek sender accept `KDF(reject_ss(dk, x), ...)`, a key the ek receiver never made.
+- Keying MAC_ct with A(e+1) blocks this attack, because forging the MAC then needs the decapsulated secret.
+
+What the results do not show:
+- **L4 depends on ek being hidden.** An attacker that holds A(e) and can read ek can play the ek receiver: it encapsulates to ek, derives A(e+1) and MACs its own ct. That is the `S_NEW_PUB` result, and no choice of MAC key prevents it. So L4 protects only against an attacker who holds A(e) and the CT-direction chain keys, but not the EK-direction chain keys. That is how `S_NEW` is modelled: EK travels on a private table.
+- Nothing here covers availability, replay across epochs, more than one session or epoch, or the byte encoding.
+
+How ML-KEM decapsulation is modelled, in both files and in `rekey_auth.pv`:
+- `kdec(dk, kct(ek(dk), r)) = kss(ek(dk), r)`.
+- Any other ciphertext x gives `reject_ss(dk, x)`, which only the holder of dk can compute. A ciphertext not made for ek therefore yields a fresh value the attacker does not know, not a failure.
+
+Process note: the first run of `rekey_c1a_oldkey.pv` had a scoping bug. Because of how `if ... then out(...); P` parses, the ek sender stopped in `S_NEW` and `S_OLD`, so L4 came out vacuously true. The X_reach sanity queries caught it. The file was fixed, and only the second run is recorded.
