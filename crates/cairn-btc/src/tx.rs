@@ -260,6 +260,11 @@ pub enum OfferError {
     /// The input amounts given do not fit the transaction (count, sum above
     /// `MAX_MONEY`, or below the outputs).
     InputAmounts,
+    /// Not final at the payee's next block: an absolute lock time above its
+    /// tip, or any time-based lock time (no median time past offline).
+    NotFinal,
+    /// A BIP-68 relative lock time is enabled on an input.
+    RelativeLock,
 }
 
 impl OfferError {
@@ -276,16 +281,19 @@ impl OfferError {
 }
 
 /// The payee's check of an offered transaction against its request.
-/// `prevout_amounts`, when known (from funding proofs), are the amounts of
-/// the outputs the inputs spend, in input order.
+/// `now` is the payee's clock (for the request's expiry); `tip_height` is the
+/// height of the payee's best checked header (for the lock time).
+/// `prevout_amounts`, when known, are the amounts of the outputs the inputs
+/// spend, in input order.
 pub fn check_offer(
     request: &PayRequest,
     tx: &[u8],
     now: u32,
+    tip_height: u32,
     prevout_amounts: Option<&[u64]>,
 ) -> Result<OfferCheck, OfferError> {
     let tx = Transaction::parse(tx).map_err(OfferError::Malformed)?;
-    check_parsed_offer(request, &tx, now, prevout_amounts)
+    check_parsed_offer(request, &tx, now, tip_height, prevout_amounts)
 }
 
 /// [`check_offer`] on a transaction already parsed.
@@ -293,8 +301,10 @@ pub fn check_parsed_offer(
     request: &PayRequest,
     tx: &Transaction,
     now: u32,
+    tip_height: u32,
     prevout_amounts: Option<&[u64]>,
 ) -> Result<OfferCheck, OfferError> {
+    let _ = tip_height;
     if !tx.is_segwit() {
         return Err(OfferError::NotSegwit);
     }

@@ -123,7 +123,7 @@ impl Payment {
     ) -> Result<Payment, LadderError> {
         let tx =
             Transaction::parse(tx).map_err(|e| LadderError::Offer(OfferError::Malformed(e)))?;
-        check_parsed_offer(&request, &tx, now, None).map_err(LadderError::Offer)?;
+        check_parsed_offer(&request, &tx, now, 0, None).map_err(LadderError::Offer)?;
         let funding = alloc::vec![None; tx.inputs.len()];
         Ok(Payment {
             id,

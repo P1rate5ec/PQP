@@ -6,7 +6,7 @@ mod support;
 
 use cairn_btc::codec::{AckOutcome, PayRequest, MAX_MONEY};
 use cairn_btc::tx::{check_offer, Feerate, OfferError, Transaction, TxError};
-use support::{build_tx, field, hex, hex32, p2wpkh, In, BIP143, GENESIS};
+use support::{build_tx, build_tx_with, field, hex, hex32, p2wpkh, In, BIP143, GENESIS};
 
 const EXAMPLES: [&str; 2] = ["native_p2wpkh", "p2sh_p2wpkh"];
 
@@ -163,7 +163,7 @@ fn an_offer_that_pays_the_request_passes_with_feerate_unknown() {
         (50_000, p2wpkh(0x11).to_vec()),
     ]);
     let tx = Transaction::parse(&raw).unwrap();
-    let ok = check_offer(&request(), &raw, 1_000, None).unwrap();
+    let ok = check_offer(&request(), &raw, 1_000, 0, None).unwrap();
     assert_eq!(ok.txid, tx.txid());
     assert_eq!(ok.output, 1);
     assert_eq!(ok.feerate, Feerate::Unknown);
@@ -173,7 +173,7 @@ fn an_offer_that_pays_the_request_passes_with_feerate_unknown() {
 fn an_offer_underpaying_by_one_satoshi_is_refused() {
     let raw = offer(&[(49_999, p2wpkh(0x11).to_vec())]);
     assert_eq!(
-        check_offer(&request(), &raw, 0, None),
+        check_offer(&request(), &raw, 0, 0, None),
         Err(OfferError::Underpaid)
     );
     assert_eq!(OfferError::Underpaid.ack(), AckOutcome::Underpaid);
@@ -183,7 +183,7 @@ fn an_offer_underpaying_by_one_satoshi_is_refused() {
 fn an_offer_to_another_script_is_refused() {
     let raw = offer(&[(60_000, p2wpkh(0x12).to_vec())]);
     assert_eq!(
-        check_offer(&request(), &raw, 0, None),
+        check_offer(&request(), &raw, 0, 0, None),
         Err(OfferError::WrongScript)
     );
     assert_eq!(OfferError::WrongScript.ack(), AckOutcome::WrongScript);
@@ -196,7 +196,7 @@ fn an_offer_above_max_money_is_refused() {
         (1, p2wpkh(0x11).to_vec()),
     ]);
     assert_eq!(
-        check_offer(&request(), &raw, 0, None),
+        check_offer(&request(), &raw, 0, 0, None),
         Err(OfferError::Malformed(TxError::Value))
     );
     assert_eq!(
@@ -208,9 +208,9 @@ fn an_offer_above_max_money_is_refused() {
 #[test]
 fn an_expired_request_refuses_the_offer() {
     let raw = offer(&[(50_000, p2wpkh(0x11).to_vec())]);
-    assert!(check_offer(&request(), &raw, 1_000, None).is_ok());
+    assert!(check_offer(&request(), &raw, 1_000, 0, None).is_ok());
     assert_eq!(
-        check_offer(&request(), &raw, 1_001, None),
+        check_offer(&request(), &raw, 1_001, 0, None),
         Err(OfferError::Expired)
     );
     assert_eq!(OfferError::Expired.ack(), AckOutcome::Expired);
@@ -230,7 +230,7 @@ fn legacy_serialization_legacy_inputs_and_coinbases_are_refused() {
         0,
     );
     assert_eq!(
-        check_offer(&request(), &legacy, 0, None),
+        check_offer(&request(), &legacy, 0, 0, None),
         Err(OfferError::NotSegwit)
     );
     let mixed = build_tx(
@@ -247,22 +247,22 @@ fn legacy_serialization_legacy_inputs_and_coinbases_are_refused() {
         0,
     );
     assert_eq!(
-        check_offer(&request(), &mixed, 0, None),
+        check_offer(&request(), &mixed, 0, 0, None),
         Err(OfferError::LegacyInput)
     );
     // BIP-143's native example has a P2PK input with no witness.
     let native = hex(&field(BIP143, "native_p2wpkh", "tx"));
     assert_eq!(
-        check_offer(&request(), &native, 0, None),
+        check_offer(&request(), &native, 0, 0, None),
         Err(OfferError::LegacyInput)
     );
     let coinbase = build_tx(&[In::segwit([0; 32], u32::MAX)], &out, 0);
     assert_eq!(
-        check_offer(&request(), &coinbase, 0, None),
+        check_offer(&request(), &coinbase, 0, 0, None),
         Err(OfferError::Coinbase)
     );
     assert_eq!(
-        check_offer(&request(), &[1, 2, 3], 0, None),
+        check_offer(&request(), &[1, 2, 3], 0, 0, None),
         Err(OfferError::Malformed(TxError::Truncated))
     );
 }
@@ -273,33 +273,76 @@ fn feerate_is_checked_when_the_input_amounts_are_known() {
     let vsize = Transaction::parse(&raw).unwrap().vsize() as u64;
     // Fee such that fee * 1000 == min_feerate * vsize exactly: passes.
     let fee = vsize; // 1000 sat/kvB
-    let ok = check_offer(&request(), &raw, 0, Some(&[30_000, 20_000 + fee])).unwrap();
+    let ok = check_offer(&request(), &raw, 0, 0, Some(&[30_000, 20_000 + fee])).unwrap();
     assert_eq!(ok.feerate, Feerate::Known(1_000));
     // One satoshi less: refused.
     assert_eq!(
-        check_offer(&request(), &raw, 0, Some(&[30_000, 20_000 + fee - 1])),
+        check_offer(&request(), &raw, 0, 0, Some(&[30_000, 20_000 + fee - 1])),
         Err(OfferError::FeerateTooLow)
     );
     assert_eq!(OfferError::FeerateTooLow.ack(), AckOutcome::FeerateTooLow);
     // Inputs below outputs, wrong count, sum above MAX_MONEY.
     assert_eq!(
-        check_offer(&request(), &raw, 0, Some(&[1, 2])),
+        check_offer(&request(), &raw, 0, 0, Some(&[1, 2])),
         Err(OfferError::InputAmounts)
     );
     assert_eq!(
-        check_offer(&request(), &raw, 0, Some(&[60_000])),
+        check_offer(&request(), &raw, 0, 0, Some(&[60_000])),
         Err(OfferError::InputAmounts)
     );
     assert_eq!(
-        check_offer(&request(), &raw, 0, Some(&[MAX_MONEY, 1])),
+        check_offer(&request(), &raw, 0, 0, Some(&[MAX_MONEY, 1])),
         Err(OfferError::InputAmounts)
     );
+}
+
+/// B-M1 (Stage 0 review): an offer that nodes would refuse as non-final, by
+/// its absolute lock time against the payee's tip or by an enabled BIP-68
+/// relative lock, never passes.
+#[test]
+fn a_time_locked_or_non_final_offer_is_refused() {
+    let tip = 200;
+    let outs = [(50_000, p2wpkh(0x11).to_vec())];
+    let ins = || [In::segwit([7; 32], 1)];
+    let at = |lock: u32, seq: u32| build_tx_with(2, &ins(), &outs, lock, seq);
+    // Height lock in the future (review's case): refused; at the tip: final.
+    assert_eq!(
+        check_offer(&request(), &at(tip + 1000, 0xFFFF_FFFD), 0, tip, None),
+        Err(OfferError::NotFinal)
+    );
+    assert_eq!(
+        check_offer(&request(), &at(tip + 1, 0xFFFF_FFFD), 0, tip, None),
+        Err(OfferError::NotFinal)
+    );
+    assert!(check_offer(&request(), &at(tip, 0xFFFF_FFFD), 0, tip, None).is_ok());
+    // A time lock (at or above LOCKTIME_THRESHOLD): the payee has no median
+    // time past offline, so refused.
+    assert_eq!(
+        check_offer(&request(), &at(500_000_000, 0xFFFF_FFFD), 0, tip, None),
+        Err(OfferError::NotFinal)
+    );
+    // Every sequence SEQUENCE_FINAL: the lock time is ignored (IsFinalTx).
+    assert!(check_offer(&request(), &at(tip + 1000, 0xFFFF_FFFF), 0, tip, None).is_ok());
+    // An enabled relative lock (disable flag, bit 31, clear) on version 2:
+    // refused, even a zero-block one.
+    assert_eq!(
+        check_offer(&request(), &at(0, 10), 0, tip, None),
+        Err(OfferError::RelativeLock)
+    );
+    assert_eq!(
+        check_offer(&request(), &at(0, 0), 0, tip, None),
+        Err(OfferError::RelativeLock)
+    );
+    // BIP-68 does not apply below version 2.
+    let v1 = build_tx_with(1, &ins(), &outs, 0, 10);
+    assert!(check_offer(&request(), &v1, 0, tip, None).is_ok());
+    assert_eq!(OfferError::NotFinal.ack(), AckOutcome::Malformed);
 }
 
 proptest::proptest! {
     #[test]
     fn random_bytes_never_panic(bytes in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..400)) {
         let _ = Transaction::parse(&bytes);
-        let _ = check_offer(&request(), &bytes, 0, Some(&[1, 2, 3]));
+        let _ = check_offer(&request(), &bytes, 0, 0, Some(&[1, 2, 3]));
     }
 }

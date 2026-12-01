@@ -71,8 +71,19 @@ fn compact(out: &mut Vec<u8>, n: usize) {
 /// Serialize a transaction (BIP-144 when any input has a witness, legacy
 /// otherwise), written here independently of the crate's parser.
 pub fn build_tx(inputs: &[In], outputs: &[(u64, Vec<u8>)], lock_time: u32) -> Vec<u8> {
+    build_tx_with(2, inputs, outputs, lock_time, 0xFFFF_FFFD)
+}
+
+/// [`build_tx`] with a chosen version and one sequence for every input.
+pub fn build_tx_with(
+    version: u32,
+    inputs: &[In],
+    outputs: &[(u64, Vec<u8>)],
+    lock_time: u32,
+    sequence: u32,
+) -> Vec<u8> {
     let segwit = inputs.iter().any(|i| !i.witness.is_empty());
-    let mut out = 2u32.to_le_bytes().to_vec();
+    let mut out = version.to_le_bytes().to_vec();
     if segwit {
         out.extend_from_slice(&[0x00, 0x01]);
     }
@@ -82,7 +93,7 @@ pub fn build_tx(inputs: &[In], outputs: &[(u64, Vec<u8>)], lock_time: u32) -> Ve
         out.extend_from_slice(&i.vout.to_le_bytes());
         compact(&mut out, i.script_sig.len());
         out.extend_from_slice(&i.script_sig);
-        out.extend_from_slice(&0xFFFF_FFFDu32.to_le_bytes());
+        out.extend_from_slice(&sequence.to_le_bytes());
     }
     compact(&mut out, outputs.len());
     for (v, s) in outputs {
