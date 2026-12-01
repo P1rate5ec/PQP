@@ -50,6 +50,13 @@ class PlantedFaults(unittest.TestCase):
         names = [name[:3] for name in planted_faults.FAULTS]
         self.assertEqual(names, [f"A{n:02d}" for n in range(1, 29)])
 
+    def test_the_smoke_check_passes_only_at_exit_0(self):
+        # D-BOOT (owner's ruling of 2026-11-30): exit 3 is retired, so the
+        # baseline must be clean and any non-zero smoke exit catches a fault.
+        self.assertTrue(planted_faults.smoke_passes(0))
+        for code in (1, 2, 3, -9):
+            self.assertFalse(planted_faults.smoke_passes(code), code)
+
     def test_make_targets_exist(self):
         for target, needle in (("planted-faults", "planted_faults.py run"), ("planted-faults-check", "planted_faults.py check")):
             out = subprocess.run(["make", "-n", target], cwd=ROOT, capture_output=True, text=True)

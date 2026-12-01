@@ -225,7 +225,7 @@
       "spec": "Design T2f, O2, \u00a74; \u00a77.6 rule (a) line 602; C9O-5; R7-C9 items 4, 6",
       "spec_line": 0,
       "status": "done",
-      "test": "c9_a_refused_seal_backs_off_and_keeps_the_resync"
+      "test": "c9_a_refused_seal_backs_off_and_keeps_the_core_resync"
     },
     {
       "deps": [

@@ -224,10 +224,19 @@ fn a_capped_send_is_refused_and_its_release_is_reported() {
     assert!(delivered(&out).is_empty());
     assert!(!row(&i, fp(2)).capped());
     for t in [1, 500_000] {
-        for frame in frames(&i.tick(t)) {
-            assert_eq!(frame[0], RESYNC, "the refused body was not kept");
-        }
+        // D-BOOT (owner's ruling 2026-11-30): a tick also sends the boot's statement (one
+        // DATA frame, resent every 60 s while unacknowledged); a kept body would be a
+        // second DATA frame in one tick, and nothing else but RESYNC may go out.
+        let out = frames(&i.tick(t));
+        let others = out.iter().filter(|frame| frame[0] != RESYNC).count();
+        assert!(others <= 1, "the refused body was not kept: {out:?}");
+        assert!(out
+            .iter()
+            .all(|frame| frame[0] == RESYNC || frame[0] == DATA));
     }
+    // D-BOOT (owner's ruling 2026-11-30): the peer's acknowledgement of the boot's
+    // statement (generation 2) is played by hand, so K-09 does not refuse the send.
+    feed(&mut i, &[forged_statement_after(Role::R, 1, 2, 1, 2)]);
     let out = i.send(&fp(2), b"after the release").unwrap();
     assert_eq!(frames(&out).last().unwrap()[0], DATA);
     let again = i.send(&fp(2), b"and again").unwrap();
@@ -242,13 +251,17 @@ fn a_capped_send_is_refused_and_its_release_is_reported() {
 /// nothing and says so in `sessions()`.
 #[test]
 fn a_send_at_limit_is_refused_and_listed() {
-    let (_i, r) = pair();
+    let (i, r) = pair();
+    // D-BOOT (owner's ruling 2026-11-30): the boot's statement (generation 2) is
+    // acknowledged by hand, so that K-09 does not precede the refusal under test.
+    let ack = forged_ack(i, 2);
     let (mut r, _) = edited(r, 71, |state| {
         state.hot.send = send_at(0, MAX_BLOCK - 1);
         state.hot.send_resync.acked = MAX_BLOCK - 1;
     });
     assert_eq!(view(&r, fp(1)).ratchet, Some(RatchetState::Wait));
     assert!(row(&r, fp(1)).limit() && !row(&r, fp(1)).capped());
+    feed(&mut r, &[ack]);
     let writes = r.medium().mutations();
     assert_eq!(r.send(&fp(1), b"x"), Err(CoreError::Reject(FailureId::M10)));
     assert_eq!(r.medium().mutations(), writes);
@@ -271,6 +284,12 @@ fn a_send_at_the_epoch_limit_is_refused() {
         ratchet.own = None;
     });
     assert_eq!(rows(&r), vec![(fp(1), SessionStatus::Paired)], "{out:?}");
+    // D-BOOT (owner's ruling 2026-11-30): the boot's statement (generation 2) is
+    // acknowledged by hand, under the first entry of the receiving chain edited above
+    // (the peer's sending chain of that epoch), so that K-09 does not precede it.
+    let mut peer_chain = SendChain::restored(u32::MAX, 0, 0, Vec::new(), key(8), false, 0);
+    let ack = ack_under(peer_chain.next_entry().unwrap().0, 2);
+    feed(&mut r, &[ack]);
     let writes = r.medium().mutations();
     assert_eq!(r.send(&fp(1), b"x"), Err(CoreError::EpochLimit));
     assert_eq!(r.medium().mutations(), writes);
@@ -325,6 +344,9 @@ fn a_record_without_a_ratchet_is_not_served_and_not_deleted() {
         let genuine = frames(&r.send(&fp(1), b"r").unwrap());
         assert!(feed(&mut i, &genuine).is_empty());
         assert_eq!(i.medium().mutations(), writes, "{strip:?}");
+        // D-BOOT (owner's ruling 2026-11-30): the reboot owes the other session's
+        // statement; its peer acknowledges it before the send.
+        reopen_gates(&mut i, &mut third, fp(3), fp(1), 1_000);
         feed(&mut third, &frames(&i.send(&fp(3), b"works").unwrap()));
 
         // Still there, still refused, at the next boot.
@@ -368,7 +390,11 @@ fn a_held_boot_resync_goes_with_its_deleted_session() {
             .flat_map(|t| carriers(&i.tick(t)))
             .filter(|(peer, _)| *peer == fp(3))
             .collect();
-        assert_eq!(later.len(), usize::from(!delete));
+        // D-BOOT (owner's ruling 2026-11-30): the ticks also send the statement; of the
+        // held session one RESYNC goes out, and of a deleted one no frame at all.
+        let resyncs = later.iter().filter(|(_, frame)| frame[0] == RESYNC).count();
+        assert_eq!(resyncs, usize::from(!delete));
+        assert!(!delete || later.is_empty());
     }
 }
 

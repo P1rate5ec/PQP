@@ -106,6 +106,15 @@ pub fn carriers(outputs: &[Output]) -> Vec<(Fingerprint, Vec<u8>)> {
         .collect()
 }
 
+/// D-BOOT (owner's ruling 2026-11-30): a boot owes a statement as well as a RESYNC, and
+/// a tick sends both; the carriers that are boot or repeat RESYNCs (frame type 0x05).
+pub fn resync_carriers(outputs: &[Output]) -> Vec<(Fingerprint, Vec<u8>)> {
+    carriers(outputs)
+        .into_iter()
+        .filter(|(_, frame)| frame.first() == Some(&0x05))
+        .collect()
+}
+
 pub fn frames(outputs: &[Output]) -> Vec<Vec<u8>> {
     carriers(outputs)
         .into_iter()
@@ -223,6 +232,29 @@ pub fn complete_exchange<M1: Medium, E1: Entropy, M2: Medium, E2: Entropy>(
     (seen_i, seen_r)
 }
 
+/// D-BOOT (owner's ruling 2026-11-30): after a reboot of `a` and/or `b`, ticks at 60 s
+/// steps from `from_ms` (each step [`complete_exchange`], every frame carried both ways)
+/// until both sides may send user messages again: the rebooted side's statement is
+/// acknowledged. Returns every output of `a` and of `b`, in order.
+pub fn reopen_gates<M1: Medium, E1: Entropy, M2: Medium, E2: Entropy>(
+    a: &mut Node<M1, E1>,
+    b: &mut Node<M2, E2>,
+    peer_of_a: Fingerprint,
+    peer_of_b: Fingerprint,
+    from_ms: u64,
+) -> (Vec<Output>, Vec<Output>) {
+    let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
+    for step in 0..120u64 {
+        if a.max_user_body(&peer_of_a).is_some() && b.max_user_body(&peer_of_b).is_some() {
+            return (seen_a, seen_b);
+        }
+        let (out_a, out_b) = complete_exchange(a, b, from_ms + step * 60_000);
+        seen_a.extend(out_a);
+        seen_b.extend(out_b);
+    }
+    panic!("the gates did not reopen within two hours of ticks");
+}
+
 /// [`complete_exchange`] between one node `i` and several peers, each frame
 /// `i` releases carried to the peer it is for: `peers[k]` is `fp_of(k)`.
 pub fn complete_exchanges(
@@ -264,6 +296,19 @@ pub fn complete_exchanges(
 /// that installed the same seed), so a real sender must not send from that
 /// entry afterwards.
 pub fn forged_statement(sender: Role, i: u8, r: u8) -> Vec<u8> {
+    forged_statement_after(sender, i, r, 0, 1)
+}
+
+/// D-BOOT (owner's ruling 2026-11-30): [`forged_statement`] sealed under the sender's
+/// message entry after `used` earlier ones (the forged statements already fed), and
+/// acknowledging `ack_generation`: 2 reopens the gate of a node that has rebooted once.
+pub fn forged_statement_after(
+    sender: Role,
+    i: u8,
+    r: u8,
+    used: usize,
+    ack_generation: u32,
+) -> Vec<u8> {
     use cairn_core::caps::{encode_statement, Capabilities, Statement, APP_CAPS};
     let (mut twin, _) = boot(medium(), 77_000);
     let status = match sender {
@@ -277,12 +322,49 @@ pub fn forged_statement(sender: Role, i: u8, r: u8) -> Vec<u8> {
         .0;
     let (hot, cold) = store.load_session(0).unwrap();
     let mut state = cairn_core::codec::decode_state(&hot, &cold).unwrap();
-    let (entry, _) = state.hot.send.next_entry().unwrap();
+    let (mut entry, _) = state.hot.send.next_entry().unwrap();
+    for _ in 0..used {
+        entry = state.hot.send.next_entry().unwrap().0;
+    }
     let statement = Statement {
         version: 1,
         wants_ack: false,
         generation: 1,
-        ack_generation: 1,
+        ack_generation,
+        caps: Capabilities::of(&MESHTASTIC),
+    };
+    let mut body = vec![APP_CAPS];
+    body.extend_from_slice(&encode_statement(&statement));
+    cairn_core::seal_frame(entry, &cairn_core::Plain::Data { body }).unwrap()
+}
+
+/// D-BOOT (owner's ruling 2026-11-30): a statement the real node `peer` would send next
+/// (session slot 0), acknowledging `ack_generation`, sealed under that node's next
+/// message entry (read from its stored record; `peer` is consumed and must send nothing
+/// afterwards). Its generation and capabilities repeat the peer's own, as stated at the
+/// exchange (generation 1, the MESHTASTIC profile). It reopens the gate of a rebooted
+/// node whose boot statement states generation `ack_generation`, with no frame of the
+/// rebooted node reaching the peer.
+pub fn forged_ack(peer: N, ack_generation: u32) -> Vec<u8> {
+    let mut rng = cairn_primitives::CheckedEntropy::new(SeqEntropy { next: 79_000 });
+    let store = cairn_store::Store::boot(peer.into_medium().reboot(), &mut rng)
+        .unwrap()
+        .0;
+    let (hot, cold) = store.load_session(0).unwrap();
+    let mut state = cairn_core::codec::decode_state(&hot, &cold).unwrap();
+    let (entry, _) = state.hot.send.next_entry().unwrap();
+    ack_under(entry, ack_generation)
+}
+
+/// D-BOOT (owner's ruling 2026-11-30): the statement of [`forged_ack`] sealed under `entry`,
+/// for a test that builds the peer's chain by hand.
+pub fn ack_under(entry: cairn_core::Entry, ack_generation: u32) -> Vec<u8> {
+    use cairn_core::caps::{encode_statement, Capabilities, Statement, APP_CAPS};
+    let statement = Statement {
+        version: 1,
+        wants_ack: false,
+        generation: 1,
+        ack_generation,
         caps: Capabilities::of(&MESHTASTIC),
     };
     let mut body = vec![APP_CAPS];

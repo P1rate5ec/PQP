@@ -412,7 +412,11 @@ fn the_four_trials_are_shared_between_sessions() {
 /// returns `Ok` with no frame.
 #[test]
 fn a_send_at_turn_limit_with_a_failed_rng_is_r04() {
-    let (i, _r) = pair();
+    let (i, r) = pair();
+    // D-BOOT (owner's ruling 2026-11-30): the failed RNG cannot send a statement at the
+    // turn limit, so the peer's acknowledgement of the boot's generation (2) is played
+    // by hand, which opens the gate that would otherwise answer K-09 before R-04.
+    let ack = forged_ack(r, 2);
     let mut store = store_of(i.into_medium().reboot());
     edit_stored(&mut store, 0, |state| {
         state.hot.send = cairn_core::SendChain::restored(
@@ -430,6 +434,8 @@ fn a_send_at_turn_limit_with_a_failed_rng_is_r04() {
     failing.rng_startup_test = |_| false;
     let (mut i, _) = N::boot(store.into_medium(), SeqEntropy { next: 91 }, failing).unwrap();
     assert_eq!(view(&i, fp(2)).ratchet, Some(RatchetState::Turn));
+    feed(&mut i, &[ack]);
+    assert!(i.max_user_body(&fp(2)).is_some(), "the gate is open");
     let writes = i.medium().mutations();
     for _ in 0..2 {
         assert_eq!(i.send(&fp(2), b"x"), Err(CoreError::Reject(FailureId::R04)));
@@ -525,9 +531,10 @@ fn a_timer_that_went_back_does_not_block_a_held_boot_resync() {
         i.send(&fp(n), b"x").unwrap();
     }
     let (mut i, out) = reboot(i, 70);
-    assert_eq!(carriers(&out).len(), 1);
-    assert_eq!(carriers(&i.tick(100 * GAP_MS)).len(), 1);
-    assert_eq!(carriers(&i.tick(1)).len(), 1);
+    // D-BOOT (owner's ruling 2026-11-30): the ticks also send statements; count RESYNCs.
+    assert_eq!(resync_carriers(&out).len(), 1);
+    assert_eq!(resync_carriers(&i.tick(100 * GAP_MS)).len(), 1);
+    assert_eq!(resync_carriers(&i.tick(1)).len(), 1);
 }
 
 /// Q-10: a stored halt is mirrored into the table at the boot that finds it.
@@ -644,7 +651,9 @@ fn a_held_session_is_not_polled() {
     skip.set(None);
     let inside = i.tick(GAP_MS + GAP_MS / 2);
     assert!(carriers(&inside).is_empty(), "inside the gap: {inside:?}");
-    let after = carriers(&i.tick(10 * GAP_MS));
+    // D-BOOT (owner's ruling 2026-11-30): the tick also sends the boot's statements;
+    // the RESYNCs are the held one and the reply.
+    let after = resync_carriers(&i.tick(10 * GAP_MS));
     assert_eq!(after.len(), 2, "the held one, then the reply: {after:?}");
 }
 

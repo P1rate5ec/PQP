@@ -46,11 +46,18 @@ impl Session {
         ) {
             // R7-12: a turn holder at c = 2^32 - 1 gets `EpochLimit` from the
             // ratchet, also when no entry is left.
-            MessageGate::Spent if self.at_epoch_limit() => Ok(()),
-            MessageGate::Spent => Err(CoreError::Reject(FailureId::M10)),
-            MessageGate::Capped => Err(CoreError::Capped),
-            MessageGate::Open | MessageGate::Limit => Ok(()),
+            MessageGate::Spent if self.at_epoch_limit() => {}
+            MessageGate::Spent => return Err(CoreError::Reject(FailureId::M10)),
+            MessageGate::Capped => return Err(CoreError::Capped),
+            MessageGate::Open | MessageGate::Limit => {}
         }
+        // D-BOOT (draft §7.8.5 "After a boot"): K-09 until the peer has
+        // acknowledged the statement of this boot; after the other refusals,
+        // which leave nothing either.
+        if self.boot_owed() {
+            return Err(CoreError::Capability(CapsFailure::K09));
+        }
+        Ok(())
     }
 
     /// The next message entry is entry 0 of a block that a RESYNC has not

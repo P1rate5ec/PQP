@@ -190,6 +190,15 @@ fn cap_i(net: &mut Net, missed: usize) -> u32 {
 
 /// After the release: `count` new messages from I, each delivered once.
 fn sends_after_release(net: &mut Net, first: u32, count: u32) {
+    // D-BOOT (owner's ruling 2026-11-30): after a reboot I's sends are refused (K-09)
+    // until R has acknowledged I's boot statement, which the ticks carry once the cap
+    // is released (a statement resend every 60 s); no send is made before that.
+    if net.node(I).max_user_body(&fp(2)).is_none() {
+        let open = net.tick_until(20 * CAP_GAP_MS, |n| {
+            n.node(I).max_user_body(&fp(2)).is_some()
+        });
+        assert!(open.is_some(), "the gate reopened by tick alone");
+    }
     for n in first..first + count {
         net.send(I, &body(n)).expect("I sends after the release");
     }

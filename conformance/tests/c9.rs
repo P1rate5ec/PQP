@@ -121,8 +121,8 @@ fn c9_power_loss_inside_cancel_not_sent_and_first_open() {
 }
 
 #[test]
-fn c9_a_refused_seal_backs_off_and_keeps_the_resync() {
-    units::c9_a_refused_seal_backs_off_and_keeps_the_resync()
+fn c9_a_refused_seal_backs_off_and_keeps_the_core_resync() {
+    units::c9_a_refused_seal_backs_off_and_keeps_the_core_resync()
 }
 
 #[test]

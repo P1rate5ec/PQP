@@ -73,6 +73,8 @@ fn review_plan_audit_no_never_accepted_cell_at_the_end() {
 /// S1B-6 fixes (branch `pqp/s1-u1-fixes`, the class decided at the first
 /// re-offer after the reboot): F1 uncaught on 49 seeds and F3 on none, with no
 /// seed where an uncaught fault delivers fewer messages or holds another cell.
+/// D-BOOT (owner's ruling 2026-11-30): re-pinned from 49 to 48 uncaught F1
+/// seeds, the traffic having changed; F3 stays on none.
 #[test]
 fn review_uncaught_f1_and_f3_seeds() {
     use cairn_accept::{run_mailbox_faulted, MailboxFault};
@@ -108,5 +110,5 @@ fn review_uncaught_f1_and_f3_seeds() {
         }
     }
     eprintln!("uncaught (count, fewer delivered, extra held): F1 {:?}, F3 {:?}; extra-held seeds {extra_seeds:?}", tally[0], tally[1]);
-    assert_eq!(tally, [(49, 0, 0), (0, 0, 0)]);
+    assert_eq!(tally, [(48, 0, 0), (0, 0, 0)]);
 }

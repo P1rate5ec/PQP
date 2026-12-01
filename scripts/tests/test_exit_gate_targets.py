@@ -24,7 +24,7 @@ class ExitGateTargets(unittest.TestCase):
         for cell in ("1000000:20:independent", "2000000:20:bursty", "3000000:40:independent", "4000000:40:bursty"):
             self.assertIn(cell, text)
         self.assertIn("--conversations 10000", text)
-        # The judgment: any non-zero cell fails the run, 3 included.
+        # The judgment: any non-zero cell fails the run.
         self.assertIn("-ne 0", text)
 
     def test_accept_10k_takes_the_machine_lock_per_cell_when_asked(self):

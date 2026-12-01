@@ -135,10 +135,13 @@ fn fails_with_a_deleted_cell(seeds: &[u64], fault: MailboxFault) {
 /// Planted fault: the client sends DELETE for a page before it offers it. It
 /// bites when a power loss falls inside a receive: the frame is lost, its cell
 /// is gone and it was never accepted. These are the first seeds of 1..=200 at
-/// which it does (found by running them; 147 of the 200 fail).
+/// which it does (found by running them; 147 of the 200 fail). D-BOOT
+/// (owner's ruling 2026-11-30): the traffic changed and seed 8 no longer shows
+/// the fault; it is re-planted on seed 9, the next seed where it does (the
+/// first six are now 1, 3, 4, 5, 6 and 9).
 #[test]
 fn deleting_before_the_commit_fails_the_cell() {
-    fails_with_a_deleted_cell(&[1, 3, 4, 5, 6, 8], MailboxFault::DeleteBeforeCommit);
+    fails_with_a_deleted_cell(&[1, 3, 4, 5, 6, 9], MailboxFault::DeleteBeforeCommit);
 }
 
 /// Planted fault: the client deletes on `NoTag` and `Kept` as if on `Accepted`.

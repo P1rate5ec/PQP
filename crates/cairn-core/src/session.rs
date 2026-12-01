@@ -131,6 +131,9 @@ pub struct Session {
     windows: Vec<sync::Window>,
     /// Line 606, R7-24: RAM only, restarts at boot.
     limiter: ReplyLimiter,
+    /// D-BOOT, R1D (draft §7.8.5 "After a boot"): line 606's pacing of the
+    /// repeated boot RESYNC. RAM only, restarts at boot.
+    boot_again: ReplyLimiter,
     now_ms: u64,
     /// The ratchet changed the cold state since the last commit that wrote
     /// the cold record: the next commit writes it with the hot record. RAM
@@ -194,6 +197,7 @@ impl Session {
             deferred: 0,
             windows: Vec::new(),
             limiter: ReplyLimiter::new(),
+            boot_again: ReplyLimiter::new(),
             now_ms: 0,
             cold_dirty: false,
             caps: statement::CapsRam::default(),

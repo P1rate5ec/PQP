@@ -29,6 +29,12 @@ impl Session {
     /// not decode or fail the cross-record checks. No session is created and
     /// nothing is written. `Reject(M08)` or `Store(e)` when the commit of the
     /// boot RESYNC fails; nothing is released.
+    ///
+    /// D-BOOT: this load does not apply the boot gate of draft §7.8.5 "After
+    /// a boot" (sends refused after a boot until the peer acknowledges a
+    /// statement made after it): it is for the oracle (the conformance
+    /// package) and the node's internals. The node loads its sessions through
+    /// `load_served`, which applies it (the lead's ruling of 2026-11-30).
     pub fn load<M: Medium, E: Entropy>(
         store: &mut Store<M>,
         index: u8,
@@ -37,7 +43,7 @@ impl Session {
         audit: &mut dyn Audit,
         _rng: Option<&mut CheckedEntropy<E>>,
     ) -> Result<(Session, Released), CoreError> {
-        Self::load_checked::<M, E>(store, index, profile, audit, |_| true)
+        Self::load_checked::<M, E>(store, index, profile, audit, false, |_| true)
     }
 
     /// [`Session::load`] for the node: the records must also name `peer` and
@@ -48,6 +54,7 @@ impl Session {
     ///
     /// # Errors
     /// As [`Session::load`]; `Reject(S02)` for records that fail these checks.
+    /// Applies the D-BOOT boot gate (draft §7.8.5 "After a boot").
     pub(crate) fn load_served<M: Medium, E: Entropy>(
         store: &mut Store<M>,
         index: u8,
@@ -55,7 +62,7 @@ impl Session {
         profile: Profile,
         audit: &mut dyn Audit,
     ) -> Result<(Session, Released), CoreError> {
-        Self::load_checked::<M, E>(store, index, profile, audit, |cold| {
+        Self::load_checked::<M, E>(store, index, profile, audit, true, |cold| {
             peer_of(cold) == *peer && cold.ratchet.is_some() && cold.braid.is_some()
         })
     }
@@ -65,6 +72,7 @@ impl Session {
         index: u8,
         profile: Profile,
         audit: &mut dyn Audit,
+        boot_gate: bool,
         served: impl FnOnce(&ColdState) -> bool,
     ) -> Result<(Session, Released), CoreError> {
         let (hot, cold) = commit::read_records(store, index)?;
@@ -88,7 +96,7 @@ impl Session {
         session.put_loaded_body(held);
         session.boot()?;
         // R7-C8: a changed profile is stated as the next generation.
-        session.restate_at_load();
+        session.restate_at_load(boot_gate);
         let mut released = Released::default();
         if session.halted() {
             released.notices.push(Notice::HaltedAtLoad);

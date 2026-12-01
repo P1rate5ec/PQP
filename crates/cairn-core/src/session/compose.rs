@@ -148,10 +148,18 @@ impl Session {
         let rules = rules | self.deferred;
         let owed = self.with_capped_bit(rules);
         if owed == 0 && !self.capped_now() {
-            return Ok(Released::default());
+            // D-BOOT, R1D (draft §7.8.5 "After a boot").
+            return Ok(Released {
+                frames: self.boot_resync_again(),
+                ..Released::default()
+            });
         }
         let decision = self.decide_now(owed, DecisionPoint::Poll);
-        let frames = self.release_decision::<M, E>(store, decision, audit)?;
+        let mut frames = self.release_decision::<M, E>(store, decision, audit)?;
+        if frames.is_empty() {
+            // D-BOOT, R1D: nothing else released (never while capped).
+            frames = self.boot_resync_again();
+        }
         #[cfg(feature = "test-hooks")]
         {
             self.deferred = 0;

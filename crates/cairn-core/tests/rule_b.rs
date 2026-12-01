@@ -26,7 +26,9 @@
 mod m2_support;
 mod node_support;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+
+use cairn_core::{CapsFailure, CoreError};
 
 #[cfg(feature = "test-hooks")]
 use cairn_core::{resync_entry, NoAudit, Session};
@@ -310,7 +312,14 @@ fn round(i: &mut node_support::N, r: &mut node_support::N, n: usize, log: &mut L
     use node_support::{delivered, fp, frames};
     i_sends(i, r, format!("i{n}").as_bytes(), log);
     let body_r = format!("r{n}").into_bytes();
-    let out = r.send(&fp(1), &body_r).expect("R sends");
+    // D-BOOT (owner's ruling 2026-11-30): after R's reboot its send is refused (K-09)
+    // until I has acknowledged R's statement; a refused send releases nothing and
+    // delivers nothing, which is the same as a message lost for the bound below.
+    let out = match r.send(&fp(1), &body_r) {
+        Ok(out) => out,
+        Err(CoreError::Capability(CapsFailure::K09)) => Vec::new(),
+        Err(other) => panic!("R sends: {other:?}"),
+    };
     let mut now = Vec::new();
     for frame in frames(&out) {
         log.sealed_by_r.push(frame.clone());
@@ -321,6 +330,41 @@ fn round(i: &mut node_support::N, r: &mut node_support::N, n: usize, log: &mut L
     let ok = now.contains(&body_r);
     log.got_at_i.extend(now);
     ok
+}
+
+/// D-BOOT (owner's ruling 2026-11-30): both nodes tick at `t` and every frame is carried
+/// both ways (the statements, and the boot RESYNC repeated byte for byte while the boot
+/// is unacknowledged); everything is logged like the frames of `round`.
+fn tick_both(i: &mut node_support::N, r: &mut node_support::N, t: u64, log: &mut Log) {
+    use node_support::{delivered, frames};
+    for r_ticks in [true, false] {
+        let out = if r_ticks { r.tick(t) } else { i.tick(t) };
+        let mut queue: Vec<(bool, Vec<u8>)> = frames(&out)
+            .into_iter()
+            .map(|frame| (r_ticks, frame))
+            .collect();
+        while !queue.is_empty() {
+            let (from_r, frame) = queue.remove(0);
+            if from_r {
+                log.sealed_by_r.push(frame.clone());
+            } else {
+                log.sealed_by_i.push(frame.clone());
+            }
+            let out = if from_r {
+                i.on_carrier(&frame)
+            } else {
+                r.on_carrier(&frame)
+            };
+            for (_, body) in delivered(&out) {
+                if from_r {
+                    log.got_at_i.push(body);
+                } else {
+                    log.got_at_r.push(body);
+                }
+            }
+            queue.extend(frames(&out).into_iter().map(|frame| (!from_r, frame)));
+        }
+    }
 }
 
 /// 32 rounds: R has used every entry of its block 0 and I holds b = 0 for R.
@@ -341,7 +385,26 @@ fn at_end_of_r_block_0(frozen: bool) -> (node_support::N, node_support::N, Log) 
         log.sealed_by_i.extend(frames(&out));
         assert!(node_support::delivered(&node_support::feed(&mut r, &frames(&out))).is_empty());
     }
-    for n in 0..BLOCK - 1 {
+    // D-BOOT (owner's ruling 2026-11-30): I's boot owes a statement and I's sends are
+    // refused (K-09) until R acknowledges it; R's answer takes entries of its block 0,
+    // so the rounds below use that many fewer.
+    let mut rounds = BLOCK - 1;
+    if frozen {
+        let (seen_i, seen_r) = node_support::reopen_gates(
+            &mut i,
+            &mut r,
+            node_support::fp(2),
+            node_support::fp(1),
+            1_000,
+        );
+        log.sealed_by_i.extend(frames(&seen_i));
+        log.sealed_by_r.extend(frames(&seen_r));
+        rounds -= frames(&seen_r)
+            .iter()
+            .filter(|frame| frame[0] != 0x05)
+            .count();
+    }
+    for n in 0..rounds {
         assert!(round(&mut i, &mut r, n, &mut log), "round {n}");
     }
     (i, r, log)
@@ -396,9 +459,28 @@ fn heal_after_a_lost_boot_resync(frozen: bool) -> usize {
         let boot = frames(&out);
         assert_eq!(boot.len(), 1, "k {k}: one boot RESYNC (rule (a))");
         log.sealed_by_r.extend(boot);
+        // D-BOOT (owner's ruling 2026-11-30): R's statement after the lost boot RESYNC,
+        // carried to I once: where R resumed beyond I's look-ahead (the cut) I cannot
+        // open it, so no acknowledgement returns and R's gate stays shut.
+        let at_r = log.sealed_by_r.len();
+        let at_got = log.got_at_i.len() + log.got_at_r.len();
+        tick_both(&mut i, &mut r, 1, &mut log);
+        let statement = log.sealed_by_r.len() > at_r;
+        assert!(
+            statement,
+            "k {k}: R's statement is released at its first tick"
+        );
+        assert_eq!(log.got_at_i.len() + log.got_at_r.len(), at_got, "k {k}");
+        if r.max_user_body(&fp(1)).is_none() {
+            cut += 1;
+        }
+        let initial = log.got_at_r.len();
         let mut first_delivered: Option<usize> = None;
         let total = HEAL_ROUNDS + 64;
         for n in 1..=total {
+            // D-BOOT (owner's ruling 2026-11-30): ten seconds a round; the repeated boot
+            // RESYNC (60 s) and the statements heal what the lost one left.
+            tick_both(&mut i, &mut r, 1 + 10_000 * n as u64, &mut log);
             let ok = round(&mut i, &mut r, 1_000 + n, &mut log);
             match (first_delivered, ok) {
                 (None, true) => first_delivered = Some(n),
@@ -415,18 +497,18 @@ fn heal_after_a_lost_boot_resync(frozen: bool) -> usize {
             "k {k}: heal in round {first}, bound {} (rules (b) and (g))",
             HEAL_ROUNDS + 1
         );
-        if first > 1 {
-            cut += 1;
-        }
-        // No entry sealed twice: every released frame's tag is distinct (no
-        // side is capped, so no RESYNC is retransmitted in this run).
+        // No entry sealed twice: one tag, one frame. D-BOOT (owner's ruling 2026-11-30):
+        // the boot RESYNC is repeated byte for byte while the boot is unacknowledged, so
+        // the same frame may be released again; two different frames never share a tag.
         for (side, sealed) in [("I", &log.sealed_by_i), ("R", &log.sealed_by_r)] {
-            let tags: BTreeSet<&[u8]> = sealed.iter().map(|frame| &frame[1..5]).collect();
-            assert_eq!(
-                tags.len(),
-                sealed.len(),
-                "k {k}: {side} sealed an entry twice"
-            );
+            let mut by_tag: HashMap<&[u8], &Vec<u8>> = HashMap::new();
+            for frame in sealed {
+                let old = by_tag.insert(&frame[1..5], frame);
+                assert!(
+                    old.is_none_or(|old| old == frame),
+                    "k {k}: {side} sealed an entry twice"
+                );
+            }
         }
         for (side, got) in [("I", &log.got_at_i), ("R", &log.got_at_r)] {
             let unique: BTreeSet<&Vec<u8>> = got.iter().collect();
@@ -439,7 +521,7 @@ fn heal_after_a_lost_boot_resync(frozen: bool) -> usize {
         assert!(!log.got_at_i.contains(&b"lost".to_vec()), "k {k}");
         assert_eq!(
             log.got_at_r.len(),
-            BLOCK - 1 + total,
+            initial + total,
             "k {k}: every I message"
         );
     }

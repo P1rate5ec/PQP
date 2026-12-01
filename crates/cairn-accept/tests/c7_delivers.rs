@@ -7,7 +7,7 @@
 //! frame is overtaken is a violation here (M7FR-3).
 #![forbid(unsafe_code)]
 
-use cairn_accept::{generate, run, Cell, UnreadClass, Violation};
+use cairn_accept::{generate, run, Cell, Violation};
 
 fn violations(seed: u64, loss_pct: u32, bursty: bool) -> Vec<Violation> {
     run(&generate(seed, Cell { loss_pct, bursty }), false).violations
@@ -40,9 +40,9 @@ fn seed_4008_delivers_under_strict() {
 /// `make accept-smoke` whose base seed the seed belongs to. No class excuses a
 /// failure here.
 ///
-/// Expected failure of the open silent-loss finding: seed 4050 holds exactly
-/// its never-read entries (I, 2 messages) and so does not deliver every
-/// message; every other seed holds no violation.
+/// D-BOOT (owner's ruling 2026-11-30): seed 4050 used to hold two never-read
+/// messages (the lost boot RESYNC's silent loss); the repeated boot RESYNC
+/// closed that, so now every seed here, 4050 included, holds no violation.
 ///
 /// Measured by the oracle writer on 2026-11-26 (see
 /// `stages/02_build/loop/c7/progress.md`): with the C7 window in place, A03
@@ -64,18 +64,9 @@ fn seeds_of_faults_a03_and_a16_deliver_under_strict() {
                 (base..base + 200).contains(&seed),
                 "seed {seed} in cell {base}"
             );
-            let want = if seed == 4050 {
-                vec![Violation::ArrivedUnread {
-                    from: 0,
-                    class: UnreadClass::DeadDirection,
-                    count: 2,
-                }]
-            } else {
-                Vec::new()
-            };
             assert_eq!(
                 violations(seed, loss, bursty),
-                want,
+                Vec::<Violation>::new(),
                 "seed {seed}, loss {loss} %, bursty {bursty}"
             );
         }

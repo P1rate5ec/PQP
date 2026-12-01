@@ -5,7 +5,7 @@
 use cairn_accept::scenario::Step;
 use cairn_accept::{
     generate, generate_capped, generate_lost_boot_resync, run, run_strict, Cell, Event, Scenario,
-    UnreadClass, Violation,
+    Violation,
 };
 
 fn cell(loss_pct: u32, bursty: bool) -> Cell {
@@ -41,79 +41,57 @@ fn text(body: &[u8]) -> String {
         .to_string()
 }
 
-/// Pins the figures on the status page, one conversation at a time, by side
-/// and class: the four conversations at 40% bursty loss (165 in all), the two
-/// at 20% bursty (25) and the one at 20% independent.
+/// The figures on the status page, one conversation at a time: the four
+/// conversations at 40% bursty loss (165 never-read messages in all), the two
+/// at 20% bursty (25) and the one at 20% independent (1). D-BOOT (owner's
+/// ruling 2026-11-30): the repeated boot RESYNC removed every one of those
+/// losses, so each of the seven conversations is now clean: no violation, and
+/// no message that arrived and was never read.
 #[test]
 fn the_published_figures_per_seed() {
-    let dead = |from, count| (from, UnreadClass::DeadDirection, count);
-    let over = |from| (from, UnreadClass::OvertakenResync, 1);
     let cases = [
-        (4011, cell(40, true), vec![dead(0, 64), over(0)]),
-        (4016, cell(40, true), vec![dead(0, 29)]),
-        (4020, cell(40, true), vec![dead(0, 56), over(0)]),
-        (4021, cell(40, true), vec![dead(1, 14)]),
-        (2018, cell(20, true), vec![dead(1, 9)]),
-        (2027, cell(20, true), vec![dead(1, 16)]),
-        (1045, cell(20, false), vec![over(1)]),
+        (4011, cell(40, true)),
+        (4016, cell(40, true)),
+        (4020, cell(40, true)),
+        (4021, cell(40, true)),
+        (2018, cell(20, true)),
+        (2027, cell(20, true)),
+        (1045, cell(20, false)),
     ];
-    for (seed, cell, want) in cases {
+    for (seed, cell) in cases {
         let outcome = run(&generate(seed, cell), false);
-        let want: Vec<Violation> = want
-            .into_iter()
-            .map(|(from, class, count)| Violation::ArrivedUnread { from, class, count })
-            .collect();
-        assert_eq!(outcome.violations, want, "seed {seed}");
-        let total: usize = unread_violations(&want).iter().map(|v| v.1).sum();
-        assert_eq!(outcome.stats.arrived_unread, total, "seed {seed}");
+        assert_eq!(outcome.violations, vec![], "seed {seed}");
+        assert_eq!(outcome.stats.arrived_unread, 0, "seed {seed}");
     }
 }
 
-/// Pins what the one message of seed 1045 is, as traced. It is not a lost
-/// boot RESYNC: R's second boot RESYNC (block 2) and the message R#0003 are in
-/// flight together, the message is handed to I first and is not opened, I
-/// opens the RESYNC next, and R's next message is delivered.
+/// Seed 1045 used to hold one message, R#0003, that overtook R's second boot
+/// RESYNC (block 2): it was handed to I first and not opened, I opened the
+/// RESYNC next, and R#0004 was delivered. D-BOOT (owner's ruling 2026-11-30):
+/// the boot RESYNC is repeated and R's sends are refused until I acknowledges
+/// the statement, so R#0003 is no longer accepted ahead of its RESYNC. Pins
+/// that the conversation is clean (no never-read message) and R#0003 is not
+/// accepted.
 #[test]
 fn seed_1045_is_a_message_that_overtook_its_boot_resync() {
     let outcome = run(&generate(1045, cell(20, false)), false);
     let events = &outcome.events;
-    let at = events
-        .iter()
-        .position(|e| matches!(e, Event::Sent { from: 1, body } if text(body) == "R#0003"))
-        .expect("R#0003 accepted");
-    assert!(
-        events[..at].iter().rev().any(|e| matches!(
-            e,
-            Event::ResyncSealed {
-                node: 1,
-                block: 2,
-                ..
-            }
-        )),
-        "R sealed the RESYNC for block 2 before the message"
-    );
-    // I's calls after the send: the first opens nothing, the second the RESYNC.
-    let calls: Vec<Option<bool>> = events[at..]
-        .split(|e| matches!(e, Event::Call { .. }))
-        .skip(1)
-        .take(2)
-        .map(|inside| {
-            inside.iter().find_map(|e| match e {
-                Event::Opened {
-                    node: 0, resync, ..
-                } => Some(*resync),
-                _ => None,
-            })
-        })
-        .collect();
-    assert_eq!(calls, vec![None, Some(true)]);
-    let delivered = |name: &str| {
+    assert_eq!(outcome.violations, vec![]);
+    assert_eq!(outcome.stats.arrived_unread, 0);
+    // R#0003 is no longer accepted ahead of its RESYNC, and R's direction
+    // is not dead (a later message of R is delivered).
+    let accepted = |name: &str| {
         events
             .iter()
-            .any(|e| matches!(e, Event::Delivered { to: 0, body } if text(body) == name))
+            .any(|e| matches!(e, Event::Sent { from: 1, body } if text(body) == name))
     };
-    assert!(!delivered("R#0003"));
-    assert!(delivered("R#0004"), "the direction is not dead");
+    assert!(!accepted("R#0003"));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Delivered { to: 0, .. })),
+        "the direction is not dead"
+    );
 }
 
 /// A message whose frame meets a power cut in its receipt is lost and is not
@@ -159,8 +137,13 @@ fn duplicates_of_delivered_messages_are_not_counted() {
     assert_eq!(outcome.stats.arrived_unread, 0);
 }
 
-/// Both directions lose a boot RESYNC: `run_strict` gives side 0 first, then
-/// side 1, and the two counts add up to the stats field.
+/// Both directions lose a boot RESYNC. D-BOOT (owner's ruling 2026-11-30):
+/// this used to leave never-read messages from both sides, which `run_strict`
+/// listed side 0 first, then side 1. The repeated boot RESYNC heals both
+/// losses, so the premise of the ordering can no longer be planted here (the
+/// order of two `ArrivedUnread` violations is fixed by the one loop in
+/// `run_strict`). Pins that both directions now report nothing and count
+/// nothing.
 #[test]
 fn run_strict_orders_side_zero_first() {
     let mut steps = vec![send(0), send(1), send(0), send(1)];
@@ -176,13 +159,8 @@ fn run_strict_orders_side_zero_first() {
         steps.extend((0..6).map(|_| send(side)));
     }
     let outcome = run_strict(&lossless(33, steps), false);
-    let got = unread_violations(&outcome.violations);
-    assert_eq!(
-        got.iter().map(|v| v.0).collect::<Vec<_>>(),
-        vec![0, 1],
-        "{got:?}"
-    );
-    assert_eq!(got[0].1 + got[1].1, outcome.stats.arrived_unread);
+    assert_eq!(unread_violations(&outcome.violations), vec![]);
+    assert_eq!(outcome.stats.arrived_unread, 0);
 }
 
 /// `run_strict` returns what `run` returns: the same events, log, stats, held
@@ -275,8 +253,12 @@ fn a_step_reboot_is_not_a_power_loss_while_a_fault_is_armed() {
     );
 
     // The boot's own writes pass the planned index: the fault stays armed and
-    // strikes at the next write, inside the steps, cutting one receipt. It is
-    // not the step itself that is counted.
+    // strikes at a later write, inside the steps, cutting one receipt. It is
+    // not the step itself that is counted. D-BOOT (owner's ruling 2026-11-30):
+    // the boot now also writes the repeated RESYNC and the statement, so the
+    // planned index moved from 0 to 12, the first at which the strike falls
+    // in a receipt (at 0 to 11 it falls in the boot's own writes and cuts
+    // nothing).
     let near = lossless(
         34,
         vec![
@@ -284,7 +266,7 @@ fn a_step_reboot_is_not_a_power_loss_while_a_fault_is_armed() {
             send(1),
             Step::PowerLoss {
                 side: 1,
-                after: 0,
+                after: 12,
                 torn: false,
             },
             reboot(),

@@ -92,6 +92,12 @@ fn send_outputs_only_after_commit() {
             released.add(&frames(&boot_out), &context);
             let mut bodies = delivered(&feed(&mut r, &frames(&boot_out)));
             bodies.extend(delivered(&feed(&mut r, &probe_frames)));
+            // D-BOOT (owner's ruling 2026-11-30): the reboot owes a statement; user sends
+            // are refused (K-09) until the peer has acknowledged it. Every frame of the
+            // exchange is one more frame released (one entry, one frame) and read.
+            let (seen_i, seen_r) = reopen_gates(&mut i, &mut r, fp(2), fp(1), 1_000);
+            released.add(&frames(&seen_i), &context);
+            bodies.extend(delivered(&seen_r));
             for n in 0..40u8 {
                 let out = i.send(&fp(2), &[n]).unwrap();
                 released.add(&frames(&out), &context);
@@ -176,7 +182,24 @@ fn converse(fail: Option<(usize, u64)>) -> (Vec<(Fingerprint, Vec<u8>)>, u64) {
         sent[side].extend(frames(&out));
         let got = feed(nodes[1 - side].as_mut().unwrap(), &frames(&out));
         bodies.extend(delivered(&got));
-        store_failed(&got)
+        let failed = store_failed(&got);
+        // D-BOOT (owner's ruling 2026-11-30): the reboot owes a statement and user sends
+        // are refused (K-09) until the peer has acknowledged it; the frames of that
+        // exchange are released frames too (one entry, one frame) and may be replayed.
+        let (a, b) = nodes.split_at_mut(1);
+        let (seen_a, seen_b) = reopen_gates(
+            a[0].as_mut().unwrap(),
+            b[0].as_mut().unwrap(),
+            ids[1],
+            ids[0],
+            1_000,
+        );
+        for (k, seen) in [seen_a, seen_b].iter().enumerate() {
+            released[k].add(&frames(seen), &context);
+            sent[k].extend(frames(seen));
+            bodies.extend(delivered(seen));
+        }
+        failed
     };
     for m in 0..MESSAGES {
         let side = usize::from(m % 2);
@@ -240,6 +263,20 @@ fn converse(fail: Option<(usize, u64)>) -> (Vec<(Fingerprint, Vec<u8>)>, u64) {
     // first, messages each way are delivered again within `HEAL_ROUNDS + 1`
     // rounds, and from then on every one. A message either delivers exactly
     // its own body from its sender or nothing, and no entry is used twice.
+    // D-BOOT (owner's ruling 2026-11-30): both sides rebooted, so sends are refused
+    // (K-09) until each boot's statement is acknowledged; the boot RESYNC is repeated
+    // meanwhile (R1D), which heals a side beyond the look-ahead before the rounds begin.
+    let (a, b) = nodes.split_at_mut(1);
+    let (seen_a, seen_b) = reopen_gates(
+        a[0].as_mut().unwrap(),
+        b[0].as_mut().unwrap(),
+        ids[1],
+        ids[0],
+        1_000,
+    );
+    for (k, seen) in [seen_a, seen_b].iter().enumerate() {
+        released[k].add(&frames(seen), &context);
+    }
     let mut healed = [None, None];
     for n in 1..=HEAL_ROUNDS + 1 {
         for side in 0..2 {

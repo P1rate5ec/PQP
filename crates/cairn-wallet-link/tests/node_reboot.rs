@@ -76,6 +76,37 @@ fn to_wallet(
     got
 }
 
+/// D-BOOT (owner's ruling 2026-11-30, item 1): after a node booted, its
+/// sends are refused (K-09) until its peer acknowledges its statement of the
+/// boot. Both nodes tick, 60 s apart, every frame carried both ways, until
+/// `booted`'s gate towards `peer` is open again. Statements deliver no body.
+fn open_gate_after_boot(booted: &mut N, peer: &[u8; 32], other: &mut N, now: &mut u64) {
+    for _ in 0..8 {
+        if booted.max_user_body(peer).is_some() {
+            return;
+        }
+        *now += 60_000;
+        let mut to_other = carriers(&booted.tick(*now));
+        for _ in 0..16 {
+            let mut back = Vec::new();
+            for frame in core::mem::take(&mut to_other) {
+                back.extend(carriers(&other.on_carrier(&frame)));
+            }
+            back.extend(carriers(&other.tick(*now)));
+            for frame in back {
+                to_other.extend(carriers(&booted.on_carrier(&frame)));
+            }
+            if to_other.is_empty() {
+                break;
+            }
+        }
+    }
+    assert!(
+        booted.max_user_body(peer).is_some(),
+        "the gate did not open"
+    );
+}
+
 #[test]
 fn a_signer_reboot_shows_the_request_again_and_signs_only_on_a_fresh_confirm() {
     let (mut wn, mut sn, _, _) = pair();
@@ -133,6 +164,7 @@ fn a_signer_reboot_shows_the_request_again_and_signs_only_on_a_fresh_confirm() {
     )
     .unwrap();
     to_wallet(&mut wn, &mut wallet, carriers(&boot), now);
+    open_gate_after_boot(&mut sn, &fp(1), &mut wn, &mut now);
     let mut signer = signer_for(&sn);
     assert_eq!(signer.state(), State::Idle);
 

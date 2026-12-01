@@ -21,13 +21,12 @@ directory WORK/target is kept between runs), runs the gate on the clean tree (A0
 the baseline), then for each fault: apply it, run the gate's checks in order and stop at
 the first that fails (CAUGHT by that check), restore the files. The checks:
 
-  smoke        `accept --suite smoke` (release binary). It fails on exit 1 or any other
-               code but 0 and 3; 3 is the open silent-loss ruling, which the baseline
-               may show, so a fault is caught only by a code the baseline cannot give.
+  smoke        `accept --suite smoke` (release binary). It fails on any code but 0
+               (D-BOOT, the owner's ruling of 2026-11-30, retired the outcome exit 3).
   core         `cargo test -p cairn-core --features pairing,test-hooks --locked`.
   conformance  `scripts/conformance_done.py` (the frozen oracles' done units).
 
-The baseline must pass every check (smoke at 0 or 3), or the run is invalid. Exit 0 only
+The baseline must pass every check (smoke at 0), or the run is invalid. Exit 0 only
 when the baseline is clean and every fault is CAUGHT; 1 otherwise; 2 on usage. Every
 cargo command runs with CARGO_BUILD_JOBS=2 and RUST_TEST_THREADS=2 unless the caller set
 them. Run it under the machine lock, one hold:
@@ -151,6 +150,11 @@ def run_cmd(args: list[str], cwd: pathlib.Path, env: dict[str, str], log: pathli
         return subprocess.run(args, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT).returncode
 
 
+def smoke_passes(code: int) -> bool:
+    """The smoke check passes only at exit 0: every suite exits 0 or 1 (D-BOOT)."""
+    return code == 0
+
+
 def gate(tree: pathlib.Path, env: dict[str, str], logs: pathlib.Path, tag: str) -> tuple[str | None, str]:
     """Runs the checks in order. Returns (the first check that failed, or None, detail)."""
     target = pathlib.Path(env["CARGO_TARGET_DIR"])
@@ -158,7 +162,7 @@ def gate(tree: pathlib.Path, env: dict[str, str], logs: pathlib.Path, tag: str) 
     if build != 0:
         return "build", f"accept build exit {build}"
     smoke = run_cmd([str(target / "release" / "accept"), "--suite", "smoke"], tree, env, logs / f"{tag}_smoke.log")
-    if smoke not in (0, 3):
+    if not smoke_passes(smoke):
         return "smoke", f"accept --suite smoke exit {smoke}"
     core = run_cmd(["cargo", "test", "-p", "cairn-core", "--features", "pairing,test-hooks", "--locked"], tree, env, logs / f"{tag}_core.log")
     if core != 0:

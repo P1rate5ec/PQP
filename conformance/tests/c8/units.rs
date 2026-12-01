@@ -1221,6 +1221,14 @@ pub fn c8_older_statement_is_refused() {
     s.limit_is(limit, "after the conflicting statement");
 
     s.reboot();
+    // D-BOOT (owner's ruling 2026-11-30): sends wait for R's acknowledgement
+    // of I's boot generation 2; R's generation 2 again, acknowledging it.
+    s.gated("after the reboot, before the acknowledgement");
+    let (_, out) = s.feed_stmt(&Stmt {
+        ack_generation: 2,
+        ..k.stmt(2, with_body(400))
+    });
+    s.assert_accepted(&out, "generation 2 again, acknowledging I's 2");
     s.limit_is(limit, "after the reboot");
     let (_, out) = s.feed_stmt(&k.stmt(1, with_body(300)));
     s.assert_refused_as(&out, "K03", "generation 1 after the reboot");
@@ -1302,7 +1310,18 @@ pub fn c8_statement_survives_reboot() {
     for side in [Side::I, Side::R] {
         let what = format!("after a reboot of {side:?}");
         let profile = w.profiles[ix(side)];
+        let boot_mark = w.sent[ix(side)].len();
         w.reboot(side, profile);
+        // D-BOOT (owner's ruling 2026-11-30): the boot states generation 2
+        // with the same fields; sends wait for its acknowledgement.
+        w.gated(side, &what);
+        w.pump();
+        let caps = w.k.caps_of(&profile);
+        let restated = w.statements_since(side, boot_mark);
+        assert!(!restated.is_empty(), "{what}: the boot restates");
+        for stmt in &restated {
+            assert_eq!((stmt.generation, stmt.caps), (2, caps), "{what}");
+        }
         for s in [Side::I, Side::R] {
             w.refused(s, limit + 1, &what);
             w.delivered(s, limit, &what);
@@ -1329,7 +1348,8 @@ pub fn c8_statement_survives_reboot() {
         "R restates after booting with a new profile"
     );
     for stmt in &restated {
-        assert_eq!(stmt.generation, 2, "the restatement is generation 2");
+        // D-BOOT: R's earlier reboot stated 2; this one states 3.
+        assert_eq!(stmt.generation, 3, "the restatement is generation 3");
         assert_eq!(stmt.caps, mesh, "it states the new profile");
     }
     let limit = w.k.limit(&fast, &mesh);
@@ -2108,18 +2128,25 @@ pub fn c8_acknowledged_rollback_moves_own_generation() {
     s.assert_accepted(&out, "R's resend, still acknowledging 5: shown once only");
 
     s.reboot();
+    // D-BOOT (owner's ruling 2026-11-30): the boot states the generation
+    // after the kept 6, with the same fields, and sends wait for it.
+    let seven = Stmt {
+        generation: 7,
+        ..six
+    };
     let out = s.node().tick(1);
     assert_eq!(
         released(&k, &s.own, &out),
-        vec![six],
-        "after a reboot I states generation 6 again, neither 1 nor 7"
+        vec![seven],
+        "after a reboot I states generation 7: 6 was kept, neither 1 nor 6 again"
     );
-    s.limit_is(k.limit(&own, &wide), "R's fields survive the reboot");
+    s.gated("after the reboot, before R acknowledges 7");
     let (_, out) = s.feed_stmt(&Stmt {
-        ack_generation: 6,
+        ack_generation: 7,
         ..k.stmt(1, wide)
     });
-    s.assert_accepted(&out, "R acknowledges generation 6");
+    s.assert_accepted(&out, "R acknowledges generation 7");
+    s.limit_is(k.limit(&own, &wide), "R's fields survive the reboot");
     let out = s.node().tick(10 * k.gap_ms);
     assert_eq!(released(&k, &s.own, &out), Vec::new(), "acknowledged");
 
@@ -2242,7 +2269,9 @@ pub fn c8_store_rollback_is_healed() {
         ..k.stmt(1, peer)
     });
     b.assert_refused_as(&out, "K06", "R acknowledges generation 3, above the own 2");
-    b.limit_is(k.limit(&mesh, &peer), "R's authentic fields are taken");
+    // D-BOOT (owner's ruling 2026-11-30): R's 3 names a statement made
+    // before this boot, so sends still wait, now for the restated generation.
+    b.gated("after K-06 while the boot is owed");
     let four = Stmt {
         flags: wants,
         ack_generation: 1,
@@ -2255,17 +2284,24 @@ pub fn c8_store_rollback_is_healed() {
         "restated at generation 4, above every generation R acknowledged"
     );
     b.reboot();
+    // D-BOOT: the boot states the generation after the kept 4.
+    let five = Stmt {
+        generation: 5,
+        ..four
+    };
     let out = b.node().tick(1);
     assert_eq!(
         released(&k, &b.own, &out),
-        vec![four],
-        "generation 4 survives a reboot"
+        vec![five],
+        "generation 4 survives a reboot, which states 5"
     );
+    b.gated("after the reboot, before R acknowledges 5");
     let (_, out) = b.feed_stmt(&Stmt {
-        ack_generation: 4,
+        ack_generation: 5,
         ..k.stmt(1, peer)
     });
-    b.assert_accepted(&out, "R acknowledges generation 4");
+    b.assert_accepted(&out, "R acknowledges generation 5");
+    b.limit_is(k.limit(&mesh, &peer), "R's authentic fields are taken");
     let out = b.node().tick(10 * k.gap_ms);
     assert_eq!(released(&k, &b.own, &out), Vec::new(), "healed");
 }

@@ -4,7 +4,7 @@
 //! node call is reported even when an earlier call left an `Opened` over.
 #![forbid(unsafe_code)]
 
-use cairn_accept::{check, generate, run, Cell, Event, UnreadClass, Violation};
+use cairn_accept::{check, generate, run, Cell, Event, Violation};
 use cairn_core::Dir;
 
 const S: [u8; 32] = [7; 32];
@@ -124,9 +124,10 @@ fn the_driver_records_resync_seals_and_calls() {
 /// lease) was reverted in a scratch run on 2026-11-22: one resync entry
 /// sealed a second, different frame. Clean with the fix.
 ///
-/// Expected failure of the open silent-loss finding: the violations are
-/// exactly the never-read entries of this seed (I, 1 message), so no reuse,
-/// double delivery or other class is present.
+/// D-BOOT (owner's ruling 2026-11-30): this seed used to hold one never-read
+/// entry (I, 1 message, the lost boot RESYNC); the repeated boot RESYNC closed
+/// it, so the conversation is now clean: no reuse, no double delivery and no
+/// never-read message.
 #[test]
 fn seed_2058_bursty_20_reuses_no_resync_entry() {
     let cell = Cell {
@@ -135,10 +136,6 @@ fn seed_2058_bursty_20_reuses_no_resync_entry() {
     };
     assert_eq!(
         run(&generate(2058, cell), false).violations,
-        vec![Violation::ArrivedUnread {
-            from: 0,
-            class: UnreadClass::OvertakenResync,
-            count: 1,
-        }]
+        Vec::<Violation>::new()
     );
 }

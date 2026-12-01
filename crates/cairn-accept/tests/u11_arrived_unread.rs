@@ -114,41 +114,37 @@ fn a_conversation_without_loss_has_none() {
     }
 }
 
-/// Pins the planted lost boot RESYNC: at least 20 accepted messages arrived
-/// and were never read, that count is every undelivered message (nothing was
-/// lost on the channel), and `run` reports it once, from side 1.
+/// D-BOOT (owner's ruling 2026-11-30): the planted lost boot RESYNC used to
+/// leave at least 20 accepted messages arrived and never read, reported once
+/// from side 1. The boot RESYNC is now repeated, and sends are refused until
+/// the peer acknowledges the statement, so nothing is lost: the planted run
+/// counts no arrived-unread message, reports none, and every message the
+/// application sent was delivered.
 #[test]
 fn a_lost_boot_resync_is_counted() {
     for seed in [1u64, 2, 3] {
         let outcome = run(&generate_lost_boot_resync(seed), false);
-        assert!(
-            outcome.stats.arrived_unread >= 20,
+        assert_eq!(
+            outcome.stats.arrived_unread, 0,
             "seed {seed}: arrived_unread {}",
             outcome.stats.arrived_unread
         );
         assert_eq!(
-            outcome.stats.arrived_unread as u64,
-            outcome.stats.sent - outcome.stats.delivered,
-            "seed {seed}: arrived_unread {} sent {} delivered {}",
-            outcome.stats.arrived_unread,
-            outcome.stats.sent,
-            outcome.stats.delivered
+            outcome.stats.sent, outcome.stats.delivered,
+            "seed {seed}: sent {} delivered {}",
+            outcome.stats.sent, outcome.stats.delivered
         );
         assert_eq!(
             outcome.violations,
-            vec![Violation::ArrivedUnread {
-                from: 1,
-                class: UnreadClass::DeadDirection,
-                count: outcome.stats.arrived_unread,
-            }],
-            "seed {seed}: run must report the class"
+            Vec::<Violation>::new(),
+            "seed {seed}: run must report nothing"
         );
     }
 }
 
-/// Pins that `run_strict` reports the planted loss as its own class: one
-/// `ArrivedUnread` from side 1, whose count is `stats.arrived_unread`, and
-/// that every stats field matches `run`.
+/// D-BOOT (owner's ruling 2026-11-30): `run_strict` no longer reports the
+/// planted loss, since there is none: no `ArrivedUnread` from either side,
+/// and every stats field matches `run`.
 #[test]
 fn run_strict_reports_it_as_its_own_class() {
     for seed in [1u64, 2, 3] {
@@ -156,19 +152,13 @@ fn run_strict_reports_it_as_its_own_class() {
         let plain = run(&scenario, false);
         let strict = run_strict(&scenario, false);
         let arrived = arrived_unread_of(&strict.violations);
-        assert_eq!(
-            arrived.len(),
-            1,
+        assert!(
+            arrived.is_empty(),
             "seed {seed}: {:?} in {:?}",
             arrived,
             strict.violations
         );
-        assert_eq!(arrived[0].0, 1, "seed {seed}: from {}", arrived[0].0);
-        assert_eq!(
-            arrived[0].1, strict.stats.arrived_unread,
-            "seed {seed}: violation count {} stats {}",
-            arrived[0].1, strict.stats.arrived_unread
-        );
+        assert_eq!(strict.stats.arrived_unread, 0, "seed {seed}");
         assert_eq!(
             strict.stats, plain.stats,
             "seed {seed}: run_strict changed a stats field"

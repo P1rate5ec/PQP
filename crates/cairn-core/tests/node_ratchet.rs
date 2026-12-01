@@ -169,6 +169,7 @@ fn step_once(fail: Option<(usize, u64, bool)>) -> [u64; 2] {
                         let out = power_cycle(&mut nodes, side, boots);
                         released[side].add(&frames(&out), &context);
                         queue.extend(frames(&out).into_iter().map(|f| (side, f)));
+                        got.extend(reopen(&mut nodes, &mut released, &context));
                     }
                 }
             }
@@ -185,6 +186,7 @@ fn step_once(fail: Option<(usize, u64, bool)>) -> [u64; 2] {
                     let boot = power_cycle(&mut nodes, to, boots);
                     released[to].add(&frames(&boot), &context);
                     queue.extend(frames(&boot).into_iter().map(|f| (to, f)));
+                    got.extend(reopen(&mut nodes, &mut released, &context));
                     // The same frame again: its commit landed or it did not.
                     let again = nodes[to].on_carrier(&frame);
                     released[to].add(&frames(&again), &context);
@@ -218,6 +220,24 @@ fn step_once(fail: Option<(usize, u64, bool)>) -> [u64; 2] {
     assert_eq!(ratchet(&nodes, 0), Some(RatchetState::Wait), "{context}");
     assert_eq!(ratchet(&nodes, 1), Some(RatchetState::Turn), "{context}");
     used
+}
+
+/// D-BOOT (owner's ruling 2026-11-30): after a reboot the session refuses user sends
+/// (K-09) until the peer has acknowledged the boot's statement. Carries the ticks of both
+/// nodes and every frame both ways until both may send; every frame is one more frame
+/// released (one entry, one frame) and every body delivered is returned.
+fn reopen(
+    nodes: &mut [N; 2],
+    released: &mut [Released; 2],
+    context: &str,
+) -> Vec<(Fingerprint, Vec<u8>)> {
+    let (a, b) = nodes.split_at_mut(1);
+    let (seen_a, seen_b) = reopen_gates(&mut a[0], &mut b[0], fp(IDS[1]), fp(IDS[0]), 1_000);
+    released[0].add(&frames(&seen_a), context);
+    released[1].add(&frames(&seen_b), context);
+    let mut got = delivered(&seen_a);
+    got.extend(delivered(&seen_b));
+    got
 }
 
 /// Power loss of `side`.
@@ -296,6 +316,8 @@ fn a_reboot_between_proposal_and_answer_keeps_the_step() {
             released[1 - side].add(&frames(&back), &context);
             feed(&mut nodes[side], &frames(&back));
         }
+        // D-BOOT (owner's ruling 2026-11-30): both rebooted; open the gates first.
+        reopen(&mut nodes, &mut released, &context);
         for side in 0..2 {
             let out = nodes[side].send(&fp(IDS[1 - side]), b"epoch 1").unwrap();
             released[side].add(&frames(&out), &context);
