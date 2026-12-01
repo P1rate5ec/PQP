@@ -156,6 +156,11 @@ impl Payment {
         self.conflict_reported
     }
 
+    /// A gateway said "accepted" or "already known" (stub for B-M2).
+    pub fn relay_reported(&self) -> bool {
+        self.relayed
+    }
+
     /// The step, from the evidence held and the chain as it is now.
     pub fn step(&self, chain: &HeaderChain, policy: &Policy) -> Step {
         if self.conflicted {

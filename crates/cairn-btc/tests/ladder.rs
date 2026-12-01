@@ -171,10 +171,16 @@ fn a_funding_proof_that_shows_a_low_feerate_is_refused() {
     assert_eq!(p.feerate(), Feerate::Unknown);
 }
 
+/// B-M2 (Stage 0 review): a gateway's word never ranks above the evidence
+/// Funded needs. "Accepted" on an unfunded payment is a note only; Relayed
+/// needs Funded first; a later "conflict" report clears Relayed for good;
+/// a report never yields Confirmed.
 #[test]
-fn a_gateway_report_gives_relayed_and_never_confirmed() {
+fn a_gateway_report_never_ranks_above_funded_and_never_confirms() {
     let w = world();
     let mut t = TestChain::new();
+    let fid = txid(&w.f);
+    let h = t.mine_block(&[fid]);
     let mut p = offered(&w);
     assert_eq!(
         p.on_relay_report([1; 32], RelayOutcome::Accepted),
@@ -182,16 +188,29 @@ fn a_gateway_report_gives_relayed_and_never_confirmed() {
     );
     p.on_relay_report(p.txid(), RelayOutcome::RefusedFeerate)
         .unwrap();
-    assert_eq!(p.step(&t.chain, &POLICY), Step::Offered);
+    assert!(!p.relay_reported());
     p.on_relay_report(p.txid(), RelayOutcome::Accepted).unwrap();
+    // The gateway's word alone: still Offered, shown as a note.
+    assert!(p.relay_reported());
+    assert_eq!(p.step(&t.chain, &POLICY), Step::Offered);
+    let (branch, pos) = t.branch(h, fid);
+    p.on_funding_proof(&t.chain, &w.f, h, &branch, pos).unwrap();
+    // Funding proved but not k deep: still not Relayed.
+    assert_eq!(p.step(&t.chain, &POLICY), Step::Offered);
+    t.mine_empty(1);
     assert_eq!(p.step(&t.chain, &POLICY), Step::Relayed);
     t.mine_empty(10);
     assert_eq!(p.step(&t.chain, &POLICY), Step::Relayed);
-    // A reported conflict is a note, not Conflicted.
+    // A reported conflict clears Relayed (it is not Conflicted: no proof).
     p.on_relay_report(p.txid(), RelayOutcome::Conflict).unwrap();
     assert!(p.conflict_reported());
-    assert_eq!(p.step(&t.chain, &POLICY), Step::Relayed);
+    assert!(!p.relay_reported());
+    assert_eq!(p.step(&t.chain, &POLICY), Step::FundedAt(h));
+    // And a later "accepted" does not bring it back.
+    p.on_relay_report(p.txid(), RelayOutcome::Accepted).unwrap();
+    assert_eq!(p.step(&t.chain, &POLICY), Step::FundedAt(h));
     let mut q = offered(&w);
+    q.on_funding_proof(&t.chain, &w.f, h, &branch, pos).unwrap();
     q.on_relay_report(q.txid(), RelayOutcome::AlreadyKnown)
         .unwrap();
     assert_eq!(q.step(&t.chain, &POLICY), Step::Relayed);
@@ -375,7 +394,8 @@ fn the_ladder_is_bounded_and_takes_one_record_per_request() {
         .unwrap()
         .on_relay_report(txid(&w.p), RelayOutcome::Accepted)
         .unwrap();
-    assert_eq!(l.step(2, &t.chain), Ok(Step::Relayed));
+    // B-M2: a report alone is a note, not a step.
+    assert_eq!(l.step(2, &t.chain), Ok(Step::Offered));
 }
 
 /// Random event sequences: Final appears only after a checked inclusion
@@ -419,6 +439,7 @@ proptest! {
         let mut shown = 0usize;
         let mut p = offered(&w);
         let mut proved = false;
+        let mut funding_proved = false;
         let mut conflicted = false;
         let outcomes = [
             RelayOutcome::Accepted, RelayOutcome::AlreadyKnown, RelayOutcome::Conflict,
@@ -436,7 +457,10 @@ proptest! {
                 Ev::Funding(good) => {
                     let (b, pos) = full.branch(hf, fid);
                     let pos = if good { pos } else { pos ^ 1 };
-                    let _ = p.on_funding_proof(&t.chain, &w.f, hf, &b, pos);
+                    if p.on_funding_proof(&t.chain, &w.f, hf, &b, pos).is_ok() {
+                        prop_assert!(good);
+                        funding_proved = true;
+                    }
                 }
                 Ev::Relay(o) => {
                     let _ = p.on_relay_report(pid, outcomes[o as usize]);
@@ -460,6 +484,7 @@ proptest! {
                 Ev::Step => {}
             }
             let s = p.step(&t.chain, &POLICY);
+            let funded_ok = funding_proved && t.chain.tip_height() >= hf + POLICY.funding_depth - 1;
             if conflicted {
                 prop_assert_eq!(s, Step::Conflicted);
             }
@@ -469,6 +494,9 @@ proptest! {
             }
             if let Step::Confirmed(_) = s {
                 prop_assert!(proved);
+            }
+            if s == Step::Relayed {
+                prop_assert!(funded_ok);
             }
         }
     }
