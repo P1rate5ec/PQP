@@ -255,6 +255,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cairn-pairing-app"
+version = "0.0.0"
+dependencies = [
+ "cairn-contacts",
+ "cairn-core",
+ "cairn-primitives",
+ "cairn-sim",
+ "cairn-store",
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "ml-dsa",
+ "zeroize",
+]
+
+[[package]]
 name = "cairn-primitives"
 version = "0.0.0"
 dependencies = [
