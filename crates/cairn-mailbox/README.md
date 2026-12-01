@@ -59,12 +59,17 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   DESTROY and erasure, M7), Q-07 (`expired_seen` committed after it is shown),
   and the sender's `put` (expired `not_after`, Q-02 unusable mark, quota, frame
   too long: the frame waits).
-- `invite`: remote single-use invitations (draft section 11, AI-drafted
-  2026-11-30): the token, the inviter's record committed before the token is
-  handed out, the attempt counter committed before the secret is given, single
-  use committed before the new session, expiry and the attempt limit erasing the
+- `invite`: remote invitations (draft section 11, AI-drafted 2026-11-30): the
+  token, the inviter's record committed before the token is handed out, the
+  attempt counter committed before the secret is given, `consume` (commit
+  `Used` with the secret erased), expiry and the attempt limit erasing the
   secret, and `pair_start`, which puts the invitation secret into the existing
-  `PAIR_START` as the optical secret `os` (no change to `cairn-core`).
+  `PAIR_START` as the optical secret `os` (no change to `cairn-core`). Single
+  use is **not** enforced by the pairing: nothing calls `consume` before the
+  responder commits the new session (that needs a hook in `cairn-core`'s
+  pairing, not built). The caller must call `consume` after key confirmation
+  and abort the pairing if it fails; until then a secret handed out twice can
+  pair twice, within the attempt limit (review S-M3, 2026-11-30).
 - `trust`: the five trust states and the transitions of draft 11.3.
 - The Stage 1 exit test is `crates/cairn-relay/tests/s1_exit.rs`.
 
@@ -100,8 +105,11 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   7.4 (the layer takes any `Region`).
 - **Invitations**: the root's mode byte is the optical one, so a remote pairing
   is not distinguished from an in-person one in the derivation (draft 11.1,
-  "Open gap"); only the trust state holds it, and where that state is stored is
-  not defined. Pairing flights between remote devices (the rendezvous queues)
+  "Open gap"), and the core records the session as `Mode::Optical`; only the
+  trust state holds it (`PairedByInvitation` gives `Authenticated`, never
+  `Verified`), the caller must feed that event rather than `PairedInPerson`,
+  and where that state is stored is not defined. Single use is the caller's
+  promise too (see `invite` above). Pairing flights between remote devices (the rendezvous queues)
   are not built, so no remote pairing has been run end to end.
 - **The exit test uses a model core**, not paired `cairn-core` nodes: the real
   core's dispositions are tested by S1-U1a and the `cairn-accept` internet
