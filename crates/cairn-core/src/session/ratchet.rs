@@ -48,6 +48,9 @@ pub(super) enum Seal {
     Data,
     /// DATA_RK carrying `x` and `absorb` (a proposal or its repeat).
     Rk { x: [u8; 32], absorb: bool },
+    /// M5-WIRE: a CHUNK or ACK of the C1a rekey, its plaintext as given. No
+    /// ratchet row runs for it.
+    Control(crate::frame::FrameType),
 }
 
 /// What the ratchet decided for a SEND (1.7 send step 4).
@@ -100,16 +103,9 @@ impl Session {
             frames_in_epoch: self.state.hot.counters.cadence_a,
             rng_ok: rng.is_some(),
         };
+        let queue = self.absorb_view()?;
         crate::ratchet::on_event(
-            ratchet,
-            &cold.queue,
-            &ctx,
-            cold.role,
-            &cold.fp_i,
-            &cold.fp_r,
-            &cold.th,
-            event,
-            rng,
+            ratchet, &queue, &ctx, cold.role, &cold.fp_i, &cold.fp_r, &cold.th, event, rng,
         )
         .map(|outcome| Some(Row(outcome)))
     }
@@ -205,6 +201,10 @@ impl Session {
         let peer_x = outcome.peer_x.take();
         let own = outcome.own.take();
         let pop = outcome.pop;
+        let proposes = outcome
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, RatchetEffect::SendProposal { .. }));
         let effects = &mut outcome.effects;
         let changed = state.is_some()
             || cs.is_some()
@@ -244,10 +244,17 @@ impl Session {
         if let Some(own) = own {
             place::put(&mut ratchet.own, own);
         }
-        if pop {
+        // M5-WIRE: a key the ratchet absorbed came from the absorb view;
+        // the hook-placed queue first, else the rekey's one key, popped by
+        // T10 (this party proposes) or T8/T9 (it accepted the peer's).
+        let rekey_pop = pop && cold.queue.is_empty();
+        if pop && !rekey_pop {
             drop(cold.queue.pop());
         }
         self.cold_dirty |= changed;
+        if rekey_pop {
+            self.pop_rekey_key(proposes)?;
+        }
         Ok(())
     }
 }

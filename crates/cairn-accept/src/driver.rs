@@ -27,7 +27,7 @@ use crate::mailbox::{
     classify, note_reoffer, ChaosLink, CutRecord, DeleteBeforeCommitLink, FinalOffer, HeldCell,
     HeldClass, Mailbox, PutStep, RelayChaos,
 };
-use crate::scenario::{Scenario, Step};
+use crate::scenario::{Scenario, Step, PQ_LONG_SENDS};
 
 const GAP_MS: u64 = 1_000;
 /// The probe phase's step after its first 60 rounds (U11).
@@ -86,6 +86,13 @@ pub struct Stats {
     /// I sealed more message frames under epoch 0 than the §9.1 cadence lets
     /// pass without a proposal: this conversation must step.
     pub long: bool,
+    /// M5-WIRE: C1a rekey epochs both sides completed: the lower of the two
+    /// final rekey epochs, less one (epoch 1 is the first, not completed).
+    pub pq_epochs: u64,
+    /// M5-WIRE: each side's application sent at least
+    /// [`crate::scenario::PQ_LONG_SENDS`] user messages: this conversation
+    /// must complete a rekey epoch ([`pq_missed`]).
+    pub pq_long: bool,
     /// Drain rounds (one message per side each) before both had heard the other.
     pub drain_rounds: u64,
     /// The users kept the devices connected after pairing (see
@@ -144,6 +151,15 @@ pub struct WaitSummary {
     /// Conversations whose `probe_wait_ms` is 0: the run never reached the
     /// probe phase (the pairing or the mailbox failed first), not a quick wait.
     pub not_reached: usize,
+}
+
+/// M5-WIRE: a conversation long enough to complete a C1a rekey epoch
+/// (`Stats::pq_long`) that completed none. The `pq` cell counts it as a
+/// violation, as a long conversation that never stepped the classical ratchet
+/// is one.
+#[must_use]
+pub fn pq_missed(stats: &Stats) -> bool {
+    stats.pq_long && stats.pq_epochs == 0
 }
 
 /// Summarises `Stats::probe_wait_ms` over the conversations of a cell. An
@@ -725,6 +741,14 @@ impl Driver {
             });
             self.say(|| format!("      ratchet: {} is in epoch {cs}", name(side)));
         }
+    }
+
+    /// M5-WIRE: the C1a rekey epoch of node `side`'s session.
+    fn pq_epoch(&self, side: usize) -> Option<u64> {
+        let peer = self.fps[1 - side];
+        let rows = self.nodes[side].as_ref()?.sessions();
+        let row = rows.into_iter().find(|row| row.peer == peer)?;
+        Some(row.view?.braid?.1)
     }
 
     fn epoch(&self, side: usize) -> Option<u32> {
@@ -1844,6 +1868,17 @@ fn run_on(
         )
     });
     driver.stats.long = first.count() as u64 > CADENCE_FRAMES;
+    // M5-WIRE: completed C1a rekey epochs and the pq length rule.
+    let pq = [0, 1].map(|side| driver.pq_epoch(side).unwrap_or(1));
+    driver.stats.pq_epochs = pq[0].min(pq[1]).saturating_sub(1);
+    let sent_by = |from: u8| {
+        driver
+            .events
+            .iter()
+            .filter(|e| matches!(e, Event::Sent { from: f, .. } if *f == from))
+            .count() as u64
+    };
+    driver.stats.pq_long = sent_by(0) >= PQ_LONG_SENDS && sent_by(1) >= PQ_LONG_SENDS;
     // U11-STRICT: the never-read class, after every other violation.
     let by = driver.arrived_unread();
     driver.stats.arrived_unread = by[0][0] + by[0][1] + by[1][0] + by[1][1];

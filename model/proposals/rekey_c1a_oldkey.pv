@@ -1,0 +1,122 @@
+(* Cairn proposal C1a+ (council rule list of 2026-11-30): which authenticator
+   keys MAC_ct. Query L4.
+   AI-written, no human review. Not part of `make model`; evidence only.
+   See model/proposals/README.md, section "C1a+".
+
+   Scope: one post-quantum epoch E1, cut down from rekey_auth.pv (same
+   primitives and conventions; no classical ratchet, no healing schedule).
+   Rule list as in rekey_c1a_conf.pv: A(e) = (root, mac),
+   Update(A, e, k) = (kdf_root(root, k, e), kdf_mac(root, k, e)),
+   K_pq = KDF(ss, "key", e, H(ek), H(ct)), K_auth = KDF(ss, "auth-input", e, H(ek), H(ct)).
+
+   Attacker L4: given the current authenticator A(E1) in full (root and mac),
+   not dk. It holds the chain keys of the direction that carries CT (ek
+   receiver to ek sender), so it reads the honest CT and injects any CT object
+   at the ek sender. In S_NEW and S_OLD it does NOT hold the chain keys of the
+   direction that carries EK, so it cannot read ek (EK travels on the private
+   table `net`). S_NEW_PUB lets it read ek as well.
+
+   Scenarios, each with its own fresh state:
+   - S_NEW:     MAC_ct keyed by the UPDATED authenticator A(e+1).mac (the rule list).
+   - S_OLD:     control: MAC_ct keyed by the OLD authenticator A(e).mac.
+   - S_NEW_PUB: control: as S_NEW, but ek is readable by the attacker. Anyone
+                holding A(e) who can read ek can play the ek receiver
+                (encapsulate to ek, derive A(e+1), MAC its own ct), so L4 is
+                expected false here; the scenario shows what L4 depends on.
+
+   ML-KEM decapsulation (implicit rejection), as in rekey_auth.pv:
+   kdec(dk, kct(ek(dk), r)) = kss(ek(dk), r), and for every other ciphertext x
+   kdec(dk, x) = reject_ss(dk, x), a value that only the holder of dk can
+   compute. So a ciphertext not made for ek decapsulates to a fresh value the
+   attacker does not know, not to a failure. (The older remark "the symbolic
+   model has perfect decapsulation and no implicit rejection" does not apply
+   to this file.) ML-KEM is otherwise ideal: no ciphertext collisions, no
+   decapsulation of kct(ek', r) under a different dk to the same secret.
+
+   Bounds: perfect primitives, one session per scenario, one epoch, chunking
+   and loss abstracted (each object is one frame). *)
+
+free c: channel.
+
+fun ek(bitstring): bitstring.
+fun kct(bitstring, bitstring): bitstring.
+fun kss(bitstring, bitstring): bitstring.
+fun reject_ss(bitstring, bitstring): bitstring.
+fun kdec(bitstring, bitstring): bitstring
+  reduc forall dk: bitstring, r: bitstring; kdec(dk, kct(ek(dk), r)) = kss(ek(dk), r)
+  otherwise forall dk: bitstring, x: bitstring; kdec(dk, x) = reject_ss(dk, x).
+fun h(bitstring): bitstring.
+
+fun kdf(bitstring, bitstring): bitstring.             (* KDF(ss, (label, e, H(ek), H(ct))) *)
+fun kdf_root(bitstring, bitstring, bitstring): bitstring.
+fun kdf_mac(bitstring, bitstring, bitstring): bitstring.
+fun mac(bitstring, bitstring): bitstring.
+
+const L_key, L_auth_input, L_mac_ek, L_mac_ct: bitstring.
+const E1: bitstring.
+const EK_T, CT_T: bitstring.
+const S_NEW, S_OLD, S_NEW_PUB: bitstring.
+
+(* Frames the attacker cannot read or inject: EK in S_NEW and S_OLD. *)
+table net(bitstring, bitstring, bitstring).
+
+event Accept(bitstring, bitstring, bitstring, bitstring). (* scenario, epoch, ek, K_pq: accepted by the ek sender *)
+event Made(bitstring, bitstring, bitstring, bitstring).   (* scenario, epoch, ek, K_pq: made by the ek receiver for that ek *)
+
+query x: bitstring, k: bitstring;
+  (* QUERY L4 *)
+  (* Attacker holds A(E1), reads and injects CT, cannot read ek; MAC_ct under A(e+1): the ek sender accepts K for ek only if the ek receiver made K for ek. Expected true. *)
+  event(Accept(S_NEW, E1, x, k)) ==> event(Made(S_NEW, E1, x, k));
+  (* QUERY L4_control_oldkey *)
+  (* Same, MAC_ct under the old A(e). Expected false. *)
+  event(Accept(S_OLD, E1, x, k)) ==> event(Made(S_OLD, E1, x, k));
+  (* QUERY L4_control_ek_public *)
+  (* MAC_ct under A(e+1), attacker also reads ek. Expected false. *)
+  event(Accept(S_NEW_PUB, E1, x, k)) ==> event(Made(S_NEW_PUB, E1, x, k));
+  (* QUERY X_reach *)
+  (* Sanity: the ek sender accepts in each scenario; must be false. *)
+  event(Accept(S_NEW, E1, x, k));
+  (* QUERY X_reach *)
+  event(Accept(S_OLD, E1, x, k));
+  (* QUERY X_reach *)
+  event(Accept(S_NEW_PUB, E1, x, k)).
+
+(* The key that MAC_ct uses, per scenario. *)
+letfun ct_mac_key(scn: bitstring, root0: bitstring, mac0: bitstring, kau: bitstring) =
+  if scn = S_OLD then mac0 else kdf_mac(root0, kau, E1).
+
+let EkSender(scn: bitstring, root0: bitstring, mac0: bitstring) =
+  new dk: bitstring;
+  let ekv = ek(dk) in
+  insert net(scn, E1, (EK_T, ekv, mac(mac0, (L_mac_ek, E1, ekv))));
+  (* Parallel branch: `if ... then out(...); P` would put P inside the then-branch. *)
+  (if scn = S_NEW_PUB then out(c, (E1, EK_T, ekv, mac(mac0, (L_mac_ek, E1, ekv)))))
+  | (
+  in(c, (=E1, =CT_T, ct: bitstring, mc: bitstring));
+  let ss = kdec(dk, ct) in
+  let kpq = kdf(ss, (L_key, E1, h(ekv), h(ct))) in
+  let kau = kdf(ss, (L_auth_input, E1, h(ekv), h(ct))) in
+  if mc = mac(ct_mac_key(scn, root0, mac0, kau), (L_mac_ct, E1, ct)) then
+  event Accept(scn, E1, ekv, kpq)
+  ).
+
+let EkReceiver(scn: bitstring, root0: bitstring, mac0: bitstring) =
+  get net(=scn, =E1, (=EK_T, ekr: bitstring, mh: bitstring)) in
+  if mh = mac(mac0, (L_mac_ek, E1, ekr)) then
+  new r: bitstring;
+  let ct = kct(ekr, r) in
+  let ss = kss(ekr, r) in
+  let kpq = kdf(ss, (L_key, E1, h(ekr), h(ct))) in
+  let kau = kdf(ss, (L_auth_input, E1, h(ekr), h(ct))) in
+  event Made(scn, E1, ekr, kpq);
+  out(c, (E1, CT_T, ct, mac(ct_mac_key(scn, root0, mac0, kau), (L_mac_ct, E1, ct)))).
+
+let Pair(scn: bitstring) =
+  new root0: bitstring; new mac0: bitstring;
+  out(c, (root0, mac0));                      (* the attacker is given A(E1) *)
+  (EkSender(scn, root0, mac0) | EkReceiver(scn, root0, mac0)).
+
+process
+    Pair(S_NEW)
+  | Pair(S_OLD)
+  | Pair(S_NEW_PUB)

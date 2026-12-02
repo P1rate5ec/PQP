@@ -1,0 +1,135 @@
+(* Cairn proposal C1a+ (council rule list of 2026-11-30): the ek receiver's
+   confirmation (CONF) of the post-quantum key. Query L3r.
+   AI-written, no human review. Not part of `make model`; evidence only.
+   See model/proposals/README.md, section "C1a+".
+
+   Scope: one post-quantum epoch E1, cut down from rekey_auth.pv (same
+   primitives and conventions; no classical ratchet, no healing schedule).
+   Attacker L1: holds every chain key, so every EK, CT and ACK frame is read,
+   dropped, replayed, modified or injected at will (all traffic on the public
+   channel c). The attacker holds neither the authenticator A(E1) nor dk.
+
+   Two scenarios run in parallel with separate fresh state:
+   - S_CONF:   the rule list as adopted: the ek receiver marks K_pq confirmed
+               only on an ACK whose CONF verifies under its A(e+1).
+   - S_NOCONF: control: the ek receiver marks K_pq confirmed on any ACK
+               (no CONF). Expected to break L3r.
+
+   Rule list modelled (byte layout irrelevant here):
+     A(e) = (root, mac).  Update(A, e, k) = (kdf_root(root, k, e), kdf_mac(root, k, e)).
+     ek sender:   EK = ek || MAC(A(e).mac, "ek", e, ek)
+     ek receiver: check MAC_ek under A(e); (ss, ct) = Encaps(ek);
+                  K_pq = KDF(ss, "key", e, H(ek), H(ct));
+                  K_auth = KDF(ss, "auth-input", e, H(ek), H(ct));
+                  A(e+1) = Update(A(e), e, K_auth);
+                  CT = ct || MAC(A(e+1).mac, "ct", e, ct); K_pq queued unconfirmed.
+     ek sender:   ss' = Decaps(dk, ct); K_pq', K_auth', A'(e+1); check MAC_ct
+                  under A'(e+1); on success accept K_pq' (confirmed) and send
+                  ACK carrying CONF = MAC(A'(e+1).mac, "confirm", e, H(ct)).
+     ek receiver: on an ACK whose CONF verifies under its A(e+1), mark K_pq confirmed.
+
+   ML-KEM: ideal, decapsulation total (implicit rejection), as in rekey_auth.pv:
+   a ciphertext not made for this key gives reject_ss(dk, ct), which only the
+   holder of dk can compute.
+
+   Bounds: perfect primitives, one session per scenario, one epoch, chunking
+   and loss abstracted (each object is one frame). *)
+
+free c: channel.
+
+(* Standard ML-KEM-768, total decapsulation (implicit rejection). *)
+fun ek(bitstring): bitstring.
+fun kct(bitstring, bitstring): bitstring.
+fun kss(bitstring, bitstring): bitstring.
+fun reject_ss(bitstring, bitstring): bitstring.
+fun kdec(bitstring, bitstring): bitstring
+  reduc forall dk: bitstring, r: bitstring; kdec(dk, kct(ek(dk), r)) = kss(ek(dk), r)
+  otherwise forall dk: bitstring, x: bitstring; kdec(dk, x) = reject_ss(dk, x).
+fun h(bitstring): bitstring.
+
+fun kdf(bitstring, bitstring): bitstring.             (* KDF(ss, (label, e, H(ek), H(ct))) *)
+fun kdf_root(bitstring, bitstring, bitstring): bitstring.
+fun kdf_mac(bitstring, bitstring, bitstring): bitstring.
+fun mac(bitstring, bitstring): bitstring.
+fun senc(bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring; sdec(k, senc(k, m)) = m.
+
+const L_key, L_auth_input, L_mac_ek, L_mac_ct, L_confirm: bitstring.
+const E1: bitstring.
+const EK_T, CT_T, ACK_T: bitstring.
+const S_CONF, S_NOCONF: bitstring.
+
+event Accept(bitstring, bitstring, bitstring).    (* scenario, epoch, K_pq: accepted by the ek sender *)
+event Made(bitstring, bitstring, bitstring).      (* scenario, epoch, K_pq: made by the ek receiver *)
+event Confirmed(bitstring, bitstring, bitstring). (* scenario, epoch, K_pq: marked confirmed by the ek receiver *)
+
+free SEC_S, SEC_R: bitstring [private].
+
+query e: bitstring, k: bitstring;
+  (* QUERY L3r *)
+  (* L1 attacker: if the ek receiver marks K confirmed at E1, the ek sender accepted the same K at E1. Expected true. *)
+  event(Confirmed(S_CONF, E1, k)) ==> event(Accept(S_CONF, E1, k));
+  (* QUERY L3r_control *)
+  (* Same, with the ek receiver confirming on a bare ACK (no CONF). Expected false. *)
+  event(Confirmed(S_NOCONF, E1, k)) ==> event(Accept(S_NOCONF, E1, k));
+  (* QUERY L3 *)
+  (* Kept from rekey_auth.pv: a key the ek sender accepts was made by the ek receiver. Expected true. *)
+  event(Accept(S_CONF, E1, k)) ==> event(Made(S_CONF, E1, k));
+  (* QUERY L1_S *)
+  (* The K_pq the ek sender accepts is secret. Expected true. *)
+  attacker(SEC_S);
+  (* QUERY L1_R *)
+  (* The K_pq the ek receiver confirms is secret. Expected true. *)
+  attacker(SEC_R);
+  (* QUERY X_reach *)
+  (* Sanity: confirmation is reachable in both scenarios; must be false. *)
+  event(Confirmed(S_CONF, E1, k));
+  (* QUERY X_reach *)
+  event(Confirmed(S_NOCONF, E1, k)).
+
+letfun upd_root(root: bitstring, k: bitstring, e: bitstring) = kdf_root(root, k, e).
+letfun upd_mac(root: bitstring, k: bitstring, e: bitstring) = kdf_mac(root, k, e).
+
+(* ek sender: A(E1) = (root0, mac0). *)
+let EkSender(scn: bitstring, root0: bitstring, mac0: bitstring) =
+  new dk: bitstring;
+  let ekv = ek(dk) in
+  out(c, (E1, EK_T, ekv, mac(mac0, (L_mac_ek, E1, ekv))));
+  in(c, (=E1, =CT_T, ct: bitstring, mc: bitstring));
+  let ss = kdec(dk, ct) in
+  let kpq = kdf(ss, (L_key, E1, h(ekv), h(ct))) in
+  let kau = kdf(ss, (L_auth_input, E1, h(ekv), h(ct))) in
+  let mac1 = upd_mac(root0, kau, E1) in
+  if mc = mac(mac1, (L_mac_ct, E1, ct)) then
+  event Accept(scn, E1, kpq);
+  out(c, (E1, ACK_T, mac(mac1, (L_confirm, E1, h(ct)))));
+  if scn = S_CONF then out(c, senc(kpq, SEC_S)).
+
+(* ek receiver *)
+let EkReceiver(scn: bitstring, root0: bitstring, mac0: bitstring) =
+  in(c, (=E1, =EK_T, ekr: bitstring, mh: bitstring));
+  if mh = mac(mac0, (L_mac_ek, E1, ekr)) then
+  new r: bitstring;
+  let ct = kct(ekr, r) in
+  let ss = kss(ekr, r) in
+  let kpq = kdf(ss, (L_key, E1, h(ekr), h(ct))) in
+  let kau = kdf(ss, (L_auth_input, E1, h(ekr), h(ct))) in
+  let mac1 = upd_mac(root0, kau, E1) in
+  event Made(scn, E1, kpq);
+  out(c, (E1, CT_T, ct, mac(mac1, (L_mac_ct, E1, ct))));
+  in(c, (=E1, =ACK_T, cf: bitstring));
+  if scn = S_CONF then (
+    if cf = mac(mac1, (L_confirm, E1, h(ct))) then
+    event Confirmed(scn, E1, kpq);
+    out(c, senc(kpq, SEC_R))
+  ) else (
+    event Confirmed(scn, E1, kpq)
+  ).
+
+let Pair(scn: bitstring) =
+  new root0: bitstring; new mac0: bitstring;
+  EkSender(scn, root0, mac0) | EkReceiver(scn, root0, mac0).
+
+process
+    Pair(S_CONF)
+  | Pair(S_NOCONF)

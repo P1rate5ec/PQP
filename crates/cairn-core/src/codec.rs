@@ -134,7 +134,9 @@ fn cross_check(state: &SessionState) -> Result<(), CoreError> {
 
 /// 3 since R7-C8 (the capability state, draft §7.8.7); no migration.
 pub const HOT_VERSION: u8 = 3;
-pub const COLD_VERSION: u8 = 2;
+/// 3 since M5-WIRE (the C1a rekey record replaced the Braid slots); no
+/// migration: a version-2 cold record is S-02.
+pub const COLD_VERSION: u8 = 3;
 pub const ENTRY_WIRE: usize = ENTRY_LEN;
 /// epoch u32, counter u32, entry. The §8 "56-byte" skipped term.
 pub const SKIPPED_WIRE: usize = 8 + ENTRY_WIRE;

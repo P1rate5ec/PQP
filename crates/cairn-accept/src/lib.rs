@@ -12,9 +12,12 @@ pub use checker::{
     violation_line_is_printed, Event, UnreadCase, UnreadClass, Violation,
 };
 pub use driver::{
-    pairing_mode, run, run_carrier, run_faulted, run_mailbox_faulted, run_strict, run_with,
-    stays_connected, summarize_waits, Carrier, Drain, DrainFault, LinkFault, MailboxFault, Mode,
-    Outcome, Stats, WaitSummary, PROBE_BOUND_MS,
+    pairing_mode, pq_missed, run, run_carrier, run_faulted, run_mailbox_faulted, run_strict,
+    run_with, stays_connected, summarize_waits, Carrier, Drain, DrainFault, LinkFault,
+    MailboxFault, Mode, Outcome, Stats, WaitSummary, PROBE_BOUND_MS,
 };
 pub use mailbox::{HeldCell, RelayChaos};
-pub use scenario::{generate, generate_capped, generate_lost_boot_resync, Cell, Scenario, Step};
+pub use scenario::{
+    generate, generate_capped, generate_lost_boot_resync, generate_pq, Cell, Scenario, Step,
+    PQ_LONG_SENDS,
+};

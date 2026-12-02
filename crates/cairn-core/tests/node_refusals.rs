@@ -400,15 +400,18 @@ fn a_held_boot_resync_goes_with_its_deleted_session() {
 
 // ----------------------------------------------------------- CHUNK and ACK
 
-/// CHUNK and ACK belong to the Braid (M5, not built). A genuine one, sealed
-/// by the peer under an entry the node holds, is dropped: one tag lookup, no
-/// trial, no write, nothing delivered, shown or sent; the entry stays, so the
-/// sequence of messages goes on unharmed.
+/// CHUNK and ACK belong to the C1a rekey (M5-WIRE; until then the test
+/// `chunk_and_ack_frames_are_dropped` held them dropped before any trial,
+/// retired by the council's adoption of C1a, which M5-WIRE wires; replacement
+/// `m5_wire::w2_malformed_chunks_and_acks_deliver_nothing`). A genuine but
+/// malformed one, sealed by the peer under an entry the node holds, is tried
+/// and refused after it opened: its entry is consumed (draft §10 B-01, C-02
+/// to C-06: "entry consumed"), nothing is delivered, shown or sent, and the
+/// session stays Paired. The same frame again finds no entry.
 #[test]
-fn chunk_and_ack_frames_are_dropped() {
+fn malformed_chunk_and_ack_frames_deliver_nothing() {
     let (i, mut r) = pair();
     let (_, mut state) = stored(i);
-    let mut last = None;
     let plains = [
         Plain::Chunk {
             chunk: vec![0x5a; 64],
@@ -416,29 +419,16 @@ fn chunk_and_ack_frames_are_dropped() {
         Plain::Ack { object_id: 7 },
     ];
     for plain in plains {
-        // Two copies of one entry: the second is read from the same record.
-        let (hot, cold) = codec::encode_state(&state).unwrap();
-        let mut twin = codec::decode_state(&hot, &cold).unwrap();
         let (entry, _) = state.hot.send.next_entry().unwrap();
-        last = Some(twin.hot.send.next_entry().unwrap().0);
         let frame = seal_frame(entry, &plain).unwrap();
         let counts = counting(&mut r);
-        let writes = r.medium().mutations();
-        for _ in 0..3 {
-            assert!(r.on_carrier(&frame).is_empty());
-        }
-        assert_eq!(counts.borrow().lookups, 3);
-        assert_eq!(counts.borrow().trials, 0);
-        assert_eq!(r.medium().mutations(), writes);
+        let out = r.on_carrier(&frame);
+        assert!(delivered(&out).is_empty() && frames(&out).is_empty());
+        assert_eq!(counts.borrow().lookups, 1);
+        assert_eq!(counts.borrow().trials, 1);
         assert_eq!(rows(&r), vec![(fp(1), SessionStatus::Paired)]);
+        let writes = r.medium().mutations();
+        assert!(r.on_carrier(&frame).is_empty(), "entry consumed");
+        assert_eq!(r.medium().mutations(), writes);
     }
-    let body = b"the same entry".to_vec();
-    // R7-C8 (draft §7.8.1): a user message is `0x00 || content`.
-    let message = [&[0x00][..], &body].concat();
-    let frame = seal_frame(last.unwrap(), &Plain::Data { body: message }).unwrap();
-    assert_eq!(
-        delivered(&feed(&mut r, &[frame])),
-        vec![(fp(1), body)],
-        "the dropped frame consumed nothing"
-    );
 }

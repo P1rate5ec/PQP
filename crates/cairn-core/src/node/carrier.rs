@@ -73,9 +73,9 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         };
         // Step 3 (M-03).
         self.audit.event(AuditEvent::TagLookup);
-        if matches!(ty, FrameType::Chunk | FrameType::Ack) {
-            return (outputs, Disposition::NoTag);
-        }
+        // M5-WIRE: CHUNK and ACK are tried like every other type; the
+        // session hands them to the C1a rekey after they opened.
+        let _ = ty;
         let Some(Ok(tag)) = frame.get(1..5).map(<[u8; 4]>::try_from) else {
             return (outputs, Disposition::NoTag);
         };

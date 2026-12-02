@@ -12,7 +12,6 @@ use zeroize::Zeroize;
 use super::commit::{self, CreateHow};
 use super::state::{FullSeed, SessionState};
 use super::{place, Session};
-use crate::braid::{Authenticator, BraidCold};
 use crate::caps::CapsState;
 use crate::chain::{RecvChain, SendChain};
 use crate::codec;
@@ -22,6 +21,7 @@ use crate::labels::{
 };
 use crate::profile::Profile;
 use crate::ratchet::{OwnSecret, RatchetCold, RatchetState};
+use crate::rekey::Rekey;
 use crate::resync::SendResync;
 use crate::{Fingerprint, Role};
 
@@ -107,13 +107,17 @@ pub(super) fn establish_state(
         }
         _ => cold.ratchet = None,
     }
-    match (cold.braid.as_mut(), b_init) {
-        (Some(braid), Some(b_init)) => {
-            braid.state = BraidCold::first_state(role);
-            braid.auth = Authenticator::init(BraidCold::FIRST_EPOCH, b_init)?;
-        }
-        _ => cold.braid = None,
-    }
+    // M5-WIRE: the C1a rekey at epoch 1 (draft §6 "Initial state"): I in
+    // Idle(1), R in AwaitEk(1), each with A(1). `B_init` is read where it
+    // lies; the copy `Rekey::init` consumes is wiped when dropped.
+    let rekey = match b_init {
+        Some(b_init) => Some(
+            Rekey::init(role, SecretBytes::new(*b_init.expose()))
+                .map_err(|_| CoreError::Reject(crate::error::FailureId::S02))?,
+        ),
+        None => None,
+    };
+    place::put(&mut cold.braid, rekey);
     Ok(state)
 }
 

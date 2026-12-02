@@ -10,21 +10,16 @@
 #![allow(dead_code)]
 
 use cairn_conformance::spec;
-use cairn_core::braid::{
-    Authenticator, BraidCold, BraidHot, BraidSlots, BraidState, HdrSlot, CT1_OBJECT_LEN,
-    CT2_OBJECT_LEN, EK_VECTOR_LEN, HDR_OBJECT_LEN,
-};
+use cairn_core::braid::BraidHot;
 use cairn_core::chain::{RecvChain, SendChain};
 use cairn_core::ratchet::{AbsorbQueue, OwnSecret, RatchetCold, RatchetState};
+use cairn_core::rekey::{Fail, Phase, Rekey};
 use cairn_core::resync::{LastResync, RecvResync, SendResync, RESYNC_FRAME_LEN};
 use cairn_core::session::{
     ChainRole, ColdState, HotState, OtherRecvChain, ProposedChain, SessionCounters, SessionState,
 };
 use cairn_core::{Entry, Role, Skipped};
 use cairn_primitives::hash::sha256;
-use cairn_primitives::mlkem768_inc::{
-    keygen_derand, EncapsState, ENCAPS_STATE_LEN, HEADER_LEN, KEYGEN_SEED_LEN,
-};
 use cairn_primitives::SecretBytes;
 
 /// A 32-byte marker that occurs nowhere else.
@@ -58,7 +53,9 @@ pub fn secret(name: &str) -> SecretBytes<32> {
 pub struct Shape {
     pub role: Role,
     pub ratchet: RatchetState,
-    pub braid: BraidState,
+    /// The C1a rekey phase of the cold record (M5-WIRE; the field keeps the
+    /// name `braid`, as `ColdState::braid` does).
+    pub braid: Phase,
     /// Two ahead chains (the fullest hot case of 1.2) instead of retained + ahead.
     pub two_ahead: bool,
 }
@@ -68,7 +65,8 @@ impl Shape {
         Shape {
             role: Role::I,
             ratchet: RatchetState::Proposing,
-            braid: BraidState::Ct1Received,
+            // The longest body of draft §6 (ek, 1,184 bytes), with a queued key.
+            braid: Phase::EkReceived,
             two_ahead: false,
         }
     }
@@ -82,94 +80,237 @@ impl Shape {
         }
     }
 
-    /// The Braid epoch: the ek sender is I in odd epochs (§10.3).
+    /// The rekey epoch: the ek sender of e is I when e is odd (draft §5
+    /// "Role"). Epochs 3 and 4, so that every phase can hold the queued key
+    /// of e - 1 (draft §6); Halted is either side's, epoch 3.
     pub fn braid_epoch(&self) -> u64 {
-        let odd = is_sender_state(self.braid) == (self.role == Role::I);
-        if odd {
-            1
+        if matches!(self.braid, Phase::Halted(_)) {
+            return 3;
+        }
+        if is_sender_phase(self.braid) == (self.role == Role::I) {
+            3
         } else {
-            2
+            4
         }
     }
 }
 
-pub const ALL_BRAID: [BraidState; 11] = [
-    BraidState::KeysUnsampled,
-    BraidState::KeysSampled,
-    BraidState::HeaderSent,
-    BraidState::Ct1Received,
-    BraidState::EkSentCt1Received,
-    BraidState::NoHeaderReceived,
-    BraidState::HeaderReceived,
-    BraidState::Ct1Sampled,
-    BraidState::Ct1Acknowledged,
-    BraidState::EkReceivedCt1Sampled,
-    BraidState::Ct2Sampled,
+/// M5-WIRE, lead's ruling of 2026-11-30 (`decisions.md`): the cold record is
+/// version 3 and holds the C1a rekey record of the draft
+/// `docs/spec-drafts/v0.4/pq-rekey-c1a.md` (SHA-256
+/// `726d273bd09fdc3a87ff93026d6f3b9256d3c6c4475ba2bd4b9cb03ac7850062`).
+/// Its layout and codes are read from that text, never typed.
+pub const C1A: &str = include_str!("../../../docs/spec-drafts/v0.4/pq-rekey-c1a.md");
+
+/// The lines of the draft from the one starting with `start` to the next
+/// heading of any level.
+fn section(start: &str) -> Vec<&'static str> {
+    let mut lines = C1A.lines().skip_while(|l| !l.starts_with(start));
+    let first = lines
+        .next()
+        .unwrap_or_else(|| panic!("draft: no {start:?}"));
+    let mut out = vec![first];
+    out.extend(lines.take_while(|l| !l.starts_with('#')));
+    out
+}
+
+fn cells(line: &str) -> Vec<&str> {
+    line.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(str::trim)
+        .collect()
+}
+
+fn hex_code(cell: &str) -> u8 {
+    u8::from_str_radix(cell.trim_start_matches("0x"), 16)
+        .unwrap_or_else(|_| panic!("draft: code {cell:?}"))
+}
+
+/// Draft §6 "Phases": the code of each phase.
+pub fn phase_code(phase: Phase) -> u8 {
+    let name = match phase {
+        Phase::Idle => "Idle(e)",
+        Phase::EkSending => "EkSending(e)",
+        Phase::CtReceiving => "CtReceiving(e)",
+        Phase::AwaitEk => "AwaitEk(e)",
+        Phase::EkReceived => "EkReceived(e)",
+        Phase::CtSending => "CtSending(e)",
+        Phase::Halted(_) => "Halted",
+    };
+    section("#### Phases")
+        .iter()
+        .map(|l| cells(l))
+        .find(|c| c.len() > 2 && c[1] == name)
+        .map(|c| hex_code(c[0]))
+        .unwrap_or_else(|| panic!("draft §6: no phase {name}"))
+}
+
+/// Draft §10: the code of a halting row (`B-02` and so on).
+pub fn halt_code(id: &str) -> u8 {
+    section("## 10. Failure behaviour")
+        .iter()
+        .map(|l| cells(l))
+        .find(|c| c.len() > 2 && c[0] == id)
+        .map(|c| hex_code(c[1]))
+        .unwrap_or_else(|| panic!("draft §10: no row {id}"))
+}
+
+/// Draft §6 "Frame: rekey cold record": each field and its byte count, in
+/// order, without the variable body; and the stated total.
+pub fn rekey_fields() -> (Vec<(String, usize)>, usize) {
+    let lines = section("#### Frame: rekey cold record");
+    let mut fields = Vec::new();
+    for c in lines.iter().map(|l| cells(l)) {
+        if c.len() == 3 {
+            if let Ok(n) = c[1].parse::<usize>() {
+                if c[0] != "body" {
+                    fields.push((c[0].to_string(), n));
+                }
+            }
+        }
+    }
+    let total = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("Total: "))
+        .and_then(|t| t.trim().parse().ok())
+        .expect("draft §6: Total");
+    (fields, total)
+}
+
+/// The offset of a field of the rekey record (draft §6).
+pub fn rekey_at(name: &str) -> usize {
+    let (fields, _) = rekey_fields();
+    let mut at = 0;
+    for (field, n) in fields {
+        if field == name {
+            return at;
+        }
+        at += n;
+    }
+    panic!("draft §6: no field {name}")
+}
+
+/// The length of a field of the rekey record (draft §6).
+pub fn rekey_len(name: &str) -> usize {
+    rekey_fields()
+        .0
+        .into_iter()
+        .find(|(f, _)| f == name)
+        .unwrap_or_else(|| panic!("draft §6: no field {name}"))
+        .1
+}
+
+/// Draft §6, the stated total of the fixed part (154).
+pub fn rekey_header_len() -> usize {
+    let (fields, total) = rekey_fields();
+    assert_eq!(
+        fields.iter().map(|(_, n)| n).sum::<usize>(),
+        total,
+        "draft §6: the fields add up to the stated total"
+    );
+    total
+}
+
+/// The number in `text` right after `after` and before `before`.
+fn number_between(text: &str, after: &str, before: &str) -> usize {
+    let from = text
+        .find(after)
+        .unwrap_or_else(|| panic!("draft §6 body: no {after:?}"))
+        + after.len();
+    let rest = &text[from..];
+    rest[..rest.find(before).expect("draft §6 body: end")]
+        .parse()
+        .unwrap_or_else(|_| panic!("draft §6 body: number after {after:?}"))
+}
+
+/// Draft §6, the body row: the body length of each phase.
+pub fn body_len(phase: Phase) -> usize {
+    let row = section("#### Frame: rekey cold record")
+        .into_iter()
+        .find(|l| cells(l).first() == Some(&"body"))
+        .expect("draft §6: body row");
+    match phase {
+        Phase::EkSending | Phase::CtReceiving => number_between(row, "the ", "-byte seed"),
+        Phase::EkReceived => number_between(row, "EkReceived: ek (", ")"),
+        Phase::CtSending => number_between(row, "CtSending: the CT object (", ")"),
+        _ => 0,
+    }
+}
+
+/// Every phase of draft §6; Halted with the first halting row, B-02.
+pub const ALL_BRAID: [Phase; 7] = [
+    Phase::Idle,
+    Phase::EkSending,
+    Phase::CtReceiving,
+    Phase::AwaitEk,
+    Phase::EkReceived,
+    Phase::CtSending,
+    Phase::Halted(Fail::B02),
 ];
 
-pub fn is_sender_state(state: BraidState) -> bool {
-    matches!(
-        state,
-        BraidState::KeysUnsampled
-            | BraidState::KeysSampled
-            | BraidState::HeaderSent
-            | BraidState::Ct1Received
-            | BraidState::EkSentCt1Received
-    )
+/// The ek sender's phases (draft §6 "Role for e").
+pub fn is_sender_phase(phase: Phase) -> bool {
+    matches!(phase, Phase::Idle | Phase::EkSending | Phase::CtReceiving)
 }
 
-/// The slot set of 1.6.4, as `[dk, hdr, ek, ct1, ct2, encaps]`.
-pub fn slot_set(state: BraidState) -> [bool; 6] {
-    match state {
-        BraidState::KeysUnsampled | BraidState::NoHeaderReceived => [false; 6],
-        BraidState::KeysSampled => [true, true, true, false, false, false],
-        BraidState::HeaderSent => [true, false, true, false, false, false],
-        BraidState::Ct1Received => [true, false, true, true, false, false],
-        BraidState::EkSentCt1Received => [true, false, false, true, false, false],
-        BraidState::HeaderReceived => [false, true, false, false, false, false],
-        BraidState::Ct1Sampled => [false, true, false, true, false, true],
-        BraidState::Ct1Acknowledged => [false, true, false, false, false, true],
-        BraidState::EkReceivedCt1Sampled => [false, true, true, true, false, true],
-        BraidState::Ct2Sampled => [false, false, false, false, true, false],
+/// The queued key a consistent record of `phase` holds at epoch `e` (draft
+/// §6, the S-02 list): none in EkSending and CtReceiving, (e, unconfirmed)
+/// in CtSending, (e - 1, confirmed) in the others, nothing in Halted.
+pub fn queue_of(phase: Phase, e: u64) -> Option<(u64, bool)> {
+    match phase {
+        Phase::EkSending | Phase::CtReceiving | Phase::Halted(_) => None,
+        Phase::CtSending => Some((e, false)),
+        _ => Some((e - 1, true)),
     }
 }
 
-pub fn slots_of(slots: &BraidSlots) -> [bool; 6] {
-    [
-        slots.dk.is_some(),
-        slots.hdr.is_some(),
-        slots.ek.is_some(),
-        slots.ct1.is_some(),
-        slots.ct2.is_some(),
-        slots.encaps.is_some(),
-    ]
-}
+/// `allowance_used` and `emit_index` of the hand-built records.
+pub const ALLOWANCE_USED: u16 = 7;
+pub const EMIT_INDEX: u8 = 5;
 
-fn boxed<const N: usize>(name: &str) -> Box<[u8; N]> {
-    Box::new(marker_bytes(name, N).try_into().unwrap())
-}
-
-pub fn braid_slots(state: BraidState) -> BraidSlots {
-    let [dk, hdr, ek, ct1, ct2, encaps] = slot_set(state);
-    let seed: [u8; KEYGEN_SEED_LEN] = marker_bytes("dk seed", KEYGEN_SEED_LEN).try_into().unwrap();
-    BraidSlots {
-        dk: dk.then(|| keygen_derand(&SecretBytes::new(seed)).unwrap().0),
-        hdr: hdr.then(|| {
-            if is_sender_state(state) {
-                HdrSlot::Object(boxed::<HDR_OBJECT_LEN>("hdr object"))
-            } else {
-                HdrSlot::Header(marker_bytes("header", HEADER_LEN).try_into().unwrap())
-            }
-        }),
-        ek: ek.then(|| boxed::<EK_VECTOR_LEN>("ek")),
-        ct1: ct1.then(|| boxed::<CT1_OBJECT_LEN>("ct1")),
-        ct2: ct2.then(|| *boxed::<CT2_OBJECT_LEN>("ct2")),
-        encaps: encaps.then(|| {
-            let raw: [u8; ENCAPS_STATE_LEN] =
-                marker_bytes("encaps", ENCAPS_STATE_LEN).try_into().unwrap();
-            EncapsState::from_bytes(&SecretBytes::new(raw))
-        }),
+/// The bytes of the draft §6 rekey cold record of `shape`, field by field,
+/// every secret a marker: A as "auth root" and "auth mac", the queued key
+/// "rekey queued", CONF "rekey conf", the body "rekey body".
+pub fn rekey_record(shape: &Shape) -> Vec<u8> {
+    let e = shape.braid_epoch();
+    let mut out = vec![0u8; rekey_header_len()];
+    let put = |out: &mut Vec<u8>, name: &str, bytes: &[u8]| {
+        let at = rekey_at(name);
+        assert_eq!(bytes.len(), rekey_len(name), "draft §6: {name}");
+        out[at..at + bytes.len()].copy_from_slice(bytes);
+    };
+    put(&mut out, "version", &[0x01]);
+    put(
+        &mut out,
+        "role",
+        &[match shape.role {
+            Role::I => 0x00,
+            Role::R => 0x01,
+        }],
+    );
+    put(&mut out, "epoch", &e.to_be_bytes());
+    put(&mut out, "phase", &[phase_code(shape.braid)]);
+    if let Phase::Halted(_) = shape.braid {
+        put(&mut out, "halt_id", &[halt_code("B-02")]);
+        return out;
     }
+    put(&mut out, "auth_root", &marker("auth root"));
+    put(&mut out, "auth_mac", &marker("auth mac"));
+    if let Some((qe, confirmed)) = queue_of(shape.braid, e) {
+        put(&mut out, "queue_len", &[0x01]);
+        put(&mut out, "queue_epoch", &qe.to_be_bytes());
+        put(&mut out, "queue_confirmed", &[u8::from(confirmed)]);
+        put(&mut out, "queue_key", &marker("rekey queued"));
+    }
+    if shape.braid == Phase::AwaitEk {
+        put(&mut out, "conf_present", &[0x01]);
+        put(&mut out, "conf", &marker("rekey conf"));
+    }
+    put(&mut out, "allowance_used", &ALLOWANCE_USED.to_be_bytes());
+    put(&mut out, "emit_index", &[EMIT_INDEX]);
+    out.extend_from_slice(&marker_bytes("rekey body", body_len(shape.braid)));
+    out
 }
 
 /// Block, entries and positions of the hand-built chains (arbitrary values
@@ -335,7 +476,6 @@ pub fn queue_of_two() -> AbsorbQueue {
 }
 
 pub fn cold(shape: &Shape) -> ColdState {
-    let epoch = shape.braid_epoch();
     ColdState {
         role: shape.role,
         th: marker("th"),
@@ -343,12 +483,10 @@ pub fn cold(shape: &Shape) -> ColdState {
         fp_r: marker("fp r"),
         ratchet: Some(ratchet(shape)),
         queue: queue_of_two(),
-        braid: Some(BraidCold {
-            state: shape.braid,
-            epoch,
-            auth: Authenticator::init(epoch, &secret("auth")).unwrap(),
-            slots: braid_slots(shape.braid),
-        }),
+        braid: Some(
+            Rekey::decode(&rekey_record(shape))
+                .unwrap_or_else(|e| panic!("{shape:?}: the draft §6 record decodes: {e:?}")),
+        ),
     }
 }
 

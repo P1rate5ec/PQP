@@ -53,3 +53,19 @@ and `braid.rs` are deleted): `m3_entry_derivation`, `m3_never_announces_block_ze
 | Test file | Change | Reason |
 |---|---|---|
 | `conformance/tests/m2_heap_scan.rs` | appended `f0_staged_path_leaves_no_secret` (Q-18, owner-approved) and a `SCAN_LOCK` mutex; one line inserted as the first statement of `m2_no_message_key_in_a_freed_heap_block` takes the lock; no existing line changed | the allocator's needle, armed flag and hit count are process-wide and the harness runs tests on parallel threads: without the lock one test can disarm or zero the other's needle (false passes or false failures). The lock only serialises; no assertion changed. `protected.sha256` does not list this file, so no manifest line changes. |
+
+## M5-WIRE (2026-11-30, branch `pqp/m5-wire`; AI-written, no human review)
+
+Authority: the lead's ruling of 2026-11-30 (recorded in `stages/00_design/output/decisions.md`), under the owner's council delegation and the standing grant of 2026-11-22: the council's adoption of C1a changes the expected cold record. Each unit keeps its property; no assertion is loosened.
+
+| Unit | Change | Reason |
+|---|---|---|
+| `f0-full-session-chunk-ack-not-implemented` | retired | it asserted CHUNK/ACK return `NotImplemented`; the session now processes them. Replacements: `crates/cairn-core/tests/node_refusals.rs::malformed_chunk_and_ack_frames_deliver_nothing`, `crates/cairn-core/tests/m5_wire.rs::w2_malformed_chunks_and_acks_deliver_nothing` |
+| `f0-cold-v2-round-trip` | renamed `f0-cold-v3-round-trip`; every role, ratchet state and C1a phase byte for byte, plus the emptiest stored records (legacy, fresh full) | the cold record is version 3 with the draft §6 rekey record |
+| (new) `f0-cold-v2-record-is-s02` | a version-2 record (old Braid layout, no Braid, or relabelled) is S-02 | no migration (ruling) |
+| `f0-cold-v2-strict` | renamed `f0-cold-v3-strict`; every §6 field out of range, every truncation, every trailing byte, every version but 3 | same coverage pattern on the new record |
+| `f0-cold-braid-parity` | the C1a record's §5/§6 rules: role parity per phase (Halted either side), the queued key and CONF each phase holds | the Braid state/slot rules no longer exist |
+| `f0-cold-bound-fullest` | the fullest v3 cold record is 1,659 bytes (ek receiver in EkReceived), still within line 687's terms | the §6 record replaced the Braid slots |
+| `f0-establish-full-writes-every-section` | every §6 field at establish: I Idle(1), R AwaitEk(1), A(1) from `B_init` by the draft §4 HKDF, the rest zero | the Braid section is replaced |
+| Fixture `f0/state.rs` | builds the §6 record field by field from the draft text (layout, phase and halt codes, body lengths read with `include_str!`) | the Braid types left the cold record |
+

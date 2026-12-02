@@ -1,5 +1,9 @@
 //! F0 units: codec version 2 and the persisted state (plan 2026-11-21, 1.1
-//! to 1.3, 1.4a, 4.1 "Codec and state").
+//! to 1.3, 1.4a, 4.1 "Codec and state"). The cold record is version 3 since
+//! M5-WIRE (lead's ruling of 2026-11-30, `decisions.md`: the council's
+//! adoption of C1a changes the expected record): its rekey part is the C1a
+//! record of draft `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §6, read from that
+//! text by `state.rs`.
 //!
 //! Offsets inside a version-2 record are this plan's own decision (1.1: the
 //! field order of the tables is the byte order); each is reached from a
@@ -8,20 +12,19 @@
 //! fails with a message naming the field instead of passing by accident.
 
 use cairn_conformance::record_bounds::{braid_last_index, record_bounds};
-use cairn_conformance::spec;
-use cairn_core::braid::BraidState;
 use cairn_core::chain::{SendChain, MAX_BLOCK};
 use cairn_core::codec::{decode_state, encode_state, hot_bound};
 use cairn_core::ratchet::RatchetState;
+use cairn_core::rekey::Phase;
 use cairn_core::session::{ChainRole, OtherRecvChain, SessionState};
-use cairn_core::{Authenticator, CoreError, FailureId, Role, Session, SessionSeed, MESHTASTIC};
-use cairn_primitives::mlkem768_inc::{DK_LEN, ENCAPS_STATE_LEN};
+use cairn_core::{CoreError, FailureId, Role, Session, SessionSeed, MESHTASTIC};
+use cairn_primitives::hkdf_sha256;
 use cairn_primitives::SecretBytes;
 use cairn_store::keyring::decode_slot;
 use cairn_store::mem::{MemMedium, MemOp, ReadFault};
 use cairn_store::{SessionStatus, Store, StoreError};
 
-use crate::state::{self, marker, Shape, ALL_BRAID};
+use crate::state::{self, marker, rekey_at, Shape, ALL_BRAID};
 use crate::support::*;
 
 const S02: CoreError = CoreError::Reject(FailureId::S02);
@@ -88,40 +91,121 @@ pub fn f0_hot_v2_round_trip() {
     assert_eq!(back.hot.counters.braid, state::BRAID_HOT);
 }
 
-/// Unit `f0-cold-v2-round-trip`.
-pub fn f0_cold_v2_round_trip() {
-    for ratchet in [
-        RatchetState::Wait,
-        RatchetState::Turn,
-        RatchetState::Proposing,
-    ] {
-        for braid in ALL_BRAID {
-            let shape = Shape {
-                role: Role::I,
-                ratchet,
-                braid,
-                two_ahead: false,
-            };
-            let what = format!("{ratchet:?} / {braid:?}");
-            let (hot, cold) = enc(&state::state(&shape));
-            assert_eq!(cold[0], 2, "{what}: cold version byte is 2 (1.3)");
-            let back = must(decode_state(&hot, &cold), &what);
-            assert_eq!(back.cold.queue.len(), 2, "{what}: a queue of two");
-            let b = back.cold.braid.as_ref().expect("braid present");
-            assert_eq!(b.state, braid, "{what}");
-            assert_eq!(
-                state::slots_of(&b.slots),
-                state::slot_set(braid),
-                "{what}: slot set"
-            );
-            assert_eq!(back.cold.ratchet.as_ref().unwrap().state, ratchet, "{what}");
-            assert_eq!(
-                enc(&back),
-                (hot, cold),
-                "{what}: re-encodes to identical bytes"
-            );
+/// The cold record version of M5-WIRE (`crates/cairn-core/src/codec.rs`
+/// `COLD_VERSION`; lead's ruling of 2026-11-30).
+const COLD_VERSION: u8 = 3;
+
+/// Offset of the C1a rekey record in a cold record built by `state.rs`: after
+/// the second queued entry (key, confirmed), its present flag (1) and its
+/// u16 big-endian length, which runs to the end of the record.
+fn rekey_start(cold: &[u8]) -> usize {
+    let key2 = find_once(cold, &marker("queued 2"), "second queued key");
+    let present = key2 + 32 + 1;
+    assert_eq!(cold[present], 1, "layout: rekey present flag");
+    let start = present + 3;
+    assert_eq!(
+        usize::from(u16::from_be_bytes([cold[present + 1], cold[present + 2]])),
+        cold.len() - start,
+        "layout: rekey length runs to the end"
+    );
+    start
+}
+
+/// Unit `f0-cold-v3-round-trip` (was `f0-cold-v2-round-trip`; M5-WIRE):
+/// every ratchet state, every rekey phase and both roles, each byte for
+/// byte, the rekey record as draft §6 lays it out; then the emptiest
+/// records a session stores: a legacy one (no ratchet, no queue, no rekey)
+/// and a fresh full one (Idle(1) and AwaitEk(1), no queue, no body).
+pub fn f0_cold_v3_round_trip() {
+    for role in [Role::I, Role::R] {
+        for ratchet in [
+            RatchetState::Wait,
+            RatchetState::Turn,
+            RatchetState::Proposing,
+        ] {
+            for braid in ALL_BRAID {
+                let shape = Shape {
+                    role,
+                    ratchet,
+                    braid,
+                    two_ahead: false,
+                };
+                let what = format!("{role:?} / {ratchet:?} / {braid:?}");
+                let (hot, cold) = enc(&state::state(&shape));
+                assert_eq!(cold[0], COLD_VERSION, "{what}: cold version byte is 3");
+                assert_eq!(
+                    cold[rekey_start(&cold)..],
+                    state::rekey_record(&shape)[..],
+                    "{what}: the rekey record of draft §6, byte for byte"
+                );
+                let back = must(decode_state(&hot, &cold), &what);
+                assert_eq!(back.cold.queue.len(), 2, "{what}: a queue of two");
+                let b = back.cold.braid.as_ref().expect("rekey present");
+                let e = shape.braid_epoch();
+                assert_eq!((b.role(), b.phase(), b.epoch()), (role, braid, e), "{what}");
+                assert_eq!(b.queued(), state::queue_of(braid, e), "{what}: queued key");
+                assert_eq!(back.cold.ratchet.as_ref().unwrap().state, ratchet, "{what}");
+                assert_eq!(
+                    enc(&back),
+                    (hot, cold),
+                    "{what}: re-encodes to identical bytes"
+                );
+            }
         }
     }
+    let legacy = legacy_pair(MESHTASTIC);
+    let full = full_pair();
+    for (what, session) in [
+        ("legacy I", &legacy.i),
+        ("legacy R", &legacy.r),
+        ("fresh full I", &full.i),
+        ("fresh full R", &full.r),
+    ] {
+        let (hot, cold) = encoded(session);
+        assert_eq!(cold[0], COLD_VERSION, "{what}: cold version byte is 3");
+        let back = must(decode_state(&hot, &cold), what);
+        assert!(back.cold.queue.is_empty(), "{what}: empty queue");
+        assert_eq!(
+            back.cold.braid.is_some(),
+            what.starts_with("fresh"),
+            "{what}: a rekey record exactly in a full session"
+        );
+        assert_eq!(
+            enc(&back),
+            (hot, cold),
+            "{what}: re-encodes to identical bytes"
+        );
+    }
+}
+
+/// Unit `f0-cold-v2-record-is-s02` (M5-WIRE, lead's ruling of 2026-11-30):
+/// there is no migration. A version-2 record, laid out as version 2 was
+/// (`crates/cairn-core/src/codec/cold.rs` at `pqp/s0-close`: the Braid
+/// present flag, state code, epoch u64, authenticator root and mac, six
+/// slot flags; here I's fresh KeysUnsampled(1) with no slot, code 0), is
+/// `Reject(S02)`, and so is the version-2 record with no Braid, and a
+/// version-3 record with only its version byte set to 2.
+pub fn f0_cold_v2_record_is_s02() {
+    let shape = Shape::fullest();
+    let (hot, cold) = enc(&state::state(&shape));
+    let start = rekey_start(&cold);
+    let present = start - 3;
+    let mut v2 = cold[..present].to_vec();
+    v2[0] = 2;
+    v2.push(1);
+    v2.push(0);
+    v2.extend_from_slice(&1u64.to_be_bytes());
+    v2.extend_from_slice(&marker("auth root"));
+    v2.extend_from_slice(&marker("auth mac"));
+    v2.extend_from_slice(&[0; 6]);
+    assert_s02(&hot, &v2, "a version-2 record with I's fresh Braid");
+    let mut none = cold[..present].to_vec();
+    none[0] = 2;
+    none.push(0);
+    assert_s02(&hot, &none, "a version-2 record with no Braid");
+    let mut relabelled = cold.clone();
+    relabelled[0] = 2;
+    assert_s02(&hot, &relabelled, "a version-3 record labelled 2");
 }
 
 /// Unit `f0-hot-v2-strict`: each item of the 1.3 strictness list, versions
@@ -289,8 +373,11 @@ pub fn f0_hot_v2_strict() {
     assert_s02(&longer, &cold, "hot one byte past the end");
 }
 
-/// Unit `f0-cold-v2-strict`.
-pub fn f0_cold_v2_strict() {
+/// Unit `f0-cold-v3-strict` (was `f0-cold-v2-strict`; M5-WIRE): the 1.3
+/// list for the session part, as before, and for the C1a rekey record every
+/// field of draft §6 out of range, every truncation of the cold record, every
+/// trailing byte and every version but 3 give `Reject(S02)`.
+pub fn f0_cold_v3_strict() {
     let shape = Shape::fullest();
     let (hot, cold) = enc(&state::state(&shape));
     must(decode_state(&hot, &cold), "the base record decodes");
@@ -343,66 +430,130 @@ pub fn f0_cold_v2_strict() {
     let key1 = find_once(&cold, &marker("queued 1"), "first queued key");
     assert_eq!(cold[key1 - 9], 2, "layout: queue count");
     patch_cold(&|c| c[key1 - 9] = 3, "queue count 3");
-    // Braid: present flag, state, epoch u64 after the second queued entry.
-    let key2 = find_once(&cold, &marker("queued 2"), "second queued key");
-    let present = key2 + 32 + 1;
-    assert_eq!(cold[present], 1, "layout: Braid present flag");
-    let epoch_at = present + 2;
-    assert_eq!(
-        u64::from_be_bytes(cold[epoch_at..epoch_at + 8].try_into().unwrap()),
-        shape.braid_epoch(),
-        "layout: Braid epoch"
-    );
-    patch_cold(&|c| c[present] = 2, "Braid present flag 2");
-    patch_cold(&|c| c[epoch_at..epoch_at + 8].fill(0), "Braid epoch 0");
-    {
-        // Epoch 2 to 0 keeps the parity, so only the epoch >= 1 rule refuses it.
-        let r_shape = Shape {
-            role: Role::R,
-            ..shape
-        };
-        let (rh, rc) = enc(&state::state(&r_shape));
-        let at2 = find_once(&rc, &marker("queued 2"), "second queued key") + 33 + 2;
-        assert_eq!(
-            u64::from_be_bytes(rc[at2..at2 + 8].try_into().unwrap()),
-            2,
-            "layout: R's Braid epoch"
+    // The rekey part: present flag, u16 length, the draft §6 record.
+    let r = rekey_start(&cold);
+    let present = r - 3;
+    let len = cold.len() - r;
+    patch_cold(&|c| c[present] = 2, "rekey present flag 2");
+    patch_cold(&|c| c[present] = 0, "rekey absent, its record left behind");
+    for wrong in [len - 1, len + 1, 0, 0xffff] {
+        patch_cold(
+            &|c| c[present + 1..present + 3].copy_from_slice(&(wrong as u16).to_be_bytes()),
+            &format!("rekey length {wrong} for {len}"),
         );
-        let mut c = rc.clone();
-        c[at2..at2 + 8].fill(0);
-        assert_s02(&rh, &c, "Braid epoch 0 (from 2)");
     }
-    // A Braid state byte whose slot set differs from the slots present.
-    let mut braid_codes = Vec::new();
-    for braid in ALL_BRAID {
-        let c = enc(&state::state(&Shape { braid, ..shape })).1;
-        let p = find_once(&c, &marker("queued 2"), "second queued key") + 33;
-        braid_codes.push((braid, c[p + 1]));
-    }
-    for (braid, code) in &braid_codes {
-        if state::slot_set(*braid) != state::slot_set(shape.braid) {
+    let e = shape.braid_epoch();
+    let at = |name: &str| r + rekey_at(name);
+    // Single-byte fields: every value but the record's own, except where §6
+    // allows another (emit_index 0 to 254, any allowance_used).
+    let own_role = cold[at("role")];
+    for value in 0..=255u8 {
+        if value != 0x01 {
             patch_cold(
-                &|c| c[present + 1] = *code,
-                &format!("Braid state {braid:?} with the slots of {:?}", shape.braid),
+                &|c| c[at("version")] = value,
+                &format!("rekey version {value}"),
+            );
+        }
+        if value != own_role {
+            // Above 0x01, or the other party's role in this party's record.
+            patch_cold(&|c| c[at("role")] = value, &format!("rekey role {value}"));
+        }
+        if value != state::phase_code(shape.braid) {
+            // A code above 0x06, a phase of the other role, or one whose body
+            // length differs from the record's.
+            patch_cold(&|c| c[at("phase")] = value, &format!("rekey phase {value}"));
+        }
+        if value != 0 {
+            patch_cold(
+                &|c| c[at("halt_id")] = value,
+                &format!("halt_id {value} outside Halted"),
+            );
+        }
+        if value != 0x01 {
+            // 0x00 with a non-zero queued key, or above 0x01.
+            patch_cold(
+                &|c| c[at("queue_len")] = value,
+                &format!("queue_len {value}"),
+            );
+            // 0x00: an unconfirmed key of e - 1 outside CtSending; above 0x01.
+            patch_cold(
+                &|c| c[at("queue_confirmed")] = value,
+                &format!("queue_confirmed {value}"),
+            );
+        }
+        if value != 0 {
+            // Present outside AwaitEk, or above 0x01.
+            patch_cold(
+                &|c| c[at("conf_present")] = value,
+                &format!("conf_present {value}"),
             );
         }
     }
-    assert_s02(&hot, &cold[..cold.len() - 1], "cold one byte short");
-    let mut longer = cold.clone();
-    longer.push(0);
-    assert_s02(&hot, &longer, "cold one byte past the end");
-    // The version byte: only 2 (1.3), as for the hot record. Stage E review
-    // of PR #28: accepting version 1 survived without these cases.
-    for version in [0u8, 1, 3] {
-        patch_cold(&|c| c[0] = version, &format!("cold version {version}"));
+    patch_cold(&|c| c[at("emit_index")] = 255, "emit_index 255");
+    patch_cold(
+        &|c| c[at("epoch")..at("epoch") + 8].fill(0),
+        "rekey epoch 0",
+    );
+    for qe in [0, e, e - 2, e + 1] {
+        patch_cold(
+            &|c| c[at("queue_epoch")..at("queue_epoch") + 8].copy_from_slice(&qe.to_be_bytes()),
+            &format!("queued key of epoch {qe} at e = {e}"),
+        );
+    }
+    patch_cold(&|c| c[at("conf") + 31] = 1, "conf non-zero while absent");
+    // Halted: nothing after halt_id, and only a listed halt code.
+    let halted = Shape {
+        braid: Phase::Halted(cairn_core::rekey::Fail::B02),
+        ..shape
+    };
+    let (hh, hc) = enc(&state::state(&halted));
+    must(decode_state(&hh, &hc), "the Halted record decodes");
+    let hr = rekey_start(&hc);
+    assert_eq!(hc.len() - hr, state::rekey_header_len(), "Halted: no body");
+    for offset in rekey_at("halt_id") + 1..state::rekey_header_len() {
+        let mut c = hc.clone();
+        c[hr + offset] = 0x01;
+        assert_s02(&hh, &c, &format!("Halted, byte {offset} non-zero"));
+    }
+    let listed: Vec<u8> = ["B-02", "B-03", "B-04", "B-05", "B-06", "R-02", "R-05"]
+        .iter()
+        .map(|id| state::halt_code(id))
+        .collect();
+    for value in 0..=255u8 {
+        let mut c = hc.clone();
+        c[hr + rekey_at("halt_id")] = value;
+        if listed.contains(&value) {
+            must(
+                decode_state(&hh, &c),
+                &format!("Halted, listed halt_id {value}"),
+            );
+        } else {
+            assert_s02(&hh, &c, &format!("Halted, halt_id {value}"));
+        }
+    }
+    // Every truncation, every trailing byte, every version but 3.
+    for cut in 0..cold.len() {
+        assert_s02(&hot, &cold[..cut], &format!("cold cut to {cut} bytes"));
+    }
+    for value in 0..=255u8 {
+        let mut longer = cold.clone();
+        longer.push(value);
+        assert_s02(&hot, &longer, &format!("cold with a trailing {value}"));
+        if value != COLD_VERSION {
+            patch_cold(&|c| c[0] = value, &format!("cold version {value}"));
+        }
     }
 }
 
-/// Unit `f0-cold-braid-parity` (Stage E review of PR #28; implementer's
-/// ruling 4 of 2026-11-23, §10.3: the ek sender is I in odd epochs). A Braid
-/// state must belong to the role's side of its epoch: every state, for both
-/// roles, moved to an epoch of the other parity is S-02. The case named by
-/// the review is role I, epoch 2, KeysSampled.
+/// Unit `f0-cold-braid-parity` (Stage E review of PR #28; M5-WIRE: the
+/// C1a record's own consistency rules, draft §5 "Role" and the §6 S-02
+/// list). A phase must belong to the role's side of its epoch (the ek sender
+/// of e is I when e is odd): every phase, for both roles, moved to an epoch
+/// of the other parity is S-02, its queued key moved along so that only the
+/// parity rule refuses it, while the same move by two epochs decodes. Halted
+/// belongs to either side. The queued key and CONF must be the ones the
+/// phase holds: a missing, extra or wrongly confirmed key is S-02, and CONF
+/// outside AwaitEk too. The review's case: I in EkSending at an even epoch.
 pub fn f0_cold_braid_parity() {
     for role in [Role::I, Role::R] {
         for braid in ALL_BRAID {
@@ -414,28 +565,94 @@ pub fn f0_cold_braid_parity() {
             let what = format!("{role:?}, {braid:?}");
             let (hot, cold) = enc(&state::state(&shape));
             must(decode_state(&hot, &cold), &what);
-            let epoch_at = find_once(&cold, &marker("queued 2"), "second queued key") + 33 + 2;
+            let r = rekey_start(&cold);
+            let at = |name: &str| r + rekey_at(name);
             let epoch = shape.braid_epoch();
             assert_eq!(
-                u64::from_be_bytes(cold[epoch_at..epoch_at + 8].try_into().unwrap()),
+                u64::from_be_bytes(cold[at("epoch")..at("epoch") + 8].try_into().unwrap()),
                 epoch,
-                "{what}: layout: Braid epoch"
+                "{what}: layout: rekey epoch"
             );
-            // 1 <-> 2 flips the parity and keeps epoch >= 1, so only the
-            // parity rule refuses it.
-            let other = 3 - epoch;
+            let moved = |to: u64| {
+                let mut c = cold.clone();
+                c[at("epoch")..at("epoch") + 8].copy_from_slice(&to.to_be_bytes());
+                if let Some((qe, _)) = state::queue_of(braid, epoch) {
+                    let q = qe + to - epoch;
+                    c[at("queue_epoch")..at("queue_epoch") + 8].copy_from_slice(&q.to_be_bytes());
+                }
+                c
+            };
+            if let Phase::Halted(_) = braid {
+                must(
+                    decode_state(&hot, &moved(epoch + 1)),
+                    &format!("{what} in epoch {}", epoch + 1),
+                );
+                continue;
+            }
+            assert_s02(
+                &hot,
+                &moved(epoch + 1),
+                &format!("{what} in epoch {}", epoch + 1),
+            );
+            must(
+                decode_state(&hot, &moved(epoch + 2)),
+                &format!("{what} in epoch {}", epoch + 2),
+            );
+            // The queued key the phase holds, and nothing else.
+            let queue = state::queue_of(braid, epoch);
             let mut c = cold.clone();
-            c[epoch_at..epoch_at + 8].copy_from_slice(&other.to_be_bytes());
-            assert_s02(&hot, &c, &format!("{what} in epoch {other}"));
+            match queue {
+                Some((_, confirmed)) => {
+                    c[at("queue_len")..at("queue_key") + 32].fill(0);
+                    if braid == Phase::CtSending {
+                        assert_s02(&hot, &c, &format!("{what} without its queued key"));
+                    } else {
+                        must(
+                            decode_state(&hot, &c),
+                            &format!("{what} with no queued key"),
+                        );
+                    }
+                    let mut c = cold.clone();
+                    c[at("queue_confirmed")] = u8::from(!confirmed);
+                    assert_s02(
+                        &hot,
+                        &c,
+                        &format!("{what}, queued key confirmed {}", !confirmed),
+                    );
+                }
+                None => {
+                    c[at("queue_len")] = 1;
+                    c[at("queue_epoch")..at("queue_epoch") + 8]
+                        .copy_from_slice(&(epoch - 1).to_be_bytes());
+                    c[at("queue_confirmed")] = 1;
+                    c[at("queue_key")..at("queue_key") + 32].copy_from_slice(&marker("extra"));
+                    assert_s02(&hot, &c, &format!("{what} with a queued key"));
+                }
+            }
+            let mut c = cold.clone();
+            if braid == Phase::AwaitEk {
+                c[at("conf_present")..at("conf") + 32].fill(0);
+                must(decode_state(&hot, &c), &format!("{what} without CONF"));
+            } else {
+                c[at("conf_present")] = 1;
+                c[at("conf")..at("conf") + 32].copy_from_slice(&marker("conf"));
+                assert_s02(&hot, &c, &format!("{what} with CONF"));
+            }
         }
     }
-    // The review's case, spelled out.
+    // The review's case, spelled out for C1a: the ek sender's phase of I is
+    // in odd epochs only.
     let shape = Shape {
         role: Role::I,
-        braid: BraidState::KeysSampled,
+        braid: Phase::EkSending,
         ..Shape::fullest()
     };
-    assert_eq!(shape.braid_epoch(), 1, "I samples keys in odd epochs");
+    assert_eq!(shape.braid_epoch() % 2, 1, "I sends ek in odd epochs");
+    let (hot, cold) = enc(&state::state(&shape));
+    let r = rekey_start(&cold);
+    let mut c = cold.clone();
+    c[r + rekey_at("epoch")..r + rekey_at("epoch") + 8].copy_from_slice(&4u64.to_be_bytes());
+    assert_s02(&hot, &c, "I, EkSending, epoch 4");
 }
 
 fn store_records(hot: &[u8], cold: &[u8]) -> (Rng, Store<MemMedium>) {
@@ -658,77 +875,58 @@ pub fn f0_hot_bound_fullest() {
     );
 }
 
-/// The fullest cold length of plan 1.2 for a Braid state's slot set.
-fn cold_len(braid: BraidState) -> usize {
+/// The cold length of plan 1.2 for a rekey phase (M5-WIRE): the session
+/// part as before, then the rekey present flag, its u16 length and the
+/// draft §6 record (154 bytes and the phase's body).
+fn cold_len(braid: Phase) -> usize {
     let key = 32;
     let fixed = 1 + 1 + 3 * key; // version, role, th, fp_I, fp_R
     let ratchet = 1 + 4 + key + (1 + key + 1) + (1 + key + key + 1);
     let queue = 1 + 2 * (8 + key + 1);
-    let braid_fixed = 1 + 1 + 8 + 2 * key + 6;
-    let header = spec::frame_fields("Braid HDR object")
-        .iter()
-        .find(|(name, _)| name == "header")
-        .map(|(_, n)| *n)
-        .unwrap();
-    let [dk, hdr, ek, ct1, ct2, encaps] = state::slot_set(braid);
-    let mut slots = 0;
-    if dk {
-        slots += DK_LEN;
-    }
-    if hdr {
-        slots += if state::is_sender_state(braid) {
-            spec::frame_total("Braid HDR object")
-        } else {
-            header
-        };
-    }
-    if ek {
-        slots += spec::frame_total("Braid EK object");
-    }
-    if ct1 {
-        slots += spec::frame_total("Braid CT1 object");
-    }
-    if ct2 {
-        slots += spec::frame_total("Braid CT2 object");
-    }
-    if encaps {
-        slots += ENCAPS_STATE_LEN;
-    }
-    fixed + ratchet + queue + braid_fixed + slots
+    let rekey = 1 + 2 + state::rekey_header_len() + state::body_len(braid);
+    fixed + ratchet + queue + rekey
 }
 
-/// Unit `f0-cold-bound-fullest`.
+/// The fullest version-3 cold record (M5-WIRE): 98 (version, role, th,
+/// fp_I, fp_R) + 137 (ratchet with peer and own secret) + 83 (two queued
+/// keys) + 1 + 2 + 154 + 1,184 (rekey flag, length, draft §6 record holding
+/// ek in EkReceived) = 1,659. Version 2's fullest (Ct1Received) was about
+/// 6.4 KB.
+const FULLEST_COLD_V3: usize = 1_659;
+
+/// Unit `f0-cold-bound-fullest` (M5-WIRE: the version-3 record).
 pub fn f0_cold_bound_fullest() {
     let b = record_bounds();
     let cold_terms: usize = b.cold_terms.iter().sum();
     let mut largest = 0;
-    for (role, braid) in [
-        (Role::I, BraidState::Ct1Received),
-        (Role::I, BraidState::EkSentCt1Received),
-        (Role::R, BraidState::EkReceivedCt1Sampled),
-        (Role::R, BraidState::Ct1Received),
-    ] {
-        let shape = Shape {
-            role,
-            braid,
-            ..Shape::fullest()
-        };
-        let (_, cold) = enc(&state::state(&shape));
-        assert_eq!(
-            cold.len(),
-            cold_len(braid),
-            "{role:?} {braid:?}: length of 1.2"
-        );
-        assert!(
-            cold.len() <= cold_terms,
-            "{role:?} {braid:?} within line 687's terms"
-        );
-        largest = largest.max(cold.len());
+    for role in [Role::I, Role::R] {
+        for braid in ALL_BRAID {
+            let shape = Shape {
+                role,
+                braid,
+                ..Shape::fullest()
+            };
+            let (_, cold) = enc(&state::state(&shape));
+            assert_eq!(
+                cold.len(),
+                cold_len(braid),
+                "{role:?} {braid:?}: length of 1.2"
+            );
+            assert!(
+                cold.len() <= cold_terms,
+                "{role:?} {braid:?} within line 687's terms"
+            );
+            largest = largest.max(cold.len());
+        }
     }
     assert_eq!(
         largest,
-        cold_len(BraidState::Ct1Received),
-        "the ek sender's set is the largest"
+        cold_len(Phase::EkReceived),
+        "the ek receiver holding ek is the largest"
+    );
+    assert_eq!(
+        largest, FULLEST_COLD_V3,
+        "the fullest version-3 cold record"
     );
     assert!(largest <= b.cold_about, "within line 687's about 7.3 KB");
 }
@@ -770,15 +968,30 @@ fn decoded(store: &St) -> SessionState {
     must(decode_state(&hot, &cold), "decode_state")
 }
 
-/// Unit `f0-establish-full-writes-every-section`.
+/// `A(1)` of draft §4: `Update((0^32, 0^32), 1, B_init)`, HKDF-SHA-256 with
+/// salt 0^32 and info `PI ‖ ":auth-update" ‖ u64(1)`, 64 bytes (root, mac).
+/// `PI` is read from the draft's §2 table.
+fn a1_of(b_init: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+    let pi = state::C1A
+        .lines()
+        .find(|l| l.starts_with("| `PI` |"))
+        .and_then(|l| l.split('`').nth(3))
+        .expect("draft: PI");
+    let mut info = pi.as_bytes().to_vec();
+    info.extend_from_slice(b":auth-update");
+    info.extend_from_slice(&1u64.to_be_bytes());
+    let mut okm = [0u8; 64];
+    hkdf_sha256(&[0; 32], b_init, &info, &mut okm).unwrap();
+    (okm[..32].try_into().unwrap(), okm[32..].try_into().unwrap())
+}
+
+/// Unit `f0-establish-full-writes-every-section` (M5-WIRE: the version-3
+/// record; draft §6 "Initial state": I in Idle(1), R in AwaitEk(1), each
+/// with `A(1)`).
 pub fn f0_establish_full_writes_every_section() {
     let p = full_pair();
     let (_, x0_public) = x0();
-    let probe = [0x5c; 64];
-    let expect_mac = Authenticator::init(1, &SecretBytes::new(B_INIT))
-        .unwrap()
-        .mac_hdr(1, &probe)
-        .unwrap();
+    let (root, mac) = a1_of(&B_INIT);
     let i = decoded(&p.si);
     let ri = i.cold.ratchet.as_ref().expect("I has a ratchet");
     assert_eq!(
@@ -787,13 +1000,6 @@ pub fn f0_establish_full_writes_every_section() {
         "I: Turn at c = 0"
     );
     assert_eq!(ri.peer_x, Some(x0_public), "I: peer_x = X_0");
-    let bi = i.cold.braid.as_ref().expect("I has a Braid");
-    assert_eq!((bi.state, bi.epoch), (BraidState::KeysUnsampled, 1));
-    assert_eq!(
-        bi.auth.mac_hdr(1, &probe).unwrap(),
-        expect_mac,
-        "I: Authenticator::init(1, B_init)"
-    );
     assert!(i.cold.queue.is_empty(), "I: empty queue");
     let r = decoded(&p.sr);
     let rr = r.cold.ratchet.as_ref().expect("R has a ratchet");
@@ -805,16 +1011,67 @@ pub fn f0_establish_full_writes_every_section() {
     let own = rr.own.as_ref().expect("R holds x_0");
     assert_eq!(own.public, x0_public, "R: its own X_0");
     assert_eq!(own.x.expose(), x0().0.expose(), "R: its own x_0");
-    let br = r.cold.braid.as_ref().expect("R has a Braid");
-    assert_eq!((br.state, br.epoch), (BraidState::NoHeaderReceived, 1));
-    assert_eq!(
-        br.auth.mac_hdr(1, &probe).unwrap(),
-        expect_mac,
-        "R: Authenticator::init(1, B_init)"
-    );
     assert!(r.cold.queue.is_empty(), "R: empty queue");
+    for (what, st, role, phase, code) in [
+        ("I", &i, Role::I, Phase::Idle, 0x00u8),
+        ("R", &r, Role::R, Phase::AwaitEk, 0x01),
+    ] {
+        let b = st
+            .cold
+            .braid
+            .as_ref()
+            .unwrap_or_else(|| panic!("{what} has the rekey record"));
+        assert_eq!((b.role(), b.phase(), b.epoch()), (role, phase, 1), "{what}");
+        assert_eq!(b.queued(), None, "{what}: no queued key");
+        let rec = b.encode();
+        let field = |name: &str| {
+            let at = rekey_at(name);
+            rec[at..at + state::rekey_len(name)].to_vec()
+        };
+        assert_eq!(rec.len(), state::rekey_header_len(), "{what}: no body");
+        assert_eq!(field("version"), [0x01], "{what}: version");
+        assert_eq!(field("role"), [code], "{what}: role");
+        assert_eq!(field("epoch"), 1u64.to_be_bytes(), "{what}: e = 1");
+        assert_eq!(field("phase"), [state::phase_code(phase)], "{what}: phase");
+        assert_eq!(field("halt_id"), [0], "{what}: halt_id");
+        assert_eq!(field("auth_root"), root, "{what}: A(1).root from B_init");
+        assert_eq!(field("auth_mac"), mac, "{what}: A(1).mac from B_init");
+        for name in [
+            "queue_len",
+            "queue_epoch",
+            "queue_confirmed",
+            "queue_key",
+            "conf_present",
+            "conf",
+            "allowance_used",
+            "emit_index",
+        ] {
+            assert!(field(name).iter().all(|&x| x == 0), "{what}: {name} zero");
+        }
+        let (_, cold) = records(if role == Role::I { &p.si } else { &p.sr }, 0);
+        assert_eq!(
+            cold[rekey_start_plain(&cold)..],
+            rec[..],
+            "{what}: stored as encoded"
+        );
+    }
     assert_eq!(p.i.view().ratchet, Some(RatchetState::Turn));
-    assert_eq!(p.r.view().braid, Some((BraidState::NoHeaderReceived, 1)));
+    assert_eq!(p.i.view().braid, Some((Phase::Idle, 1)));
+    assert_eq!(p.r.view().braid, Some((Phase::AwaitEk, 1)));
+}
+
+/// The rekey record of a stored cold record with an empty queue: the last
+/// `len` bytes after the present flag and the u16 length.
+fn rekey_start_plain(cold: &[u8]) -> usize {
+    let len = state::rekey_header_len();
+    let start = cold.len() - len;
+    assert_eq!(cold[start - 3], 1, "layout: rekey present flag");
+    assert_eq!(
+        usize::from(u16::from_be_bytes([cold[start - 2], cold[start - 1]])),
+        len,
+        "layout: rekey length"
+    );
+    start
 }
 
 /// Unit `f0-b-init-not-stored`.

@@ -32,8 +32,13 @@ fn f0_hot_v2_round_trip() {
 }
 
 #[test]
-fn f0_cold_v2_round_trip() {
-    codec::f0_cold_v2_round_trip()
+fn f0_cold_v3_round_trip() {
+    codec::f0_cold_v3_round_trip()
+}
+
+#[test]
+fn f0_cold_v2_record_is_s02() {
+    codec::f0_cold_v2_record_is_s02()
 }
 
 #[test]
@@ -42,8 +47,8 @@ fn f0_hot_v2_strict() {
 }
 
 #[test]
-fn f0_cold_v2_strict() {
-    codec::f0_cold_v2_strict()
+fn f0_cold_v3_strict() {
+    codec::f0_cold_v3_strict()
 }
 
 #[test]
@@ -241,10 +246,11 @@ fn f0_refused_commit_is_store_error() {
     commit::f0_refused_commit_is_store_error()
 }
 
-#[test]
-fn f0_full_session_chunk_ack_not_implemented() {
-    commit::f0_full_session_chunk_ack_not_implemented()
-}
+// `f0_full_session_chunk_ack_not_implemented` is retired (M5-WIRE, lead's
+// ruling of 2026-11-30: the session now processes CHUNK and ACK). Named
+// replacements: `crates/cairn-core/tests/node_refusals.rs`
+// `malformed_chunk_and_ack_frames_deliver_nothing` and
+// `crates/cairn-core/tests/m5_wire.rs` `w2_malformed_chunks_and_acks_deliver_nothing`.
 
 #[test]
 fn f0_halt_hook_commit_failure_is_ram_halt() {

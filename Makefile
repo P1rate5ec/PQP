@@ -174,6 +174,9 @@ conformance-list:
 # conversations in `accept-smoke` and the plan's 200, seeds 1 to 200, in
 # `accept`). Every conversation either delivers or is a violation (ruling
 # R7-C7 removed the class OvertakenResync of M7-F1).
+# M5-WIRE adds the cell `pq` (20 conversations in `accept-smoke`, 100 in
+# `accept`, seeds from 1): 1,000-message conversations at 20% loss that must
+# complete a C1a post-quantum rekey epoch; it prints the epochs completed.
 ACCEPT = cargo run --release -p cairn-accept --bin accept --locked --
 
 demo:
