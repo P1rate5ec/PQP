@@ -1167,3 +1167,17 @@ The team's reviewer (a separate Claude session, since 2026-11-30 01:43 the team'
 3. **G-M2, the planted-fault run counts a catch only on a failed assertion.** Smoke at exit 1 with a finished suite and a `VIOLATION`/`UNREAD` line; core at 101 with `test result: FAILED`; conformance at 1 with a failed test and no timeout. A compile error is DOES NOT BUILD (the fault does not apply); a kill, timeout or any other exit is INCONCLUSIVE; both fail the run. `planted_faults.py rejudge DIR` re-reads a finished run's results and logs under these rules.
 4. **G-M1, a test-only planted never-read source.** `DrainFault::LoseFirstDeliveryFrom(side)` loses the first delivery of a followed message from that side before the application sees it; `u11_unread_planted.rs` asserts the exact `ArrivedUnread` entry and the runner's exit 1 with its `UNREAD` line, through `unread_cases`, which the `accept` binary now uses.
 5. **S-M3 and S-M2: wording only.** The mailbox README says that invitation single use and "remote is not in-person" are the caller's promises (wiring `consume` to the responder's commit needs a hook in `cairn-core`, out of scope). `s1_exit.rs` says that its "no duplication" check judges the model core and cannot fail on the layer alone. C-M1 (the group admin is whoever's distribution arrives first) is not fixed: binding the admin changes the group frame and its oracle.
+
+
+## 2026-12-02: the owner's direction after the outside AI evaluation (Bobby, in chat)
+
+The evaluation is an AI document of 2026-12-02 on `P=QP` at `8a19b7d` (triage: `docs/sessions/2026-12-02-fable-eval-triage.md`). The owner's answers, in substance (dictated; paraphrased here, not quoted):
+
+1. **Order: the internet base first, then the radio bridge, then bitcoin.** Bitcoin is not frozen; it is the third item. The current path goes on: close Stage 0, then land M5-WIRE (C1a).
+2. **No human cryptographer for now (G3): it costs too much.** Work goes on with the AI council, cross-family members included. Every page still says there has been no human review, and nothing becomes a security claim.
+3. **Hardening comes later.** The evaluation's hardening list (zeroizing `Output`, conformance in CI, cargo-mutants and fuzzing, stack measured on the target) is noted as "harden later", not scheduled.
+4. **A design round is approved** on putting the message position on the air (removing most of §7.6) and on splitting the hot record for flash wear. It is a v0.4 draft with a cross-family council review; nothing is adopted until the owner rules.
+5. **The pairing suite stays as it is:** ML-KEM-1024 is kept for now, and FrodoKEM integration is a future item.
+6. **The radio bridge (two stock Meshtastic radios) is authorised for later,** after the internet base. Any real transmission happens then, at the owner's word.
+7. **Note O1 (loopback sockets), as the maintainer reads item 1. Reversible by the owner.** Building the internet base needs a socket transport. Tests may bind sockets on 127.0.0.1 only, and a local two-process demonstration on this machine is allowed. The address is a constant in the code, never configuration. No external network, nothing deployed, and no relay runs anywhere but this machine.
+8. **Disk budget (owner, the same day).** An earlier session used about 175 GB of disk. From now on, agents build with `CARGO_INCREMENTAL=0` and minimal debug info, delete their build directory when their unit ends, run at most three at once, and stop if free disk falls below 150 GB.
