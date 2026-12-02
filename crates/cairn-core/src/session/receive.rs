@@ -335,7 +335,7 @@ impl Session {
             } else {
                 crate::rekey::Event::Ack(&bytes)
             };
-            match self.rekey_event::<super::heal::NoDraw>(event, None) {
+            match self.rekey_event::<E>(event, None) {
                 Ok(step) => step,
                 Err(refused) => {
                     let id = match refused {
@@ -371,7 +371,7 @@ impl Session {
         self.erase(held)?;
         self.advance_recv_epoch(epoch)?;
         if let Some(row) = row {
-            self.apply_ratchet(row, receipt.undo.as_mut())?;
+            self.apply_ratchet::<E>(row, receipt.undo.as_mut())?;
         }
         if let Some(step) = rekey_step {
             if let Some(undo) = receipt.undo.as_mut() {

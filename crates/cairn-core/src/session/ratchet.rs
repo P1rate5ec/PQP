@@ -146,7 +146,7 @@ impl Session {
         }
         match (seal, notice) {
             (Some(seal), notice) => {
-                self.apply_ratchet(outcome, undo)?;
+                self.apply_ratchet::<E>(outcome, undo)?;
                 Ok(SendPlan::Frame { seal, notice })
             }
             (None, Some(error)) => Ok(SendPlan::Nothing(error)),
@@ -189,7 +189,7 @@ impl Session {
     /// field changed (`cold_dirty`, §8 commit step 2); `undo`, when given,
     /// first takes a wiped copy of that record, so a failed commit can put it
     /// back (1.5).
-    pub(super) fn apply_ratchet(
+    pub(super) fn apply_ratchet<E: Entropy>(
         &mut self,
         mut row: Row,
         undo: Option<&mut Undo>,
@@ -253,7 +253,7 @@ impl Session {
         }
         self.cold_dirty |= changed;
         if rekey_pop {
-            self.pop_rekey_key(proposes)?;
+            self.pop_rekey_key::<E>(proposes)?;
         }
         Ok(())
     }

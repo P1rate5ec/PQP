@@ -149,7 +149,7 @@ impl Session {
         }
         self.advance_recv_epoch(epoch)?;
         if let Some(row) = outcome_of_row {
-            self.apply_ratchet(row, receipt.undo.as_mut())?;
+            self.apply_ratchet::<E>(row, receipt.undo.as_mut())?;
         }
         let owed = self.accept_fresh_resync(&fields, recv_resync, jump_to)?;
         self.count_accepted();

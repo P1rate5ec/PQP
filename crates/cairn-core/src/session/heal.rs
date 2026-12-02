@@ -17,7 +17,7 @@
 //! ratchet pops the key).
 
 use alloc::vec::Vec;
-use cairn_primitives::{CheckedEntropy, Entropy, PrimError, SecretBytes};
+use cairn_primitives::{CheckedEntropy, Entropy, SecretBytes};
 use cairn_store::{Medium, SessionStatus, Store};
 use zeroize::Zeroizing;
 
@@ -34,16 +34,6 @@ use crate::resync::{self, DecisionPoint, MessageGate, ResyncDecision};
 pub(super) const CADENCE: u16 = 200;
 
 const S02: CoreError = CoreError::Reject(FailureId::S02);
-
-/// The entropy type of the rekey events that draw nothing (CHUNK, ACK,
-/// PROPOSE, PEER_ABSORB, REFILL): no value of it is ever made.
-pub(super) struct NoDraw;
-
-impl Entropy for NoDraw {
-    fn fill(&mut self, _out: &mut [u8]) -> Result<(), PrimError> {
-        Err(PrimError::Entropy)
-    }
-}
 
 /// The §13 id of a rejecting rekey row.
 pub(super) fn fail_id(fail: Fail) -> FailureId {
@@ -122,15 +112,17 @@ impl Session {
 
     /// The ratchet absorbed the rekey's key: T10 when this party proposes,
     /// else T8 or T9. The ratchet used its copy; the popped key is wiped
-    /// here. The caller already kept the cold record for its undo.
-    pub(super) fn pop_rekey_key(&mut self, proposes: bool) -> Result<(), CoreError> {
+    /// here. The caller already kept the cold record for its undo. `E` is
+    /// the node's entropy type, named only so the row has one: this event
+    /// draws nothing and is given no entropy (T7: no second `Entropy` impl).
+    pub(super) fn pop_rekey_key<E: Entropy>(&mut self, proposes: bool) -> Result<(), CoreError> {
         let event = if proposes {
             Event::Propose
         } else {
             Event::PeerAbsorb
         };
         let step = self
-            .rekey_event::<NoDraw>(event, None)
+            .rekey_event::<E>(event, None)
             .map_err(|_| CoreError::Reject(FailureId::R02))?
             .ok_or(CoreError::Reject(FailureId::R02))?;
         // The ratchet's view held the key, so a pop cannot halt here; if it
