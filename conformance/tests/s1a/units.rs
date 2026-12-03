@@ -185,23 +185,67 @@ pub fn s1a_k04_kept() {
     t.expect(&good, Accepted, "the entry is kept");
 }
 
-/// Unit `s1a-chunk-and-ack` (v0.3 §7.4, §11; `on_carrier` today: CHUNK and
-/// ACK cost the tag lookup and are dropped before any trial). Decision for
-/// the controller 1: `NoTag`, nothing written, and the entry under which they
-/// were sealed is kept.
+/// Unit `s1a-chunk-and-ack` (draft §1.3 `Accepted`; C1a draft
+/// `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §10: "A rejected event (B-01,
+/// C-01 to C-08, ShowError) changes no byte of the record; the frame's entry
+/// was already consumed by the frame layer"). Since M5-WIRE the node routes
+/// CHUNK and ACK to the C1a rekey (decisions.md 2026-11-30, item 10). The
+/// CHUNK here fails its header (C-04: "object_len = 0, > 16384, or > k x
+/// payload | Drop | Entry erased", v0.3 §13), the 2-byte ACK is B-01 ("ACK
+/// not 34 bytes or of kind EK | Drop; entry consumed; state unchanged"). Each
+/// is authentic and refused by the rekey: an erasing refusal like
+/// `s1a-erasing-m-rows-accepted`, so `Accepted`, its entry erased and
+/// committed, nothing output, the session not halted; offered again it finds
+/// no tag, and a user message under its entry finds no tag either. (Before
+/// M5-WIRE the node ignored CHUNK and ACK: `NoTag`, entry kept; coordinator's
+/// ruling of 2026-12-02 under the standing grant of 2026-11-22.) The
+/// neighbouring entries still accept.
 pub fn s1a_chunk_and_ack() {
     let mut t = open_i();
     let k = &t.k;
     let chunk = t.raw(0, 4, k.chunk, &vec![0x21; k.chunk_min]);
     let ack = t.raw(0, 5, k.ack, &[0x00, 0x01]);
-    for (what, frame) in [("a CHUNK", chunk), ("an ACK", ack)] {
-        let got = t.expect(&frame, NoTag, what);
-        assert!(!got.mutated, "{what}: nothing written");
+    for (what, i, frame) in [("a CHUNK (C-04)", 4u8, chunk), ("an ACK (B-01)", 5u8, ack)] {
+        let got = t.expect(&frame, Accepted, what);
+        assert!(got.changed, "{what}: the entry is erased and committed");
+        assert_eq!(got.delivered, 0, "{what}: nothing delivered");
+        assert!(
+            got.out.is_empty(),
+            "{what}: no delivery, control, status or held body: {:?}",
+            got.out
+        );
+        not_halted(&mut t, what);
+        let again = t.expect(&frame, NoTag, &format!("{what}, offered again"));
+        assert!(!again.mutated, "{what}: offered again, nothing written");
+        let user = t.user(i, b"under the erased entry");
+        let got = t.expect(
+            &user,
+            NoTag,
+            &format!("{what}: a user message under its entry"),
+        );
+        assert!(
+            !got.mutated && got.delivered == 0,
+            "{what}: its entry is erased"
+        );
     }
-    let after = t.user(4, b"entry 4 kept");
-    t.expect(&after, Accepted, "the CHUNK's entry is kept");
-    let after = t.user(5, b"entry 5 kept");
-    t.expect(&after, Accepted, "the ACK's entry is kept");
+    let before = t.user(3, b"entry 3 kept");
+    let got = t.expect(&before, Accepted, "the entry before the CHUNK is kept");
+    assert_eq!(got.delivered, 1, "entry 3 delivers once");
+    let after = t.user(6, b"entry 6 kept");
+    let got = t.expect(&after, Accepted, "the entry after the ACK is kept");
+    assert_eq!(got.delivered, 1, "entry 6 delivers once");
+}
+
+/// The node's one session is not halted (a refused CHUNK or ACK is a drop,
+/// not a halting row of the C1a draft §10).
+fn not_halted(t: &mut Twin, what: &str) {
+    let rows = t.a().sessions();
+    assert_eq!(rows.len(), 1, "{what}: premise: one session");
+    assert_ne!(
+        rows[0].status,
+        cairn_store::SessionStatus::Halted,
+        "{what}: the session is not halted"
+    );
 }
 
 // ------------------------------------------------------------ erasing refusals
@@ -676,7 +720,10 @@ pub fn s1a_power_loss_erasing() {
 /// Unit `s1a-no-tag-and-kept-change-nothing` (draft §1.3: "Nothing
 /// committed"). After a session has some history, every NoTag and Kept frame
 /// of the units above leaves every stored byte as it was, and the frames
-/// accepted afterwards are those that were acceptable before.
+/// accepted afterwards are those that were acceptable before. Since M5-WIRE
+/// the authentic CHUNK is an erasing refusal (`s1a_chunk_and_ack`), offered
+/// before the snapshot; offered again, and a user message under its erased
+/// entry, are NoTag frames like the others.
 pub fn s1a_no_tag_and_kept_change_nothing() {
     let mut t = open_i();
     let msg = t.user(1, b"history");
@@ -690,12 +737,25 @@ pub fn s1a_no_tag_and_kept_change_nothing() {
     let mut unknown = t.user(4, b"m-02");
     unknown[0] = k.unknown_frame;
     let chunk = t.raw(0, 5, k.chunk, &vec![0x21; k.chunk_min]);
+    let m01 = msg[..k.overhead - 1].to_vec();
+    // Since M5-WIRE an authentic CHUNK the rekey refuses (C-04) is an
+    // erasing refusal (see `s1a_chunk_and_ack`): `Accepted`, its entry erased.
+    // Offered again below it has no tag and changes nothing.
+    let got = t.expect(&chunk, Accepted, "CHUNK (C-04)");
+    assert!(got.changed, "CHUNK: its entry is erased and committed");
+    assert!(got.out.is_empty(), "CHUNK: nothing output: {:?}", got.out);
+    not_halted(&mut t, "CHUNK");
     let frames = [
         (msg.clone(), NoTag, "a consumed frame"),
-        (msg[..k.overhead - 1].to_vec(), NoTag, "M-01"),
+        (m01, NoTag, "M-01"),
         (unknown, NoTag, "M-02"),
         (t.unheld(), NoTag, "M-03"),
-        (chunk, NoTag, "CHUNK"),
+        (chunk, NoTag, "CHUNK, its entry erased"),
+        (
+            t.user(5, b"under the CHUNK's entry"),
+            NoTag,
+            "a user message under the CHUNK's erased entry",
+        ),
         (m04, Kept, "M-04"),
         (k04, Kept, "K-04"),
     ];
@@ -705,7 +765,7 @@ pub fn s1a_no_tag_and_kept_change_nothing() {
         assert!(!got.mutated, "{what}: no mutation");
     }
     assert!(t.dump() == before, "every stored byte as it was");
-    for i in 2..=5 {
+    for i in 2..=4 {
         let frame = t.user(i, b"still acceptable");
         t.expect(
             &frame,
