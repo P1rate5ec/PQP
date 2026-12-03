@@ -7,9 +7,10 @@ Status (2026-11-28): merged into `P=QP` by pull request 64 (plan unit S1-U1);
 not on `main`. Reviewed once by a separate AI session
 (`stages/03_verify/output/s1_build_review.md`): PASS WITH FIXES, no critical or
 high finding open. Fixes for its findings S1B-5 to S1B-13 are on branch
-`pqp/s1-u1-fixes`, merged with pull request 67 on 2026-11-28 and not itself reviewed. The path
-exists only in one process over an in-process transport: there is no network
-code and nothing is deployed.
+`pqp/s1-u1-fixes`, merged with pull request 67 on 2026-11-28 and not itself reviewed.
+Since the internet-base fix round of 2026-12-02 (branch `pqp/s1-net-fix`, not
+reviewed) the path also runs over 127.0.0.1 TCP inside the link (below); nothing is
+deployed.
 
 **Host only (`std`).** Excluded from the bare-metal build, like `cairn-sim` and
 `cairn-accept`. Only the loopback module `net` (below) opens a socket, and only on 127.0.0.1.
@@ -44,11 +45,23 @@ seed and `relay_ek`; `LinkServer` is sans-I/O (bytes in, split anywhere, bytes
 out), so it can sit behind the in-process stream or a TCP connection: KEY_REQUEST
 answered with KEY and then the stream closed; HELLO checked for kind and length
 (L-03), version, suite and pin (L-05) before anything is decapsulated; HELLO_R
-with `ct_e` drawn from the relay's own `Entropy`; then records under the shared
+with `ct_e` drawn from the relay's own source (an `Entropy`, or with
+`LinkServer::with_draws` two 32-byte draws from the relay host's `Draw32`); then records under the shared
 key schedule of `cairn_mailbox::link`, each opened request handed to a
 `RequestHandler` (the `Relay`). Every close is final and hands nothing on.
 `InProcessStream` is a client's byte stream to a `LinkServer` in this process.
 No dependency was added.
+
+Fix round of 2026-12-02 (review `stages/03_verify/output/2026-12-02-s1-net-review.md`
+and the cross-family reviews; AI-written, no human review): FETCH returns no more
+cells than fit one record (at most 15 at `cell_len` 65535; N-1, Kimi 3); a global
+`Budget` (queue count, default 4096, and total stored cell bytes, default 256 MiB)
+answers REFUSED to a CREATE and QUOTA to a PUT past it and never evicts (Kimi 2);
+`LinkServer` holds at most one largest message and its header, refuses pipelined
+requests (bytes after a whole record in the same input) with L-03 before handing
+any on (Kimi 4), and before the handshake refuses any length other than
+KEY_REQUEST's and HELLO's on the header alone (N-6). Because FETCH now always
+fits, the relay never produces an answer too long to seal (Grok 4).
 
 **The in-process transport is not a network transport.** It is never built into
 a node image (this crate is host only) and it does not carry the link of draft
@@ -57,37 +70,42 @@ it runs no link handshake: every request holds `send_cap` or `recv_cap`.
 It keeps only the last 64 requests and 64 responses for tests to read, and wipes
 what it keeps when it is dropped.
 
-## Loopback transport (unit S1-U9, 2026-12-02)
+## Loopback transport (units S1-U9 and the fix round, 2026-12-02)
 
-Experimental; AI-written, no human review. **Requests travel in the clear until
-S1-U4 (the link) lands.** Owner note O1 was answered on 2026-12-02: tests and a local two-process
-demonstration may bind 127.0.0.1, and nothing else. The address is the constant
-`net::LOOPBACK`, never configuration or input; no external network; nothing deployed.
+Experimental; AI-written, no human review. **Every request travels inside the link of
+draft section 5, opened with the configured pin** (review finding N-3). Owner note O1
+was answered on 2026-12-02: tests and a local two-process demonstration may bind
+127.0.0.1, and nothing else. The address is the constant `net::LOOPBACK`, never
+configuration or input (a test pins it and the listener's reported address, N-8); no
+external network; nothing deployed.
 
-`net` is `std::net` only (no dependency was added): a frame codec (`u32` big-endian
-length, then the bytes; the largest frame is 2^20 bytes, the draft's record limit, and
-a longer length is refused); `TcpTransport`, the client (`Transport`: one connection,
-one request frame, one response frame, with read and write timeouts; any IO error,
-timeout, closed socket, short frame or bad length is `TransportError::Lost`, and only a
-whole response is returned); and `serve_loopback`, which answers each request frame with
-`Relay::handle`, unchanged. A crashed relay or a bad frame closes the connection with no
-answer. `tests/net_loopback.rs` covers partial reads and writes, oversize, closed socket,
-timeout, and a 25-message sender and receiver on separate threads against the relay over
-loopback.
+`net` is `std::net` only (no dependency was added): `serve_loopback` runs one
+`LinkServer` per connection and hands each opened request to `Relay::handle`,
+unchanged; any link close, a crashed relay or an idle read past the timeout closes the
+connection with no answer. On the client side, `TcpByteStream` is a `ByteStream` over
+TCP; `TcpDialer` is the mailbox layer's `RelayDialer` (configured pins, a cached
+`relay_ek`, every dial to 127.0.0.1); `TcpTransport` is a `Transport` that keeps one
+pinned link (KEY_REQUEST on its own connection, then HELLO), drops it on any error and
+reopens on the next request, and with no pin sends nothing (`last_error` is Q-11).
+The frame codec (`write_frame`, `read_frame`) remains for tests. `tests/net_loopback.rs`
+and `tests/net_link.rs` scan every byte the relay's sockets read and wrote for
+`recv_cap` and `send_cap`; `cairn-accept --cell internet-tcp` runs the acceptance
+conversations this way.
 
-Two-process demo (the port is printed by the server; the queue keys are public demo constants):
+Two-process demo (the relay prints its pin; the queue keys are public demo constants;
+a pin of `-` means none is configured, and the client then sends nothing and prints
+"the mailbox's key is not set"):
 
 ```text
 cargo run -p cairn-relay --bin cairn-relay-loopback -- serve
-# prints: port=P send_id=S recv_id=R
-cargo run -p cairn-relay --bin cairn-relay-loopback -- send P S "hello over loopback"
-cargo run -p cairn-relay --bin cairn-relay-loopback -- recv P R
+# prints: port=P pin=K send_id=S recv_id=R
+cargo run -p cairn-relay --bin cairn-relay-loopback -- send P K S "hello over the pinned link"
+cargo run -p cairn-relay --bin cairn-relay-loopback -- recv P K R
 ```
 
-Not given by it: no encryption or authentication on the wire (see below), a thread per
-connection with no limit on connections, one connection per exchange, no wiring into
-the `cairn-accept` cells (they still use `InProcessLink`), and no stop signal for the
-demo server other than killing it.
+Not given by it: a thread per connection with no limit on connections, timeouts per
+read rather than per frame, connection threads not joined on stop (N-7, below), and no
+stop signal for the demo server other than killing it.
 
 ## What it does not give
 
@@ -98,9 +116,15 @@ demo server other than killing it.
   longer held), so the message cannot be recovered from it. The specification allows this (v0.3 §7.4). A
   persistent inbox is being designed to close it; it is not built.
 - The link is not reviewed, and `InProcessLink` (S1-U1) still carries every
-  request in the clear: only traffic through `LinkServer` is protected. No
-  socket and no idle close (draft 5.4) are here. A response that would not fit
-  in one record closes the link after the request was handled (questions.md Q9).
+  request in the clear: only traffic through `LinkServer` is protected. The idle
+  close of draft 5.4 is the loopback server's read timeout only. A response that
+  would not fit in one record still closes the link after the request was
+  handled (questions.md Q9), but the relay no longer produces one (N-1, Grok 4).
+- **Wiping is best effort.** The opened request is wiped after the handler runs
+  and the link's keys are `SecretBytes`; not wiped are stack copies a move leaves
+  behind (N-5), the arrays X-Wing reads out of SHAKE256 inside its own key
+  expansion, and anything else the libraries copy (`cairn-primitives` README,
+  "What this does not claim").
 - No rate policy (RATE is never answered). The policy cannot lower
   `retention_s` or `lifetime_s` (only `quota_cells`).
 - The clock is the caller's: retention is applied only when `advance_to` is
@@ -116,12 +140,42 @@ demo server other than killing it.
   an outside observer of the relay's timing is not in this unit's threat
   statement.
 - The relay sees who writes to which queue and when: which queue each request
-  names, the source of each connection (there is no link, so nothing hides it),
+  names, the source of each connection (the link hides content, not the
+  connection's source or timing),
   the time, and that a put repeats an earlier one. It never holds a capability:
   it hashes the presented one and compares verifiers, not capabilities. A relay is not trusted with message content (cells are sealed),
   but it can withhold, reorder or erase.
 - Queue identifiers come from an injected `IdSource`; the production source
   (an operating-system entropy source) is not part of this unit.
+
+## Harden later (fix round of 2026-12-02, deferred with a reason)
+
+- **N-4, a heap scan for capabilities in opened requests:** needs a new
+  `conformance` heap-scan target built on the end-to-end unit; the socket scans
+  of `internet-tcp` cover the wire, not freed relay memory. Deferred: a new
+  allocator-scan target is a larger unit than this round.
+- **N-5, stack copies of keys:** boxing `LinkKeys` zeroed first and expanding into
+  it changes `cairn_mailbox::link`'s shared key schedule that the frozen oracle
+  reads; the pattern is repo-wide (every `SecretBytes` is moved by value).
+  Recorded, not fixed.
+- **N-7, loopback limits:** a deadline per frame, a connection cap and joining
+  connection threads on stop. Host demo only; no node runs it.
+- **N-10, the surviving mutants' tests** (send-side inclusive limit, keys of a
+  closed live `LinkServer`, a crashed relay's close, `Interrupted`, the timeout
+  value): cheap, but beside the point of this round; the stricter send-side limit
+  is not unsafe.
+- **N-11, `SHA-256(epk_c)` without a domain label:** a note for the P1 label
+  registry round of the draft; the code follows the draft.
+- **The store is cloned whole for each commit** (`MemStore`), so a commit costs
+  the whole store's size, up to the `Budget` (256 MiB of cells by default). A
+  copy-on-write or journal store is for a real deployment.
+- **The `Budget` defaults** (4096 queues, 256 MiB) are placeholders, not sized
+  for any host.
+- **The link's AEAD open allocates** its plaintext (`cairn_primitives::aead::open`,
+  through the library's `decrypt`), on the client and the relay; a failed
+  allocation there aborts, unlike the read of a record's body, which uses
+  `try_reserve` (N-2). Bounded by the record limit; changing it means an
+  in-place open in `cairn-primitives`.
 
 ## Dependencies (one line each)
 
