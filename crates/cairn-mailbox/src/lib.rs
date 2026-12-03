@@ -15,6 +15,7 @@ pub mod client;
 pub mod control;
 pub mod invite;
 pub mod layer;
+pub mod link;
 pub mod transport;
 pub mod trust;
 pub mod wire;
@@ -29,6 +30,10 @@ pub use cell::{
 pub use client::{
     put_frame, ClientError, CoreSink, CycleEnd, CycleReport, PutError, PutOutcome, QueueClient,
     RecvQueue,
+};
+pub use link::{
+    fetch_relay_key, open_relay_link, relay_key_hash, ByteStream, LinkError, OwnedLink,
+    RelayDialer, SecureLink, StreamError,
 };
 pub use transport::{Transport, TransportError};
 /// Re-exported so a host crate can wipe a buffer that carries a capability

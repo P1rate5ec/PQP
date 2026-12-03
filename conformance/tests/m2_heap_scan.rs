@@ -2008,3 +2008,21 @@ fn boot_status_outputs_keep_no_stale_tail_short_window() {
         "boot outputs over planted stack, 8-byte window (shift, during boot, dropping): {found:?}"
     );
 }
+
+// ---- Appended by the S1-U4 oracle (plan 2026-11-28 S1-U4, "heap scan for
+// esk_c, ss_s, ss_e, K_link, k_conf after the handshake, and for the seed of
+// epk_c and the encapsulation randomness of ct_s"; draft internet-slice 5.2:
+// "The client erases esk_c, ss_s, ss_e, K_link and k_conf ...; the relay erases
+// its copies after sending HELLO_R"; 5.4: "Neither side keeps anything of a
+// link after it closes"). AI-written by the oracle session, no human review.
+// The fixtures are the S1-U4 units' own (`s1u4/support.rs`); the secrets are
+// the known answers of `crates/cairn-relay/tests/vectors/link_vectors.txt`,
+// and each run first checks that it reproduces the vector handshake, so a
+// wrong needle fails the test instead of passing it.
+
+#[path = "s1u4/support.rs"]
+#[allow(dead_code)]
+mod link_support;
+
+#[path = "s1u4/heap_scan.rs"]
+mod link_scan;

@@ -1,0 +1,532 @@
+{
+  "baseline": "94a6fe31c2c44f2a3e82a186e30422278b181d0f",
+  "milestone": "s1-u4",
+  "units": [
+    {
+      "deps": [],
+      "id": "s1u4-kat-relay-key-and-pin",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft internet-slice \u00a75.1, \u00a710",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_kat_relay_key_and_pin"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-kat-key-request-and-key",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.1, \u00a75.2 KEY_REQUEST, KEY",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_kat_key_request_and_key"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-kat-client-hello-and-records",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a75.3",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_kat_client_hello_and_records"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-kat-relay-hello-r-and-records",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a75.3",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_kat_relay_hello_r_and_records"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-kat-relay-accepts-input-split-anywhere",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2 (byte stream), \u00a75.3",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_kat_relay_accepts_input_split_anywhere"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-draws-three-times-and-a-refused-draw-sends-nothing",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a71.3, \u00a75.2 (S1D-29); questions Q3",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_draws_three_times_and_a_refused_draw_sends_nothing"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-end-to-end-queue-over-the-link-hides-capabilities",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75, \u00a75.4; plan S1-U4 Job",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_end_to_end_queue_over_the_link_hides_capabilities"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l01-key-that-does-not-hash-to-the-pin",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.1, \u00a78.4 L-01",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l01_key_that_does_not_hash_to_the_pin"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l01-substituted-relay-ek",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.1, \u00a78.4 L-01",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l01_substituted_relay_ek"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l01-encapsulate-refuses-the-pinned-key",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a78.4 L-01",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l01_encapsulate_refuses_the_pinned_key"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-key-malformed-or-other-suite",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2 KEY, \u00a78.4 L-03 L-04 L-05; questions Q4",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_key_malformed_or_other_suite"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-open-refuses-a-cached-key-that-does-not-hash-to-the-pin",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.1, \u00a78.4 L-01",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_open_refuses_a_cached_key_that_does_not_hash_to_the_pin"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-q11-no-pin-sends-nothing",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.1 (S1D-17), \u00a78.3 Q-11",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_q11_no_pin_sends_nothing"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-closes-the-key-stream-after-key",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2 KEY",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_closes_the_key_stream_after_key"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l03-hello-msg-flipped",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4 L-03; questions Q5",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l03_hello_msg_flipped"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l05-hello-version-or-suite-flipped",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4 L-05",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l05_hello_version_or_suite_flipped"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l05-relay-decapsulates-nothing-for-another-pin",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4 L-05",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l05_relay_decapsulates_nothing_for_another_pin"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-hello-wrong-length-or-over-the-limit",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03 L-04",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_hello_wrong_length_or_over_the_limit"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-record-before-hello-is-l03",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_record_before_hello_is_l03"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-hello-any-field-flipped-in-transit-acts-on-nothing",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4; questions Q2",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_hello_any_field_flipped_in_transit_acts_on_nothing"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l02-hello-r-confirm-r-flipped",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4 L-02",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l02_hello_r_confirm_r_flipped"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l02-hello-r-ct-e-flipped",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4 L-02",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l02_hello_r_ct_e_flipped"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l02-hello-r-msg-flipped-or-wrong-length",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4 L-02 L-04; questions Q1",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l02_hello_r_msg_flipped_or_wrong_length"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-l02-relay-without-the-pinned-seed",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2 (confirm_r), \u00a78.4 L-02",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_l02_relay_without_the_pinned_seed"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-no-request-before-confirm-r-is-verified",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2; plan S1-U4 Tests",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_no_request_before_confirm_r_is_verified"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-hello-r-any-field-flipped-in-transit-acts-on-nothing",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.2, \u00a78.4 L-02; questions Q1",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_hello_r_any_field_flipped_in_transit_acts_on_nothing"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-l03-reordered-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_l03_reordered_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-l03-dropped-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_l03_dropped_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-l03-replayed-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_l03_replayed_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-l03-truncated-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_l03_truncated_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-l03-flipped-record-and-wrong-kind",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_l03_flipped_record_and_wrong_kind"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-l04-oversize-without-reading",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-04",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_l04_oversize_without_reading"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-l03-reordered-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_l03_reordered_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-l03-dropped-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_l03_dropped_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-l03-replayed-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_l03_replayed_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-l03-truncated-record",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_l03_truncated_record"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-l03-flipped-record-and-wrong-kind",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-03",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_l03_flipped_record_and_wrong_kind"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-l04-oversize-without-reading",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3, \u00a78.4 L-04",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_l04_oversize_without_reading"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-stream-limit-is-inclusive",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3 (1 to 1048576)",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_stream_limit_is_inclusive"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-sends-no-record-over-the-limit",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_sends_no_record_over_the_limit"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-sends-no-record-over-the-limit",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_sends_no_record_over_the_limit"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-client-closes-before-the-counter-limit",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3 (close before 2^32)",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_client_closes_before_the_counter_limit"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-relay-closes-before-the-counter-limit",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3 (close before 2^32)",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_relay_closes_before_the_counter_limit"
+    },
+    {
+      "deps": [
+        "s1u4-kat-relay-key-and-pin"
+      ],
+      "id": "s1u4-counter-hook-never-moves-back",
+      "iterations": 0,
+      "kept_commit": null,
+      "spec": "draft \u00a75.3; no nonce reuse",
+      "spec_line": 0,
+      "status": "pending",
+      "test": "s1u4_counter_hook_never_moves_back"
+    }
+  ]
+}

@@ -12,3 +12,8 @@ workspace = true
 cairn-core = { path = "../cairn-core", version = "=0.0.0" }
 cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[features]
+# Test hooks for the S1-U4 oracle (conformance/tests/s1-u4.rs): move the link's
+# record counters forward. Never enabled in a node image.
+test-hooks = []

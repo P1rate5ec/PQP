@@ -9,9 +9,10 @@ Status (2026-11-28): merged into `P=QP` by pull request 64 (plan unit S1-U1);
 not on `main`. Reviewed once by a separate AI session
 (`stages/03_verify/output/s1_build_review.md`): PASS WITH FIXES, no critical or
 high finding open. Fixes for its findings S1B-5 to S1B-13 are on branch
-`pqp/s1-u1-fixes`, merged with pull request 67 on 2026-11-28 and not itself reviewed. The path
-exists only in one process over an in-process transport: there is no network
-code and nothing is deployed.
+`pqp/s1-u1-fixes`, merged with pull request 67 on 2026-11-28 and not itself reviewed.
+This crate has no network code; since the fix round of 2026-12-02 (branch
+`pqp/s1-net-fix`, not reviewed) its layer runs over `cairn-relay`'s 127.0.0.1 TCP
+transport inside the link. Nothing is deployed.
 
 The client side of the experimental internet slice, plan unit S1-U1
 (`docs/superpowers/plans/2026-11-28-stage1-internet-slice.md`), under ruling
@@ -71,6 +72,35 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   and abort the pairing if it fails; until then a secret handed out twice can
   pair twice, within the attempt limit (review S-M3, 2026-11-30).
 - `trust`: the five trust states and the transitions of draft 11.3.
+- `link` (plan unit S1-U4, 2026-12-02): **built; construction not reviewed
+  (AI-written, no human review).** The link of draft section 5 over a caller's
+  `ByteStream`: `fetch_relay_key` (KEY_REQUEST, KEY, the pin check L-01),
+  `SecureLink::open` (no pin: Q-11 and nothing sent; three narrow draws, then
+  HELLO; HELLO_R with `confirm_r` compared in constant time, L-02) and
+  `SecureLink::request` (AES-256-GCM-SIV records, counter nonce, length AAD,
+  L-03, L-04 on the header alone, the 1048576-byte limit and the 2^32 counter
+  limit). Every error closes the link. `SecureLink` is a `Transport`, so the
+  queue client runs inside it. The key schedule (`LinkRoot`, `LinkKeys`) and
+  the record format are public so the relay shares one construction. The
+  handshake secrets are `SecretBytes`, wiped when dropped on every path; the
+  record keys are derived on the stack and then boxed (review N-5: the stack
+  copies a move leaves behind are not wiped, nor are the arrays X-Wing reads
+  out of SHAKE256 inside its own key expansion; see `cairn-primitives`, "What
+  this does not claim"). The open points are read as
+  `stages/02_build/loop/s1-u4/questions.md` records; the units are
+  `conformance/tests/s1-u4.rs`.
+- Fix round of 2026-12-02 (review `stages/03_verify/output/2026-12-02-s1-net-review.md`
+  N-2, N-3; AI-written, no human review): `OwnedLink`, the `RelayDialer` trait and
+  `open_relay_link` (no pin: Q-11 and nothing dialed; a cached `relay_ek` checked
+  against the pin, else KEY_REQUEST on its own stream; then a new stream and
+  HELLO). The layer's `create_queue_linked`, `poll_linked` and `put_linked` open
+  one link per queue batch (draft 5.4) with the configured pin (CREATE) or the
+  DESCRIPTOR's `relay_key_hash` (PUT); with no configured pin, CREATE is
+  `MbxError::NoPin`, nothing is sent or committed, and `shown()` gives "the
+  mailbox's key is not set" (Q-11). A record's body is read a piece at a time
+  with `try_reserve` (a failed allocation is `LinkError::Memory`, never an
+  abort), and a header longer than the request's largest answer
+  (`max_answer_len`) closes the link before any of the body is read (N-2).
 - The Stage 1 exit test is `crates/cairn-relay/tests/s1_exit.rs`.
 
 ## What it does not give
@@ -81,11 +111,20 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   still be opened by the cell layer, but the core answers `NoTag` (its tag is no
   longer held), so the message cannot be recovered from it. The specification allows this (v0.3 §7.4). A
   persistent inbox is being designed to close it; it is not built.
-- **No link handshake** (draft section 5), so no confidentiality or
-  authentication of requests on the way to the relay: the transport is whatever
-  the caller gives. Every FETCH and DELETE carries `recv_cap` in the clear, so
-  anyone on the path between client and relay can read every cell's ciphertext
-  and delete every cell, and every PUT carries `send_cap`.
+- **The link is not reviewed.** The `*_linked` functions open it; the older
+  `create_queue`, `poll` and `put`, and `QueueClient` itself, still take any
+  `Transport`, and a caller that hands them one that is not a link sends
+  `recv_cap` and `send_cap` in the clear. The link's claims (the relay
+  authenticated by `confirm_r`, design note question C1) are by design and have
+  had no cryptographer's review. No network transport is in this crate. "Show
+  once per relay" (L-01) and the idle close of draft 5.4 are the caller's.
+- **Wiping is best effort** (cross-family reviews, Kimi 1 and Grok 3): what
+  Cairn holds is wiped when dropped, and the SHA-256, SHA3-256, SHAKE256 and
+  HMAC states are wiped by their libraries; stack copies, the library's own
+  HKDF PRK copy and X-Wing's internal key-expansion arrays are not.
+- **The AEAD open allocates** its plaintext; in `no_std` with `alloc` a failed
+  allocation there aborts (R9), unlike the read of a record's body (N-2).
+  Bounded by the record limit; deferred (`cairn-relay` README, "Harden later").
 - **Control messages are not sent through the session**: `send_control`, type
   0x02 and feature bit 0 (draft 1.1, 1.2) are not in the core, so the layer
   builds and accepts control messages but the caller carries them. No resend
@@ -100,8 +139,7 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
 - **Not built in the layer**: withdrawal (M4), forced rotation after NOQUEUE on
   FETCH (Q-05, Q-10; such a NOQUEUE is a `BadResponse`), a deleted or replaced
   session (M9, M10, draft 7.6), D-09, D-10 (the sender does not compare
-  `cell_len` with the peer's statement; a frame too long waits), the pin and
-  KEY_REQUEST (Q-11), and the region marker and `cairn_store::Store` binding of
+  `cell_len` with the peer's statement; a frame too long waits), and the region marker and `cairn_store::Store` binding of
   7.4 (the layer takes any `Region`).
 - **Invitations**: the root's mode byte is the optical one, so a remote pairing
   is not distinguished from an in-person one in the derivation (draft 11.1,
@@ -128,9 +166,11 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
 
 ## Dependencies (one line each)
 
-- `cairn-core`: the `Disposition` the node returns for each frame (plan unit S1-U1a).
-- `cairn-primitives`: HKDF, HMAC, SHA-256, AES-256-GCM-SIV and `SecretBytes`.
-- `zeroize` (already in the tree, as in `cairn-core`): wipes the local buffers key derivation and request building leave behind.
+- `cairn-core`: the `Disposition` the node returns for each frame (plan unit S1-U1a), and `combine` (v0.3 section 4.2) for the link's `K_link`.
+- `cairn-primitives`: X-Wing, HKDF, HMAC, SHA-256, AES-256-GCM-SIV and `SecretBytes`.
+
+The link (S1-U4) added no dependency.
+- `zeroize` (already in the tree, as in `cairn-core`): wipes the local buffers key derivation and request building leave behind (best effort: not the stack copies a move leaves).
 
 The units, the vectors and the API target are in
 `stages/02_build/loop/s1/progress.md`, `conformance/tests/s1.rs` and

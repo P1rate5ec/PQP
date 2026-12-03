@@ -6,17 +6,25 @@
 //! each queue's `queue_secret` and `recv_cap` from its own seeded stream (never
 //! from a node's entropy) and installs them directly: control messages and
 //! descriptors are a later unit (S1-U3). Experimental: no claim of safety.
+//!
+//! The cell `internet-tcp` (review finding N-3) runs the same carrier with the
+//! relay behind the link on 127.0.0.1 TCP (`cairn_relay::net`): every client
+//! transport is a link opened with the relay's pin, and every byte the
+//! relay's sockets read and wrote is scanned for each queue's capabilities at
+//! the end of the conversation.
 
 use std::collections::{HashMap, HashSet};
 
 use cairn_core::node::Disposition;
+use cairn_mailbox::layer::Draw32;
 use cairn_mailbox::wire::{self, CreateFields, Response};
 use cairn_mailbox::{
     cell_digest, open_cell, put_frame, recv_verifier, seal_cell, send_verifier, CellKeys, PutError,
     PutOutcome, QueueClient, QueueShape, RecvQueue, Transport, TransportError,
 };
 use cairn_primitives::{hash, SecretBytes};
-use cairn_relay::{IdSource, InProcessLink, MemStore, Policy, Relay, SharedRelay, Store};
+use cairn_relay::net::{serve_loopback_with_tap, DrawFactory, LoopbackServer, TcpTransport};
+use cairn_relay::{IdSource, InProcessLink, MemStore, Policy, Relay, RelayKey, SharedRelay, Store};
 use rand_chacha::rand_core::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::sync::{Arc, Mutex};
@@ -312,7 +320,7 @@ pub struct RelayChaos {
 
 /// One client's link with the relay's misbehaviour of [`ChaosState`] applied.
 pub struct ChaosLink<'a> {
-    pub inner: &'a mut InProcessLink,
+    pub inner: &'a mut dyn Transport,
     pub state: &'a mut ChaosState,
     pub cell_len: u16,
 }
@@ -355,8 +363,11 @@ pub struct Mailbox {
     relay: SharedRelay,
     setups: [QueueSetup; 2],
     put_keys: [CellKeys; 2],
-    put_links: [InProcessLink; 2],
-    poll_links: [InProcessLink; 2],
+    put_links: [Box<dyn Transport>; 2],
+    poll_links: [Box<dyn Transport>; 2],
+    /// Cell `internet-tcp`: the loopback server and its tap of every byte its
+    /// sockets read and wrote.
+    tcp: Option<(LoopbackServer, Tap)>,
     clients: [QueueClient; 2],
     /// Per queue: SHA-256 of every frame the core accepted from it.
     accepted: [HashSet<[u8; 32]>; 2],
@@ -391,7 +402,7 @@ pub struct Mailbox {
     pub failures: Vec<String>,
 }
 
-fn create(link: &mut InProcessLink, setup: &QueueSetup) -> Result<QueueSetup, String> {
+fn create(link: &mut dyn Transport, setup: &QueueSetup) -> Result<QueueSetup, String> {
     let keys = setup.keys()?;
     let request = wire::create_request(&CreateFields {
         recv_verifier: recv_verifier(&SecretBytes::new(setup.recv_cap)),
@@ -444,6 +455,21 @@ impl Mailbox {
     /// # Errors
     /// A reason when the relay refuses a CREATE or an answer is not as expected.
     pub fn new(seed: u64, max_frame: usize) -> Result<Mailbox, String> {
+        Mailbox::new_on(seed, max_frame, false)
+    }
+
+    /// As [`Mailbox::new`], for the cell `internet-tcp`: the relay behind the
+    /// link on 127.0.0.1, every transport a pinned link over TCP. The queues,
+    /// the misbehaviour and every choice of the harness are those of
+    /// [`Mailbox::new`] for the same seed.
+    ///
+    /// # Errors
+    /// As [`Mailbox::new`], and a bind that fails.
+    pub fn new_tcp(seed: u64, max_frame: usize) -> Result<Mailbox, String> {
+        Mailbox::new_on(seed, max_frame, true)
+    }
+
+    fn new_on(seed: u64, max_frame: usize, over_tcp: bool) -> Result<Mailbox, String> {
         let mut rng = ChaCha8Rng::seed_from_u64(seed ^ STREAM);
         let relay: SharedRelay = Arc::new(Mutex::new(Relay::new(
             MemStore::new(),
@@ -459,7 +485,17 @@ impl Mailbox {
             .and_then(|n| u16::try_from(n).ok())
             .map(|n| n.max(wire::MIN_CELL_LEN))
             .ok_or("cell_len does not fit a u16")?;
-        let mut admin = InProcessLink::new(relay.clone());
+        let (tcp, mut links) = if over_tcp {
+            let rig = tcp_links(seed, &relay)?;
+            (Some((rig.server, rig.tap)), rig.links)
+        } else {
+            let links: Vec<Box<dyn Transport>> = (0..5)
+                .map(|_| Box::new(InProcessLink::new(relay.clone())) as Box<dyn Transport>)
+                .collect();
+            (None, links)
+        };
+        let mut next = || links.pop().ok_or_else(|| "links".to_string());
+        let mut admin = next()?;
         let draw = |rng: &mut ChaCha8Rng| {
             let mut bytes = [0u8; 32];
             rng.fill_bytes(&mut bytes);
@@ -476,7 +512,7 @@ impl Mailbox {
                     cell_len,
                 },
             };
-            made.push(create(&mut admin, &wanted)?);
+            made.push(create(&mut *admin, &wanted)?);
         }
         let (Some(q1), Some(q0)) = (made.pop(), made.pop()) else {
             return Err("two queues".into());
@@ -502,14 +538,9 @@ impl Mailbox {
         let put_keys = [setups[0].keys()?, setups[1].keys()?];
         Ok(Mailbox {
             clients: [client(&setups[1], 0)?, client(&setups[0], 1)?],
-            put_links: [
-                InProcessLink::new(relay.clone()),
-                InProcessLink::new(relay.clone()),
-            ],
-            poll_links: [
-                InProcessLink::new(relay.clone()),
-                InProcessLink::new(relay.clone()),
-            ],
+            put_links: [next()?, next()?],
+            poll_links: [next()?, next()?],
+            tcp,
             relay,
             setups,
             put_keys,
@@ -666,7 +697,7 @@ impl Mailbox {
         let side = side & 1;
         let shape = self.setups[side].shape;
         let mut link = ChaosLink {
-            inner: &mut self.put_links[side],
+            inner: &mut *self.put_links[side],
             state: &mut self.chaos[side],
             cell_len: shape.cell_len,
         };
@@ -713,7 +744,7 @@ impl Mailbox {
         let setup = &self.setups[queue];
         PollParts {
             client: &mut self.clients[side],
-            link: &mut self.poll_links[side],
+            link: &mut *self.poll_links[side],
             chaos: &mut self.chaos[side],
             accepted: &mut self.accepted[queue],
             cut: &mut self.cut[queue],
@@ -784,9 +815,86 @@ impl Mailbox {
     }
 }
 
+impl Mailbox {
+    /// Cell `internet-tcp`: the bytes the relay's sockets read and wrote, and
+    /// how many times a queue's `recv_cap` or `send_cap` occurs in them (any
+    /// occurrence is a capability in the clear). `None` in process.
+    #[must_use]
+    pub fn wire_scan(&self) -> Option<(u64, usize)> {
+        let (_, tap) = self.tcp.as_ref()?;
+        let bytes = tap.lock().ok()?.clone();
+        let mut needles: Vec<[u8; 32]> = Vec::new();
+        for (setup, keys) in self.setups.iter().zip(&self.put_keys) {
+            needles.push(setup.recv_cap);
+            needles.push(*keys.send_cap().expose());
+        }
+        let found = needles
+            .iter()
+            .map(|n| bytes.windows(n.len()).filter(|w| w == n).count())
+            .sum();
+        Some((u64::try_from(bytes.len()).unwrap_or(u64::MAX), found))
+    }
+}
+
+/// Mixed into the scenario seed for the link's draws (cell `internet-tcp`).
+const LINK_STREAM: u64 = 0x4C49_4E4B_5443_5021;
+
+/// The node's draws for a link, from the harness's seeded stream (the cell
+/// `internet-tcp` only; a node's own entropy is never used).
+struct SeededDraws(ChaCha8Rng);
+
+impl Draw32 for SeededDraws {
+    fn draw32(&mut self) -> Option<SecretBytes<32>> {
+        let mut out = [0u8; 32];
+        self.0.fill_bytes(&mut out);
+        Some(SecretBytes::new(out))
+    }
+}
+
+/// The tap of every byte the loopback relay's sockets read and wrote.
+type Tap = Arc<Mutex<Vec<u8>>>;
+
+/// The loopback relay behind the link, its tap, and five pinned transports
+/// to it (the admin's, then two put and two poll transports).
+struct TcpRig {
+    server: LoopbackServer,
+    tap: Tap,
+    links: Vec<Box<dyn Transport>>,
+}
+
+fn tcp_links(seed: u64, relay: &SharedRelay) -> Result<TcpRig, String> {
+    let mut key_rng = ChaCha8Rng::seed_from_u64(seed ^ LINK_STREAM);
+    let mut key_seed = [0u8; 32];
+    key_rng.fill_bytes(&mut key_seed);
+    let key = Arc::new(RelayKey::from_seed(SecretBytes::new(key_seed)));
+    let pin = key.key_hash();
+    let connections = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let draws: DrawFactory = Arc::new(move || {
+        let n = connections.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::new(SeededDraws(ChaCha8Rng::seed_from_u64(
+            seed ^ LINK_STREAM ^ (n + 1).wrapping_mul(0xA24B_AED4_963E_E407),
+        )))
+    });
+    let tap = Arc::new(Mutex::new(Vec::new()));
+    let server = serve_loopback_with_tap(relay.clone(), key, draws, 0, tap.clone())
+        .map_err(|e| format!("loopback bind: {e}"))?;
+    let port = server.port();
+    let links = (0u64..5)
+        .map(|i| {
+            let rng = ChaCha8Rng::seed_from_u64(seed ^ LINK_STREAM ^ (i + 1).wrapping_mul(0x9E37));
+            Box::new(TcpTransport::new(
+                port,
+                Some(pin),
+                Box::new(SeededDraws(rng)),
+            )) as Box<dyn Transport>
+        })
+        .collect();
+    Ok(TcpRig { server, tap, links })
+}
+
 pub struct PollParts<'a> {
     pub client: &'a mut QueueClient,
-    pub link: &'a mut InProcessLink,
+    pub link: &'a mut dyn Transport,
     pub chaos: &'a mut ChaosState,
     pub accepted: &'a mut HashSet<[u8; 32]>,
     pub cut: &'a mut HashMap<[u8; 32], CutRecord>,
@@ -800,7 +908,7 @@ pub struct PollParts<'a> {
 /// power loss the frames are still offered from memory and nothing shows; with
 /// one inside the receive, the frame is lost for good.
 pub struct DeleteBeforeCommitLink<'a> {
-    pub inner: &'a mut InProcessLink,
+    pub inner: &'a mut dyn Transport,
     pub recv_id: [u8; 16],
     pub recv_cap: [u8; 32],
     pub cell_len: u16,

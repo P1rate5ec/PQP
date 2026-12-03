@@ -11,3 +11,8 @@ workspace = true
 [dependencies]
 cairn-mailbox = { path = "../cairn-mailbox", version = "=0.0.0" }
 cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
+
+[features]
+# Test hooks for the S1-U4 oracle (conformance/tests/s1-u4.rs): move the link
+# server's record counters forward.
+test-hooks = ["cairn-mailbox/test-hooks"]

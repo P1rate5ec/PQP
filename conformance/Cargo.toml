@@ -23,8 +23,10 @@ cairn-core = { path = "../crates/cairn-core", features = ["test-hooks"] }
 # The U6 outbox (ruling R7-C9; design note 9.3, authorised by the controller).
 cairn-delivery = { path = "../crates/cairn-delivery" }
 # The S1-U1 oracle (plan 2026-11-28 S1-U1): the cell codec, queue client and relay.
-cairn-mailbox = { path = "../crates/cairn-mailbox" }
-cairn-relay = { path = "../crates/cairn-relay" }
+# The S1-U4 oracle (the link) enables `test-hooks`: the record counter jump of
+# its counter-limit units, for this crate only.
+cairn-mailbox = { path = "../crates/cairn-mailbox", features = ["test-hooks"] }
+cairn-relay = { path = "../crates/cairn-relay", features = ["test-hooks"] }
 
 [dev-dependencies]
 # The M1 tests use the in-memory medium, `cairn_store::mem` (feature `test-util`).

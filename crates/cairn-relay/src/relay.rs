@@ -6,6 +6,7 @@
 //! relay sees which queue each request names and when.
 
 use crate::store::{Change, CreateRequest, QueueRecord, Store, StoreError, StoredCell};
+use cairn_mailbox::link::{RECORD_OVERHEAD, STREAM_MAX};
 use cairn_mailbox::wire::{self, CreateFields};
 use cairn_mailbox::{cell_digest, recv_verifier, send_verifier};
 use cairn_primitives::SecretBytes;
@@ -25,6 +26,33 @@ impl Default for Policy {
         Policy {
             max_quota_cells: u16::MAX,
             refuse_create: false,
+        }
+    }
+}
+
+/// The relay's global budget (cross-family review, Kimi item 2): the relay
+/// authenticates no client, so without an aggregate bound anyone could grow
+/// its memory without limit. Past the queue budget a new CREATE is REFUSED
+/// (draft 4.3 CREATE step 4, "the relay's policy refuses"); past the byte
+/// budget a PUT is QUOTA (PUT step 4, "nothing stored, nothing evicted").
+/// Nothing is ever evicted to make room. Kept apart from [`Policy`] so that
+/// the existing struct literals of `Policy` stay valid.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Budget {
+    /// The most queues the relay holds at once.
+    pub max_queues: usize,
+    /// The most bytes of stored cells, over every queue.
+    pub max_cell_bytes: u64,
+}
+
+impl Default for Budget {
+    /// 4096 queues and 256 MiB of cells: a host-demo figure, not a measured
+    /// one (harden later: the store also clones itself at every commit, so
+    /// the peak is about twice this).
+    fn default() -> Self {
+        Budget {
+            max_queues: 4096,
+            max_cell_bytes: 256 << 20,
         }
     }
 }
@@ -50,6 +78,7 @@ pub struct Relay<S: Store> {
     store: S,
     ids: Box<dyn IdSource + Send>,
     policy: Policy,
+    budget: Budget,
     dead: bool,
     /// The relay's clock, seconds; starts at 0 and never goes back.
     now_s: u64,
@@ -69,6 +98,14 @@ fn status_only(status: u8) -> Vec<u8> {
 /// both copies.
 fn same_verifier(stored: &[u8; 32], presented: &[u8; 32]) -> bool {
     SecretBytes::new(*stored) == SecretBytes::new(*presented)
+}
+
+/// How many cells of `cell_len` a CELLS answer can carry so that its link
+/// record stays within the stream message limit (draft 5.3: `CELLS_FIXED_LEN +
+/// k x (SEQ_LEN + cell_len) + RECORD_OVERHEAD <= STREAM_MAX`).
+fn cells_that_fit(cell_len: u16) -> usize {
+    let room = STREAM_MAX.saturating_sub(RECORD_OVERHEAD + wire::CELLS_FIXED_LEN);
+    room / (wire::SEQ_LEN + usize::from(cell_len))
 }
 
 fn be_u64(bytes: &[u8]) -> Option<u64> {
@@ -101,6 +138,7 @@ impl<S: Store> Relay<S> {
             store,
             ids,
             policy: Policy::default(),
+            budget: Budget::default(),
             dead: false,
             now_s: 0,
         }
@@ -108,6 +146,24 @@ impl<S: Store> Relay<S> {
 
     pub fn set_policy(&mut self, policy: Policy) {
         self.policy = policy;
+    }
+
+    /// Sets the global budget (queues and stored cell bytes).
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.budget = budget;
+    }
+
+    /// Bytes of every stored cell, over every queue.
+    fn stored_cell_bytes(&self) -> u64 {
+        self.store
+            .queues()
+            .iter()
+            .map(|q| {
+                u64::try_from(q.cells.len())
+                    .unwrap_or(u64::MAX)
+                    .saturating_mul(u64::from(q.cell_len))
+            })
+            .fold(0u64, u64::saturating_add)
     }
 
     /// Brings a crashed relay back; it answers again from what the store holds.
@@ -304,7 +360,11 @@ impl<S: Store> Relay<S> {
         }
         // C4: the policy refuses. A policy that grants no cell at all (maximum
         // 0) is read as refusing: a queue of quota 0 could hold nothing.
-        if self.policy.refuse_create || self.policy.max_quota_cells == 0 {
+        // The global queue budget is part of the policy (Kimi item 2).
+        if self.policy.refuse_create
+            || self.policy.max_quota_cells == 0
+            || self.store.queues().len() >= self.budget.max_queues
+        {
             return Ok(status_only(wire::ST_REFUSED));
         }
         // C5: draw the identifiers, store with the request as sent and the
@@ -368,7 +428,13 @@ impl<S: Store> Relay<S> {
             return Ok(vec![wire::ST_STORED, 1]);
         }
         // P4: the queue holds quota_cells: QUOTA, nothing stored or evicted.
-        if queue.cells.len() >= usize::from(queue.quota_cells) {
+        // The global byte budget (Kimi item 2): QUOTA too, never an eviction.
+        if queue.cells.len() >= usize::from(queue.quota_cells)
+            || self
+                .stored_cell_bytes()
+                .saturating_add(u64::try_from(cell.len()).unwrap_or(u64::MAX))
+                > self.budget.max_cell_bytes
+        {
             return Ok(status_only(wire::ST_QUOTA));
         }
         // P5: the next sequence number; answer only after the commit.
@@ -413,13 +479,15 @@ impl<S: Store> Relay<S> {
         let Some(queue) = self.find_recv(request) else {
             return Ok(status_only(wire::ST_NOQUEUE));
         };
-        // F3: the stored cells above after_seq, lowest first, at most max_cells.
-        // Nothing changes.
+        // F3: the stored cells above after_seq, lowest first, at most max_cells
+        // and at most what fits the record limit (draft 5.3: at cell_len 65535,
+        // 15). Nothing changes.
+        let fit = cells_that_fit(queue.cell_len);
         let page: Vec<&StoredCell> = queue
             .cells
             .iter()
             .filter(|c| c.seq > after_seq)
-            .take(usize::from(max_cells))
+            .take(usize::from(max_cells).min(fit))
             .collect();
         let count = u8::try_from(page.len()).unwrap_or(0);
         let mut out = Vec::with_capacity(
