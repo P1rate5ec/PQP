@@ -59,7 +59,10 @@ fn frame_round_trips_across_short_writes_and_one_byte_reads() {
 fn oversize_length_is_refused_on_read_and_write() {
     let mut bytes = u32::try_from(MAX_FRAME + 1).unwrap().to_be_bytes().to_vec();
     bytes.extend_from_slice(&[0u8; 16]);
-    assert_eq!(read_frame(&mut Cursor::new(bytes)), Err(FrameError::TooLong));
+    assert_eq!(
+        read_frame(&mut Cursor::new(bytes)),
+        Err(FrameError::TooLong)
+    );
     let mut sink = Vec::new();
     assert_eq!(
         write_frame(&mut sink, &vec![0u8; MAX_FRAME + 1]),
@@ -73,14 +76,22 @@ fn oversize_length_is_refused_on_read_and_write() {
 
 #[test]
 fn truncated_frames_are_errors() {
-    assert_eq!(read_frame(&mut Cursor::new(Vec::new())), Err(FrameError::Closed));
-    assert_eq!(read_frame(&mut Cursor::new(vec![0, 0])), Err(FrameError::Io));
+    assert_eq!(
+        read_frame(&mut Cursor::new(Vec::new())),
+        Err(FrameError::Closed)
+    );
+    assert_eq!(
+        read_frame(&mut Cursor::new(vec![0, 0])),
+        Err(FrameError::Io)
+    );
     let mut b = 10u32.to_be_bytes().to_vec();
     b.extend_from_slice(&[1, 2, 3]);
     assert_eq!(read_frame(&mut Cursor::new(b)), Err(FrameError::Io));
 }
 
-fn exchange_with(script: impl FnOnce(std::net::TcpStream) + Send + 'static) -> Result<Vec<u8>, TransportError> {
+fn exchange_with(
+    script: impl FnOnce(std::net::TcpStream) + Send + 'static,
+) -> Result<Vec<u8>, TransportError> {
     let l = TcpListener::bind((LOOPBACK, 0)).unwrap();
     let port = l.local_addr().unwrap().port();
     let h = std::thread::spawn(move || {
@@ -193,12 +204,16 @@ fn internet_basic_shape_over_loopback_two_nodes_and_relay_on_threads() {
     })
     .unwrap();
     let mut admin = TcpTransport::new(port);
-    let Response::Created { recv_id, send_id, .. } =
-        wire::parse_response(&admin.exchange(&create).unwrap(), CL).unwrap()
+    let Response::Created {
+        recv_id, send_id, ..
+    } = wire::parse_response(&admin.exchange(&create).unwrap(), CL).unwrap()
     else {
         panic!("not created");
     };
-    let shape = QueueShape { send_id, cell_len: CL };
+    let shape = QueueShape {
+        send_id,
+        cell_len: CL,
+    };
 
     const N: u8 = 25;
     let sender = {

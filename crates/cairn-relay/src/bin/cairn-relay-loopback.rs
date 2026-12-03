@@ -96,8 +96,9 @@ fn serve() -> i32 {
     })
     .expect("create request");
     let answer = relay.lock().expect("lock").handle(&create).expect("handle");
-    let Ok(wire::Response::Created { recv_id, send_id, .. }) =
-        wire::parse_response(&answer, CELL_LEN)
+    let Ok(wire::Response::Created {
+        recv_id, send_id, ..
+    }) = wire::parse_response(&answer, CELL_LEN)
     else {
         eprintln!("could not create the demo queue");
         return 1;
@@ -109,7 +110,12 @@ fn serve() -> i32 {
             return 1;
         }
     };
-    println!("port={} send_id={} recv_id={}", server.port(), hex(&send_id), hex(&recv_id));
+    println!(
+        "port={} send_id={} recv_id={}",
+        server.port(),
+        hex(&send_id),
+        hex(&recv_id)
+    );
     loop {
         std::thread::sleep(std::time::Duration::from_secs(3600));
     }
@@ -124,7 +130,10 @@ fn send(port: &str, send_id: &str, text: &str) -> i32 {
     if frame.len() < 21 {
         frame.resize(21, b' ');
     }
-    let shape = QueueShape { send_id, cell_len: CELL_LEN };
+    let shape = QueueShape {
+        send_id,
+        cell_len: CELL_LEN,
+    };
     match put_frame(&mut TcpTransport::new(port), &shape, &keys(), &frame) {
         Ok(PutOutcome::Stored { .. }) => {
             println!("stored");
@@ -143,7 +152,10 @@ fn recv(port: &str, recv_id: &str) -> i32 {
         return 2;
     };
     // The queue's send id is not needed to fetch; the shape is only used to open cells.
-    let shape = QueueShape { send_id: send_id_of(recv_id), cell_len: CELL_LEN };
+    let shape = QueueShape {
+        send_id: send_id_of(recv_id),
+        cell_len: CELL_LEN,
+    };
     let mut client = QueueClient::new(
         RecvQueue {
             session: 0,

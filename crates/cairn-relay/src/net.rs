@@ -49,7 +49,8 @@ pub fn write_frame<W: Write>(w: &mut W, payload: &[u8]) -> Result<(), FrameError
         return Err(FrameError::TooLong);
     }
     let len = u32::try_from(payload.len()).map_err(|_| FrameError::TooLong)?;
-    w.write_all(&len.to_be_bytes()).map_err(|_| FrameError::Io)?;
+    w.write_all(&len.to_be_bytes())
+        .map_err(|_| FrameError::Io)?;
     w.write_all(payload).map_err(|_| FrameError::Io)?;
     w.flush().map_err(|_| FrameError::Io)
 }
@@ -107,10 +108,11 @@ impl TcpTransport {
 
     fn try_exchange(&self, request: &[u8]) -> Result<Vec<u8>, FrameError> {
         let addr = SocketAddr::from((LOOPBACK, self.port));
-        let mut s =
-            TcpStream::connect_timeout(&addr, self.timeout).map_err(|_| FrameError::Io)?;
-        s.set_read_timeout(Some(self.timeout)).map_err(|_| FrameError::Io)?;
-        s.set_write_timeout(Some(self.timeout)).map_err(|_| FrameError::Io)?;
+        let mut s = TcpStream::connect_timeout(&addr, self.timeout).map_err(|_| FrameError::Io)?;
+        s.set_read_timeout(Some(self.timeout))
+            .map_err(|_| FrameError::Io)?;
+        s.set_write_timeout(Some(self.timeout))
+            .map_err(|_| FrameError::Io)?;
         write_frame(&mut s, request)?;
         read_frame(&mut s)
     }
