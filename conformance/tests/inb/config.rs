@@ -18,7 +18,18 @@ const KEPT: Option<Disposition> = Some(Disposition::Kept);
 /// boot in the script states the next capability generation, which changes
 /// the stored record; the digest before it was
 /// 16dec0ce3cf48cc32921651e40a482435c1438b517b3afd0e09e51fb6fba6aaf.
-const OFF_GOLDEN: &str = "9456d9dd00564d91324f87b55926e9da2e17ee3c0811ae62324aa76e241d1729";
+/// Recorded again for M5-WIRE (C1a adopted, decisions.md 2026-11-30 item 10;
+/// coordinator's ruling of 2026-12-02 under the standing grant of
+/// 2026-11-22): the digest before it was
+/// 9456d9dd00564d91324f87b55926e9da2e17ee3c0811ae62324aa76e241d1729 (on
+/// 94a6fe3). The transcripts of 94a6fe3 and 0c7d3e9 were decoded and diffed
+/// step by step, every record slot opened, stale ones included: the outputs,
+/// dispositions and key-slot sectors are identical at every step. Exactly two
+/// things differ, both from C1a: every cold record is version 3, its 79-byte
+/// v0.3 Braid section replaced by the length-prefixed 154-byte C1a record
+/// (+77 bytes per cold slot), and the hot counter `braid.user_frames` is 1
+/// instead of 0 after the script's one user send (the rekey's DUE count).
+const OFF_GOLDEN: &str = "056e42da748280a7995bfd407e19b40a78d138bef0bd1e93e4e33994747ca0d0";
 
 fn off_transcript() -> String {
     let mut parts: Vec<Vec<u8>> = Vec::new();
