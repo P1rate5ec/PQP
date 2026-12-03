@@ -302,7 +302,7 @@ Kept apart from engineering decisions. Nothing below is assumed.
 | ID | Decision | Default until he decides |
 |---|---|---|
 | O-B1 | **Spending**: buying a Jade or Jade Plus, a satellite kit or dish, radios; any on-chain fee on any network with value; any paid API (the Satellite API is paid in Lightning) | Nothing bought. Jade runs under QEMU; satellite data is replayed regtest |
-| O-B2 | **Mainnet** in any form, including a read-only mainnet header checkpoint used for anything but a test vector | Not in the code. Regtest only |
+| O-B2 | **Mainnet** in any form, including a read-only mainnet header checkpoint used for anything but a test vector. *Changed 2026-12-02: possible only after gate G3-AI (AI review of the core, docs/RESUME.md) passes on the commit used, and still the owner's yes* | Not in the code. Regtest only |
 | O-B3 | **A public test network** (testnet or signet): it needs internet from the gateway and test coins from a faucet | Regtest only |
 | O-B4 | **Any custody**: a gateway, mint or service holding anyone's funds or keys; custodial Lightning; ecash; BTC to L-BTC swaps (LWK `lwk_boltz`); running use case 6 with hot keys | None. Keys only on the user's signer |
 | O-B5 | **Publishing**: release, crates, app stores, any public gateway or satellite relay (a deployment), any claim about payments or post-quantum protection of payments | Nothing published; every page says AI-written, unreviewed |
