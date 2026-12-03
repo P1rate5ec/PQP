@@ -1,5 +1,7 @@
 //! S1-U9 loopback transport tests. AI-written, no human review. Experimental.
-//! Sockets bind 127.0.0.1 only (owner note O1, answered 2026-12-02).
+//! Sockets bind 127.0.0.1 only (owner note O1, answered 2026-12-02). Since the
+//! fix round of review finding N-3, the client transport and the server carry
+//! the link: the tests give the client the relay's pin.
 #![forbid(unsafe_code)]
 
 mod common;
@@ -11,10 +13,11 @@ use cairn_mailbox::{
 };
 use cairn_primitives::SecretBytes;
 use cairn_relay::net::{
-    read_frame, serve_loopback, write_frame, FrameError, TcpTransport, LOOPBACK, MAX_FRAME,
+    read_frame, serve_loopback, serve_loopback_with_tap, write_frame, EntropyFactory, FrameError,
+    TcpTransport, LOOPBACK, MAX_FRAME,
 };
-use cairn_relay::{MemStore, Relay, SharedRelay};
-use common::Ids;
+use cairn_relay::{MemStore, Relay, RelayKey, SharedRelay};
+use common::{draws, CountingEntropy, Ids};
 use std::io::{self, Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -98,7 +101,12 @@ fn exchange_with(
         let (s, _) = l.accept().unwrap();
         script(s);
     });
-    let mut t = TcpTransport::with_timeout(port, Duration::from_millis(300));
+    let mut t = TcpTransport::with_timeout(
+        port,
+        Some([0x77; 32]),
+        Box::new(draws(1)),
+        Duration::from_millis(300),
+    );
     let r = t.exchange(&[1, 2, 3]);
     h.join().unwrap();
     r
@@ -135,13 +143,15 @@ fn partial_and_oversize_and_garbage_responses_are_lost() {
         let _ = s.write_all(&[0u8; 64]);
     });
     assert_eq!(r, Err(TransportError::Lost));
-    // A complete frame is delivered (control: the happy path is not Lost).
+    // A cleartext answer frame is no longer an answer: the client sent
+    // KEY_REQUEST, not the request, and refuses anything but a KEY that
+    // hashes to its pin (N-3: nothing travels in the clear).
     let r = exchange_with(|mut s| {
         let req = read_frame(&mut s).unwrap();
-        assert_eq!(req, vec![1, 2, 3]);
+        assert_eq!(req.len(), 2, "KEY_REQUEST, never the request");
         write_frame(&mut s, &[4, 5]).unwrap();
     });
-    assert_eq!(r, Ok(vec![4, 5]));
+    assert_eq!(r, Err(TransportError::Lost));
 }
 
 #[test]
@@ -150,7 +160,12 @@ fn nothing_listening_is_lost() {
         let l = TcpListener::bind((LOOPBACK, 0)).unwrap();
         l.local_addr().unwrap().port()
     };
-    let mut t = TcpTransport::with_timeout(port, Duration::from_millis(300));
+    let mut t = TcpTransport::with_timeout(
+        port,
+        Some([0x77; 32]),
+        Box::new(draws(1)),
+        Duration::from_millis(300),
+    );
     assert_eq!(t.exchange(&[1]), Err(TransportError::Lost));
 }
 
@@ -177,6 +192,23 @@ fn shared() -> SharedRelay {
     Arc::new(Mutex::new(Relay::new(MemStore::new(), Box::new(Ids(0)))))
 }
 
+fn entropy() -> EntropyFactory {
+    let next = Arc::new(Mutex::new(0u64));
+    Arc::new(move || {
+        let mut n = next.lock().unwrap();
+        *n += 1;
+        Box::new(CountingEntropy(*n << 40))
+    })
+}
+
+fn relay_key() -> Arc<RelayKey> {
+    Arc::new(RelayKey::from_seed(SecretBytes::new([0x0D; 32])))
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
 fn frame(n: u8) -> Vec<u8> {
     let mut f = vec![0x42u8; 21];
     f[0] = n;
@@ -186,7 +218,10 @@ fn frame(n: u8) -> Vec<u8> {
 #[test]
 fn internet_basic_shape_over_loopback_two_nodes_and_relay_on_threads() {
     let relay = shared();
-    let server = serve_loopback(relay.clone(), 0).unwrap();
+    let key = relay_key();
+    let pin = key.key_hash();
+    let tap = Arc::new(Mutex::new(Vec::new()));
+    let server = serve_loopback_with_tap(relay.clone(), key, entropy(), 0, tap.clone()).unwrap();
     let port = server.port();
     assert_ne!(port, 0);
 
@@ -203,7 +238,7 @@ fn internet_basic_shape_over_loopback_two_nodes_and_relay_on_threads() {
         token: Vec::new(),
     })
     .unwrap();
-    let mut admin = TcpTransport::new(port);
+    let mut admin = TcpTransport::new(port, Some(pin), Box::new(draws(1)));
     let Response::Created {
         recv_id, send_id, ..
     } = wire::parse_response(&admin.exchange(&create).unwrap(), CL).unwrap()
@@ -219,7 +254,7 @@ fn internet_basic_shape_over_loopback_two_nodes_and_relay_on_threads() {
     let sender = {
         let keys = CellKeys::derive(&SecretBytes::new([0x5Au8; 32])).unwrap();
         std::thread::spawn(move || {
-            let mut link = TcpTransport::new(port);
+            let mut link = TcpTransport::new(port, Some(pin), Box::new(draws(2)));
             for n in 0..N {
                 let out = put_frame(&mut link, &shape, &keys, &frame(n)).unwrap();
                 assert_eq!(out, PutOutcome::Stored { dup: false });
@@ -227,7 +262,7 @@ fn internet_basic_shape_over_loopback_two_nodes_and_relay_on_threads() {
         })
     };
     let receiver = std::thread::spawn(move || {
-        let mut link = TcpTransport::new(port);
+        let mut link = TcpTransport::new(port, Some(pin), Box::new(draws(3)));
         let mut client = QueueClient::new(
             RecvQueue {
                 session: 0,
@@ -270,14 +305,50 @@ fn internet_basic_shape_over_loopback_two_nodes_and_relay_on_threads() {
     let rep = client.poll(&mut admin, &mut Sink(Vec::new())).unwrap();
     assert_eq!(rep.fetched, 0);
 
+    // No capability in the clear (N-3): neither cap occurs in any byte the
+    // relay's sockets read or wrote, which did carry the traffic.
+    let wire_bytes = tap.lock().unwrap().clone();
+    assert!(wire_bytes.len() > usize::from(N) * usize::from(CL));
+    assert!(!contains(&wire_bytes, &recv_cap), "recv_cap in the clear");
+    assert!(
+        !contains(&wire_bytes, keys_send_cap()),
+        "send_cap in the clear"
+    );
+
     // After the server stops, the client gets Lost and acts on nothing.
     server.stop();
-    assert_eq!(admin.exchange(&create), Err(TransportError::Lost));
+    drop(admin);
+    let mut late = TcpTransport::new(port, Some(pin), Box::new(draws(4)));
+    assert_eq!(late.exchange(&create), Err(TransportError::Lost));
+}
+
+fn keys_send_cap() -> &'static [u8; 32] {
+    static CAP: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    CAP.get_or_init(|| {
+        *CellKeys::derive(&SecretBytes::new([0x5Au8; 32]))
+            .unwrap()
+            .send_cap()
+            .expose()
+    })
+}
+
+/// N-3, Q-11 at the transport: with no pin the client sends nothing at all.
+#[test]
+fn a_transport_with_no_pin_sends_nothing() {
+    let tap = Arc::new(Mutex::new(Vec::new()));
+    let server = serve_loopback_with_tap(shared(), relay_key(), entropy(), 0, tap.clone()).unwrap();
+    let mut t = TcpTransport::new(server.port(), None, Box::new(draws(1)));
+    assert_eq!(t.exchange(&[0xFF]), Err(TransportError::Lost));
+    assert_eq!(t.last_error(), Some(cairn_mailbox::LinkError::Q11));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(tap.lock().unwrap().is_empty());
 }
 
 #[test]
 fn server_closes_a_connection_that_sends_an_oversize_length() {
-    let server = serve_loopback(shared(), 0).unwrap();
+    let key = relay_key();
+    let pin = key.key_hash();
+    let server = serve_loopback(shared(), key, entropy(), 0).unwrap();
     let mut s = std::net::TcpStream::connect((LOOPBACK, server.port())).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     s.write_all(&u32::MAX.to_be_bytes()).unwrap();
@@ -285,7 +356,7 @@ fn server_closes_a_connection_that_sends_an_oversize_length() {
     // Closed with no answer (EOF or reset), never an answer frame.
     assert!(matches!(s.read(&mut buf), Ok(0) | Err(_)));
     // The server still serves the next client.
-    let mut t = TcpTransport::new(server.port());
+    let mut t = TcpTransport::new(server.port(), Some(pin), Box::new(draws(1)));
     let answer = t.exchange(&[0xFF]).unwrap();
     assert_eq!(answer, vec![wire::ST_SIZE]);
     server.stop();
