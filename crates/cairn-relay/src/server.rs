@@ -2,19 +2,25 @@
 //! (plan unit S1-U4), and the in-process byte stream that carries link bytes
 //! between a client and it.
 //!
-//! **SKELETON written by the S1-U4 oracle session, which does not implement.**
-//! Every body that needs behaviour returns [`LinkClose::NotImplemented`] or a
-//! placeholder (zeros, nothing). The API target is in
-//! `stages/02_build/loop/s1-u4/progress.md`; the units are
-//! `conformance/tests/s1-u4.rs`.
+//! The server is sans-I/O: bytes in, bytes out, so the same type can sit behind
+//! the in-process stream here or a TCP connection later. It uses the key
+//! schedule and record format of `cairn_mailbox::link`, so both ends share one
+//! construction.
 //!
-//! Experimental: do not rely on this for safety. Construction not reviewed
-//! (design note question C1).
+//! **Experimental: do not rely on this for safety.** Construction not reviewed
+//! (AI-written, no human review; design note question C1). The units are
+//! `conformance/tests/s1-u4.rs`.
 
 use std::sync::Arc;
 
-use cairn_mailbox::{ByteStream, StreamError};
-use cairn_primitives::xwing::PK_LEN;
+use cairn_mailbox::link::{
+    hello_r_message, key_message, open_record, relay_key_hash, seal_record, LinkKeys, LinkRoot,
+    Transcript, COUNTER_LIMIT, HELLO_CTS_AT, HELLO_EPK_AT, HELLO_LEN, HELLO_PIN_AT,
+    KEY_REQUEST_LEN, LEN_FIELD, MSG_HELLO, MSG_KEY_REQUEST, MSG_RECORD, RECORD_OVERHEAD,
+    STREAM_MAX, SUITE, VERSION,
+};
+use cairn_mailbox::{ByteStream, StreamError, Zeroize};
+use cairn_primitives::xwing::{self, CT_LEN, PK_LEN};
 use cairn_primitives::{Entropy, SecretBytes};
 
 use crate::link::SharedRelay;
@@ -23,17 +29,27 @@ use crate::store::Store;
 
 /// The relay's static X-Wing key pair (draft 5.1): the 32-byte seed and `relay_ek`.
 pub struct RelayKey {
-    _seed: SecretBytes<32>,
+    seed: SecretBytes<32>,
     ek: [u8; PK_LEN],
+    key_hash: [u8; 32],
+    /// False only if key generation failed (not reachable today): such a key
+    /// answers no HELLO.
+    usable: bool,
 }
 
 impl RelayKey {
-    /// Skeleton placeholder: `ek` is zeros.
+    /// The key pair of `seed` (`XWing.KeyGen` from the seed).
     #[must_use]
     pub fn from_seed(seed: SecretBytes<32>) -> RelayKey {
+        let (ek, usable) = match xwing::keygen_derand(&seed) {
+            Ok((_dk, ek)) => (ek, true),
+            Err(_) => ([0; PK_LEN], false),
+        };
         RelayKey {
-            _seed: seed,
-            ek: [0; PK_LEN],
+            seed,
+            key_hash: relay_key_hash(&ek),
+            ek,
+            usable,
         }
     }
 
@@ -42,10 +58,10 @@ impl RelayKey {
         &self.ek
     }
 
-    /// `relay_key_hash` of draft 5.1. Skeleton placeholder: zeros.
+    /// `relay_key_hash` of draft 5.1.
     #[must_use]
     pub fn key_hash(&self) -> [u8; 32] {
-        [0; 32]
+        self.key_hash
     }
 }
 
@@ -67,11 +83,11 @@ impl<S: Store> RequestHandler for Relay<S> {
 /// message that caused it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LinkClose {
-    /// Skeleton only.
-    NotImplemented,
-    /// A record that fails AEAD, or a stream message of the wrong kind or length.
+    /// A record that fails AEAD, or a stream message of the wrong kind or length
+    /// (also a HELLO whose `epk_c` `XWing.Encapsulate` refuses, questions.md Q2).
     L03,
-    /// A stream message longer than the draft's limit (closed without reading it).
+    /// A stream message longer than the draft's limit (closed without reading
+    /// it), or a response whose record would be longer (questions.md Q9).
     L04,
     /// Version or suite not implemented, or a pin that is not this relay's key.
     L05,
@@ -79,17 +95,35 @@ pub enum LinkClose {
     Entropy,
     /// The counter would reach the draft's limit.
     CounterLimit,
-    /// The relay gave no answer (crashed).
+    /// The relay gave no answer (crashed), or its key is unusable.
     Relay,
     /// The link was already closed (also after KEY).
+    Closed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Phase {
+    /// Before KEY_REQUEST or HELLO.
+    Start,
+    /// After HELLO_R: records only.
+    Open,
+    /// After KEY or any close.
     Closed,
 }
 
 /// One link's server side, sans-I/O: it is given the bytes the client sent and
 /// returns the bytes to send back.
 pub struct LinkServer {
-    _key: Arc<RelayKey>,
-    _entropy: Box<dyn Entropy + Send>,
+    key: Arc<RelayKey>,
+    entropy: Box<dyn Entropy + Send>,
+    phase: Phase,
+    /// Bytes received and not yet a whole stream message.
+    buf: Vec<u8>,
+    /// The record keys, from HELLO_R until the close.
+    keys: Option<Box<LinkKeys>>,
+    send: u64,
+    recv: u64,
+    decapsulations: u64,
 }
 
 impl LinkServer {
@@ -97,8 +131,14 @@ impl LinkServer {
     #[must_use]
     pub fn new(key: Arc<RelayKey>, entropy: Box<dyn Entropy + Send>) -> LinkServer {
         LinkServer {
-            _key: key,
-            _entropy: entropy,
+            key,
+            entropy,
+            phase: Phase::Start,
+            buf: Vec::new(),
+            keys: None,
+            send: 0,
+            recv: 0,
+            decapsulations: 0,
         }
     }
 
@@ -108,42 +148,203 @@ impl LinkServer {
     /// `handler`.
     ///
     /// # Errors
-    /// A [`LinkClose`]; (skeleton) `NotImplemented`.
+    /// A [`LinkClose`].
     pub fn on_bytes(
         &mut self,
-        _input: &[u8],
-        _handler: &mut dyn RequestHandler,
+        input: &[u8],
+        handler: &mut dyn RequestHandler,
     ) -> Result<Vec<u8>, LinkClose> {
-        Err(LinkClose::NotImplemented)
+        if self.phase == Phase::Closed {
+            return Err(LinkClose::Closed);
+        }
+        let result = self.consume(input, handler);
+        if result.is_err() {
+            self.close();
+        }
+        result
+    }
+
+    fn close(&mut self) {
+        self.phase = Phase::Closed;
+        self.keys = None;
+        self.buf.zeroize();
+        self.buf = Vec::new();
+    }
+
+    fn consume(
+        &mut self,
+        input: &[u8],
+        handler: &mut dyn RequestHandler,
+    ) -> Result<Vec<u8>, LinkClose> {
+        self.buf.extend_from_slice(input);
+        let mut out = Vec::new();
+        while self.phase != Phase::Closed && self.buf.len() >= LEN_FIELD {
+            let mut header = [0u8; LEN_FIELD];
+            header.copy_from_slice(&self.buf[..LEN_FIELD]);
+            let len = usize::try_from(u32::from_be_bytes(header)).map_err(|_| LinkClose::L04)?;
+            if len > STREAM_MAX {
+                return Err(LinkClose::L04);
+            }
+            if len == 0 {
+                return Err(LinkClose::L03);
+            }
+            if self.buf.len() < LEN_FIELD + len {
+                break;
+            }
+            let rest = self.buf.split_off(LEN_FIELD + len);
+            let whole = std::mem::replace(&mut self.buf, rest);
+            self.on_message(&whole[LEN_FIELD..], handler, &mut out)?;
+        }
+        if self.phase == Phase::Closed {
+            // After KEY: nothing more is read.
+            self.close();
+        }
+        Ok(out)
+    }
+
+    fn on_message(
+        &mut self,
+        body: &[u8],
+        handler: &mut dyn RequestHandler,
+        out: &mut Vec<u8>,
+    ) -> Result<(), LinkClose> {
+        match self.phase {
+            Phase::Start => match body.first() {
+                Some(&MSG_KEY_REQUEST) => {
+                    if body.len() != KEY_REQUEST_LEN {
+                        return Err(LinkClose::L03);
+                    }
+                    if body[1] != VERSION {
+                        return Err(LinkClose::L05);
+                    }
+                    out.extend(key_message(&self.key.ek));
+                    // Draft 5.2: "A relay closes the stream after KEY".
+                    self.phase = Phase::Closed;
+                    Ok(())
+                }
+                Some(&MSG_HELLO) => self.on_hello(body, out),
+                // Questions.md Q5: any other first message is L-03.
+                _ => Err(LinkClose::L03),
+            },
+            Phase::Open => self.on_record(body, handler, out),
+            Phase::Closed => Err(LinkClose::Closed),
+        }
+    }
+
+    fn on_hello(&mut self, body: &[u8], out: &mut Vec<u8>) -> Result<(), LinkClose> {
+        let hello: &[u8; HELLO_LEN] = body.try_into().map_err(|_| LinkClose::L03)?;
+        if hello[1] != VERSION || hello[2] != SUITE {
+            return Err(LinkClose::L05);
+        }
+        // Draft 5.2: the pin is checked before anything is decapsulated.
+        if hello[HELLO_PIN_AT..HELLO_EPK_AT] != self.key.key_hash {
+            return Err(LinkClose::L05);
+        }
+        if !self.key.usable {
+            return Err(LinkClose::Relay);
+        }
+        let epk_c: &[u8; PK_LEN] = hello[HELLO_EPK_AT..HELLO_CTS_AT]
+            .try_into()
+            .map_err(|_| LinkClose::L03)?;
+        let ct_s: &[u8; CT_LEN] = hello[HELLO_CTS_AT..]
+            .try_into()
+            .map_err(|_| LinkClose::L03)?;
+        let ct_e_seed = {
+            let mut raw = [0u8; xwing::ENCAPS_SEED_LEN];
+            if self.entropy.fill(&mut raw).is_err() {
+                raw.zeroize();
+                return Err(LinkClose::Entropy);
+            }
+            let seed = SecretBytes::new(raw);
+            raw.zeroize();
+            seed
+        };
+        // Questions.md Q2: an `epk_c` that Encapsulate refuses closes the link.
+        let (ct_e, ss_e) = xwing::encaps_derand(epk_c, &ct_e_seed).map_err(|_| LinkClose::L03)?;
+        drop(ct_e_seed);
+        let (dk, _) = xwing::keygen_derand(&self.key.seed).map_err(|_| LinkClose::Relay)?;
+        let ss_s = xwing::decaps(&dk, ct_s);
+        drop(dk);
+        self.decapsulations += 1;
+        let root = LinkRoot::derive(
+            &Transcript {
+                hello,
+                relay_ek: &self.key.ek,
+                ct_e: &ct_e,
+            },
+            &ss_s,
+            &ss_e,
+        )
+        .ok_or(LinkClose::Relay)?;
+        drop(ss_s);
+        drop(ss_e);
+        let confirm_r = root.confirm_r().ok_or(LinkClose::Relay)?;
+        let keys = root.keys().ok_or(LinkClose::Relay)?;
+        drop(root);
+        self.keys = Some(keys);
+        self.phase = Phase::Open;
+        out.extend(hello_r_message(&ct_e, &confirm_r));
+        Ok(())
+    }
+
+    fn on_record(
+        &mut self,
+        body: &[u8],
+        handler: &mut dyn RequestHandler,
+        out: &mut Vec<u8>,
+    ) -> Result<(), LinkClose> {
+        let keys = self.keys.as_ref().ok_or(LinkClose::Closed)?;
+        if body.len() < RECORD_OVERHEAD || body[0] != MSG_RECORD {
+            return Err(LinkClose::L03);
+        }
+        if self.recv >= COUNTER_LIMIT || self.send >= COUNTER_LIMIT {
+            return Err(LinkClose::CounterLimit);
+        }
+        let mut request = open_record(keys.c2r(), self.recv, body).ok_or(LinkClose::L03)?;
+        self.recv += 1;
+        let answer = handler.handle_request(&request);
+        request.zeroize();
+        let mut response = answer.map_err(|_| LinkClose::Relay)?;
+        let sealed = seal_record(keys.r2c(), self.send, &response);
+        response.zeroize();
+        // Questions.md Q9: a response that does not fit is never sent.
+        let record = sealed.map_err(|_| LinkClose::L04)?;
+        self.send += 1;
+        out.extend(record);
+        Ok(())
     }
 
     /// True once the link closed (after KEY, after any error).
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        true
+        self.phase == Phase::Closed
     }
 
     /// The number of `XWing.Decapsulate` calls this server made (a test
-    /// observable). Skeleton placeholder: 0.
+    /// observable).
     #[must_use]
     pub fn decapsulations(&self) -> u64 {
-        0
+        self.decapsulations
     }
 
     /// Test hook: moves the next send counter and the next receive counter of
     /// this side up to `next`; never moves either down.
     #[cfg(feature = "test-hooks")]
-    pub fn test_advance_counters(&mut self, _next: u64) {}
+    pub fn test_advance_counters(&mut self, next: u64) {
+        self.send = self.send.max(next);
+        self.recv = self.recv.max(next);
+    }
 }
 
 /// The in-process transport of plan unit S1-U4: one client's byte stream to a
 /// [`LinkServer`] in the same process, which hands each opened request to the
 /// shared relay. Tests and the host harness only; never in a node image.
 pub struct InProcessStream {
-    _relay: SharedRelay,
-    _server: LinkServer,
+    relay: SharedRelay,
+    server: LinkServer,
     sent: Vec<u8>,
     received: Vec<u8>,
+    read_at: usize,
 }
 
 impl InProcessStream {
@@ -154,10 +355,11 @@ impl InProcessStream {
         entropy: Box<dyn Entropy + Send>,
     ) -> InProcessStream {
         InProcessStream {
-            _relay: relay,
-            _server: LinkServer::new(key, entropy),
+            relay,
+            server: LinkServer::new(key, entropy),
             sent: Vec::new(),
             received: Vec::new(),
+            read_at: 0,
         }
     }
 
@@ -175,11 +377,27 @@ impl InProcessStream {
 }
 
 impl ByteStream for InProcessStream {
-    fn write_all(&mut self, _bytes: &[u8]) -> Result<(), StreamError> {
-        Err(StreamError::Closed)
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), StreamError> {
+        if self.server.is_closed() {
+            return Err(StreamError::Closed);
+        }
+        self.sent.extend_from_slice(bytes);
+        let mut relay = self.relay.lock().map_err(|_| StreamError::Closed)?;
+        // A close shows to the client as a stream that ends.
+        if let Ok(answer) = self.server.on_bytes(bytes, &mut *relay) {
+            self.received.extend_from_slice(&answer);
+        }
+        Ok(())
     }
 
-    fn read_exact(&mut self, _out: &mut [u8]) -> Result<(), StreamError> {
-        Err(StreamError::Closed)
+    fn read_exact(&mut self, out: &mut [u8]) -> Result<(), StreamError> {
+        let end = self
+            .read_at
+            .checked_add(out.len())
+            .filter(|end| *end <= self.received.len())
+            .ok_or(StreamError::Closed)?;
+        out.copy_from_slice(&self.received[self.read_at..end]);
+        self.read_at = end;
+        Ok(())
     }
 }

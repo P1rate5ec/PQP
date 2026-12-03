@@ -1,21 +1,320 @@
 //! The link client of draft `docs/spec-drafts/v0.4/internet-slice.md` section 5
 //! (plan unit S1-U4): KEY_REQUEST and KEY with the pin check, HELLO and
-//! HELLO_R, then records.
+//! HELLO_R, then records. The key schedule and the record format are public
+//! here so that the relay (`cairn-relay`, host only) uses the same code.
 //!
-//! **SKELETON written by the S1-U4 oracle session, which does not implement.**
-//! Every body that needs behaviour returns [`LinkError::NotImplemented`];
-//! [`relay_key_hash`] returns zeros. The API target is in
-//! `stages/02_build/loop/s1-u4/progress.md`; the units are
-//! `conformance/tests/s1-u4.rs`.
+//! **Experimental: do not rely on this for safety.** Construction not reviewed
+//! (AI-written, no human review; design note question C1). The units are
+//! `conformance/tests/s1-u4.rs`; the points the draft leaves open are read as
+//! `stages/02_build/loop/s1-u4/questions.md` records.
 //!
-//! Experimental: do not rely on this for safety. Construction not reviewed
-//! (design note question C1).
+//! Every message code, version, suite and label below is copied from draft
+//! section 5 (frame tables of 5.2 and 5.3, the derivation block of 5.2); every
+//! X-Wing and AEAD size is the `cairn-primitives` constant, so none is typed
+//! from memory. Every failure closes the link and acts on nothing received.
 
+use alloc::boxed::Box;
+use alloc::vec;
 use alloc::vec::Vec;
-use cairn_primitives::xwing::PK_LEN;
+use cairn_core::combine::{combine, Component};
+use cairn_primitives::xwing::{self, CT_LEN, PK_LEN};
+use cairn_primitives::SecretBytes;
+use cairn_primitives::{aead, hash, hkdf_expand_sha256, hmac_sha256, hmac_sha256_verify};
+use zeroize::Zeroize;
 
 use crate::layer::Draw32;
 use crate::transport::{Transport, TransportError};
+
+// ------------------------------------------------------------------ wire facts
+
+/// KEY_REQUEST msg (draft 5.2, Frame: KEY_REQUEST).
+pub const MSG_KEY_REQUEST: u8 = 0x10;
+/// KEY msg (draft 5.2, Frame: KEY).
+pub const MSG_KEY: u8 = 0x11;
+/// HELLO msg (draft 5.2, Frame: HELLO).
+pub const MSG_HELLO: u8 = 0x12;
+/// HELLO_R msg (draft 5.2, Frame: HELLO_R).
+pub const MSG_HELLO_R: u8 = 0x13;
+/// Link record msg (draft 5.3, Frame: link record).
+pub const MSG_RECORD: u8 = 0x14;
+/// The one version (draft 5.2, KEY_REQUEST and HELLO `version`).
+pub const VERSION: u8 = 0x01;
+/// The one suite (draft 5.2, KEY and HELLO `suite`).
+pub const SUITE: u8 = 0x01;
+/// The stream message `length` field: 4 bytes, a u32 (draft 5.3).
+pub const LEN_FIELD: usize = 4;
+/// The largest stream message body, inclusive: 1048576 = 2^20 (draft 5.3).
+pub const STREAM_MAX: usize = 1 << 20;
+/// A party closes the link before its counter reaches 2^32 (draft 5.3;
+/// questions.md Q8: no record at 2^32 or above).
+pub const COUNTER_LIMIT: u64 = 1 << 32;
+/// The pin: SHA-256 output (draft 5.1).
+pub const PIN_LEN: usize = 32;
+/// `confirm_r`: an HMAC-SHA-256 tag (draft 5.2).
+pub const CONFIRM_LEN: usize = 32;
+
+/// KEY_REQUEST body: msg, version (draft 5.2, Total: 2).
+pub const KEY_REQUEST_LEN: usize = 2;
+/// KEY body: msg, suite, relay_ek (draft 5.2, Total: 1218).
+pub const KEY_LEN: usize = 2 + PK_LEN;
+/// HELLO body offsets (draft 5.2, Frame: HELLO, Total: 2371).
+pub const HELLO_PIN_AT: usize = 3;
+pub const HELLO_EPK_AT: usize = HELLO_PIN_AT + PIN_LEN;
+pub const HELLO_CTS_AT: usize = HELLO_EPK_AT + PK_LEN;
+pub const HELLO_LEN: usize = HELLO_CTS_AT + CT_LEN;
+/// HELLO_R body: msg, ct_e, confirm_r (draft 5.2, Total: 1153).
+pub const HELLO_R_LEN: usize = 1 + CT_LEN + CONFIRM_LEN;
+/// A record body is at least its msg byte and the AEAD tag.
+pub const RECORD_OVERHEAD: usize = 1 + aead::TAG_LEN;
+
+const LABEL_RELAY_KEY: &str = "cairn/v1/mbx/relay-key";
+const LABEL_TRANSCRIPT: &str = "cairn/v1/mbx/link/transcript";
+const LABEL_ROOT: &str = "cairn/v1/mbx/link-root";
+/// The Combine suite byte and `ctx = u8(0x01)` (draft 5.2, `K_link`).
+const ROOT_SUITE: u8 = 0x01;
+const ROOT_CTX: [u8; 1] = [0x01];
+const NAME_RELAY: &str = "xwing-relay";
+const NAME_EPH: &str = "xwing-eph";
+const LABEL_C2R: &str = "cairn/v1/mbx/link/c2r";
+const LABEL_R2C: &str = "cairn/v1/mbx/link/r2c";
+const LABEL_CONFIRM_KEY: &str = "cairn/v1/mbx/link/confirm-key";
+const LABEL_CONFIRM_R: &str = "cairn/v1/mbx/link/confirm-r";
+
+/// The narrow draw is 32 bytes (draft 1.3); `epk_c`'s seed is one draw and
+/// `ct_s`'s randomness two (questions.md Q3). Checked against the crate.
+const DRAW_LEN: usize = 32;
+const _: () = assert!(xwing::KEYGEN_SEED_LEN == DRAW_LEN);
+const _: () = assert!(xwing::ENCAPS_SEED_LEN == 2 * DRAW_LEN);
+const _: () = assert!(aead::KEY_LEN == 32 && aead::NONCE_LEN == 12);
+const _: () = assert!(HELLO_LEN <= STREAM_MAX && STREAM_MAX <= u32::MAX as usize);
+
+/// `u32(n)` of a stream message header or an LP prefix; `n` is at most
+/// [`STREAM_MAX`] wherever this is called.
+fn be32(n: usize) -> [u8; 4] {
+    u32::try_from(n).unwrap_or(u32::MAX).to_be_bytes()
+}
+
+/// A stream message: `u32(length) || body` (draft 5.3).
+fn message(body_parts: &[&[u8]]) -> Vec<u8> {
+    let len: usize = body_parts.iter().map(|p| p.len()).sum();
+    let mut out = Vec::with_capacity(LEN_FIELD + len);
+    out.extend_from_slice(&be32(len));
+    for p in body_parts {
+        out.extend_from_slice(p);
+    }
+    out
+}
+
+/// A stream message header's length, or L-04 when over the limit (decided on
+/// the header alone, without reading the body).
+fn parse_len(header: [u8; LEN_FIELD]) -> Option<usize> {
+    let len = usize::try_from(u32::from_be_bytes(header)).ok()?;
+    (len <= STREAM_MAX).then_some(len)
+}
+
+// ------------------------------------------------------------------ key schedule
+
+/// `relay_key_hash = SHA-256("cairn/v1/mbx/relay-key" || LP(relay_ek))` (draft 5.1).
+#[must_use]
+pub fn relay_key_hash(relay_ek: &[u8; PK_LEN]) -> [u8; 32] {
+    hash::sha256(&[LABEL_RELAY_KEY.as_bytes(), &be32(PK_LEN), relay_ek])
+}
+
+/// The two record keys of a link, each in the box it was derived into; wiped
+/// when dropped.
+pub struct LinkKeys {
+    c2r: SecretBytes<32>,
+    r2c: SecretBytes<32>,
+}
+
+impl LinkKeys {
+    /// `k_c2r`, the key of client records.
+    #[must_use]
+    pub fn c2r(&self) -> &SecretBytes<32> {
+        &self.c2r
+    }
+    /// `k_r2c`, the key of relay records.
+    #[must_use]
+    pub fn r2c(&self) -> &SecretBytes<32> {
+        &self.r2c
+    }
+}
+
+/// `Expand(K, label, 32)`: HKDF-Expand with `K` as the pseudorandom key.
+fn expand(k: &SecretBytes<32>, label: &str) -> Option<SecretBytes<32>> {
+    let mut out = [0u8; 32];
+    if hkdf_expand_sha256(k, label.as_bytes(), &mut out).is_err() {
+        out.zeroize();
+        return None;
+    }
+    let secret = SecretBytes::new(out);
+    out.zeroize();
+    Some(secret)
+}
+
+/// What both ends hash and combine: the HELLO body, the relay's key and `ct_e`.
+pub struct Transcript<'a> {
+    pub hello: &'a [u8; HELLO_LEN],
+    pub relay_ek: &'a [u8; PK_LEN],
+    pub ct_e: &'a [u8; CT_LEN],
+}
+
+/// `K_link` and `th_link` of one handshake. `K_link` is wiped when dropped.
+pub struct LinkRoot {
+    k_link: SecretBytes<32>,
+    th_link: [u8; 32],
+}
+
+impl LinkRoot {
+    /// `th_link` and `K_link` of draft 5.2 (questions.md Q7: `LP(HELLO)` is the
+    /// HELLO body, without the stream message's length field).
+    #[must_use]
+    pub fn derive(
+        t: &Transcript<'_>,
+        ss_s: &SecretBytes<32>,
+        ss_e: &SecretBytes<32>,
+    ) -> Option<LinkRoot> {
+        let th_link = hash::sha256(&[
+            LABEL_TRANSCRIPT.as_bytes(),
+            &be32(HELLO_LEN),
+            t.hello,
+            &be32(CT_LEN),
+            t.ct_e,
+        ]);
+        let pin: &[u8; PIN_LEN] = t.hello[HELLO_PIN_AT..HELLO_EPK_AT].try_into().ok()?;
+        let epk_c = &t.hello[HELLO_EPK_AT..HELLO_CTS_AT];
+        let ct_s = &t.hello[HELLO_CTS_AT..];
+        let epk_hash = hash::sha256(&[epk_c]);
+        let k_link = combine(
+            LABEL_ROOT,
+            ROOT_SUITE,
+            pin,
+            &epk_hash,
+            &th_link,
+            &ROOT_CTX,
+            &[
+                Component {
+                    name: NAME_RELAY,
+                    ss: ss_s.expose(),
+                    ct: ct_s,
+                    pk: t.relay_ek,
+                },
+                Component {
+                    name: NAME_EPH,
+                    ss: ss_e.expose(),
+                    ct: t.ct_e,
+                    pk: epk_c,
+                },
+            ],
+        )
+        .ok()?;
+        Some(LinkRoot { k_link, th_link })
+    }
+
+    /// `"cairn/v1/mbx/link/confirm-r" || th_link`.
+    fn confirm_input(&self) -> [u8; LABEL_CONFIRM_R.len() + 32] {
+        let mut m = [0u8; LABEL_CONFIRM_R.len() + 32];
+        m[..LABEL_CONFIRM_R.len()].copy_from_slice(LABEL_CONFIRM_R.as_bytes());
+        m[LABEL_CONFIRM_R.len()..].copy_from_slice(&self.th_link);
+        m
+    }
+
+    /// `confirm_r = HMAC(k_conf, "cairn/v1/mbx/link/confirm-r" || th_link)`.
+    #[must_use]
+    pub fn confirm_r(&self) -> Option<[u8; CONFIRM_LEN]> {
+        let k_conf = expand(&self.k_link, LABEL_CONFIRM_KEY)?;
+        hmac_sha256(k_conf.expose(), &self.confirm_input()).ok()
+    }
+
+    /// True when `tag` equals `confirm_r`, compared in constant time.
+    #[must_use]
+    pub fn confirm_r_matches(&self, tag: &[u8]) -> bool {
+        let Some(k_conf) = expand(&self.k_link, LABEL_CONFIRM_KEY) else {
+            return false;
+        };
+        hmac_sha256_verify(k_conf.expose(), &self.confirm_input(), tag).is_ok()
+    }
+
+    /// `k_c2r` and `k_r2c`, derived into their box.
+    #[must_use]
+    pub fn keys(&self) -> Option<Box<LinkKeys>> {
+        Some(Box::new(LinkKeys {
+            c2r: expand(&self.k_link, LABEL_C2R)?,
+            r2c: expand(&self.k_link, LABEL_R2C)?,
+        }))
+    }
+}
+
+// ------------------------------------------------------------------ records
+
+/// Why a record was not sealed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SealRecordError {
+    /// The record body would exceed [`STREAM_MAX`] (questions.md Q9).
+    TooLong,
+    /// The AEAD refused (not reachable today).
+    Seal,
+}
+
+/// `nonce = u32(0) || u64(counter)` (draft 5.3).
+fn nonce(counter: u64) -> [u8; 12] {
+    let mut n = [0u8; 12];
+    n[4..].copy_from_slice(&counter.to_be_bytes());
+    n
+}
+
+/// `AAD = u8(0x14) || u32(length)`, `length` the record body's (questions.md Q6).
+fn aad(body_len: usize) -> [u8; 1 + LEN_FIELD] {
+    let mut a = [MSG_RECORD; 1 + LEN_FIELD];
+    a[1..].copy_from_slice(&be32(body_len));
+    a
+}
+
+/// One record as a whole stream message: header, msg, `AEAD-Seal(key, nonce, AAD, plaintext)`.
+///
+/// # Errors
+/// `TooLong` when the body would exceed the limit (nothing is sealed), `Seal`.
+pub fn seal_record(
+    key: &SecretBytes<32>,
+    counter: u64,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, SealRecordError> {
+    let body_len = plaintext
+        .len()
+        .checked_add(RECORD_OVERHEAD)
+        .filter(|n| *n <= STREAM_MAX)
+        .ok_or(SealRecordError::TooLong)?;
+    let sealed = aead::try_seal(key, &nonce(counter), &aad(body_len), plaintext)
+        .map_err(|_| SealRecordError::Seal)?;
+    if sealed.len() + 1 != body_len {
+        return Err(SealRecordError::Seal);
+    }
+    Ok(message(&[&[MSG_RECORD], &sealed]))
+}
+
+/// Opens a record body (msg and ciphertext, without the header) at `counter`.
+/// `None` for another kind, a body too short or too long, or a failed AEAD.
+#[must_use]
+pub fn open_record(key: &SecretBytes<32>, counter: u64, body: &[u8]) -> Option<Vec<u8>> {
+    if body.len() < RECORD_OVERHEAD || body.len() > STREAM_MAX || body[0] != MSG_RECORD {
+        return None;
+    }
+    aead::open(key, &nonce(counter), &aad(body.len()), &body[1..]).ok()
+}
+
+/// The KEY stream message for `relay_ek` (draft 5.2, Frame: KEY).
+#[must_use]
+pub fn key_message(relay_ek: &[u8; PK_LEN]) -> Vec<u8> {
+    message(&[&[MSG_KEY, SUITE], relay_ek])
+}
+
+/// The HELLO_R stream message (draft 5.2, Frame: HELLO_R).
+#[must_use]
+pub fn hello_r_message(ct_e: &[u8; CT_LEN], confirm_r: &[u8; CONFIRM_LEN]) -> Vec<u8> {
+    message(&[&[MSG_HELLO_R], ct_e, confirm_r])
+}
+
+// ------------------------------------------------------------------ the stream
 
 /// A reliable, ordered byte stream (draft 5.2), one per link, owned by the
 /// caller. The link owns no socket.
@@ -42,8 +341,6 @@ pub enum StreamError {
 /// Every error closes the link and acts on nothing received on it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LinkError {
-    /// Skeleton only.
-    NotImplemented,
     /// KEY's `relay_ek` does not hash to the pin, or `XWing.Encapsulate` refuses it.
     L01,
     /// HELLO_R malformed, or `confirm_r` does not match.
@@ -68,27 +365,56 @@ pub enum LinkError {
     Closed,
 }
 
-/// `relay_key_hash` of draft 5.1. Skeleton placeholder: zeros.
-#[must_use]
-pub fn relay_key_hash(_relay_ek: &[u8; PK_LEN]) -> [u8; 32] {
-    [0; 32]
+fn read_header(stream: &mut dyn ByteStream) -> Result<usize, LinkError> {
+    let mut header = [0u8; LEN_FIELD];
+    stream
+        .read_exact(&mut header)
+        .map_err(|_| LinkError::Stream)?;
+    parse_len(header).ok_or(LinkError::L04)
 }
 
 /// KEY_REQUEST on its own stream, then KEY: returns `relay_ek` only if it hashes
-/// to `pin` (L-01). The relay closes the stream after KEY.
+/// to `pin` (L-01). The relay closes the stream after KEY. A KEY of the wrong
+/// kind or length is L-03, another suite L-05 (questions.md Q4). Whether
+/// `XWing.Encapsulate` accepts the key is checked by [`SecureLink::open`],
+/// before it sends anything.
 ///
 /// # Errors
-/// The L-row that closed the stream, `Stream`, or (skeleton) `NotImplemented`.
+/// `L01`, `L03`, `L04`, `L05`, `Stream`.
 pub fn fetch_relay_key(
-    _stream: &mut dyn ByteStream,
-    _pin: &[u8; 32],
+    stream: &mut dyn ByteStream,
+    pin: &[u8; 32],
 ) -> Result<[u8; PK_LEN], LinkError> {
-    Err(LinkError::NotImplemented)
+    stream
+        .write_all(&message(&[&[MSG_KEY_REQUEST, VERSION]]))
+        .map_err(|_| LinkError::Stream)?;
+    if read_header(stream)? != KEY_LEN {
+        return Err(LinkError::L03);
+    }
+    let mut body = [0u8; KEY_LEN];
+    stream
+        .read_exact(&mut body)
+        .map_err(|_| LinkError::Stream)?;
+    if body[0] != MSG_KEY {
+        return Err(LinkError::L03);
+    }
+    if body[1] != SUITE {
+        return Err(LinkError::L05);
+    }
+    let ek: [u8; PK_LEN] = body[2..].try_into().map_err(|_| LinkError::L03)?;
+    if relay_key_hash(&ek) != *pin {
+        return Err(LinkError::L01);
+    }
+    Ok(ek)
 }
 
 /// One link: the handshake of draft 5.2 done, records of 5.3 to follow.
 pub struct SecureLink<'s> {
-    _stream: &'s mut dyn ByteStream,
+    stream: &'s mut dyn ByteStream,
+    /// `None` once the link closed: the keys are wiped at the close.
+    keys: Option<Box<LinkKeys>>,
+    send: u64,
+    recv: u64,
 }
 
 impl<'s> SecureLink<'s> {
@@ -99,35 +425,134 @@ impl<'s> SecureLink<'s> {
     /// from `draw`.
     ///
     /// # Errors
-    /// `Q11`, `L01`, `L02`, `L04`, `Draw`, `Stream`, or (skeleton) `NotImplemented`.
+    /// `Q11`, `L01`, `L02`, `L04`, `Draw`, `Stream`.
     pub fn open(
-        _stream: &'s mut dyn ByteStream,
-        _pin: Option<&[u8; 32]>,
-        _relay_ek: &[u8; PK_LEN],
-        _draw: &mut dyn Draw32,
+        stream: &'s mut dyn ByteStream,
+        pin: Option<&[u8; 32]>,
+        relay_ek: &[u8; PK_LEN],
+        draw: &mut dyn Draw32,
     ) -> Result<SecureLink<'s>, LinkError> {
-        Err(LinkError::NotImplemented)
+        let pin = pin.ok_or(LinkError::Q11)?;
+        if relay_key_hash(relay_ek) != *pin {
+            return Err(LinkError::L01);
+        }
+        let esk_seed = draw.draw32().ok_or(LinkError::Draw)?;
+        let ct_s_seed = {
+            let first = draw.draw32().ok_or(LinkError::Draw)?;
+            let second = draw.draw32().ok_or(LinkError::Draw)?;
+            let mut raw = [0u8; xwing::ENCAPS_SEED_LEN];
+            raw[..DRAW_LEN].copy_from_slice(first.expose());
+            raw[DRAW_LEN..].copy_from_slice(second.expose());
+            let seed = SecretBytes::new(raw);
+            raw.zeroize();
+            seed
+        };
+        let (esk_c, epk_c) = xwing::keygen_derand(&esk_seed).map_err(|_| LinkError::Draw)?;
+        drop(esk_seed);
+        let (ct_s, ss_s) =
+            xwing::encaps_derand(relay_ek, &ct_s_seed).map_err(|_| LinkError::L01)?;
+        drop(ct_s_seed);
+
+        let mut hello = [0u8; HELLO_LEN];
+        hello[..HELLO_PIN_AT].copy_from_slice(&[MSG_HELLO, VERSION, SUITE]);
+        hello[HELLO_PIN_AT..HELLO_EPK_AT].copy_from_slice(pin);
+        hello[HELLO_EPK_AT..HELLO_CTS_AT].copy_from_slice(&epk_c);
+        hello[HELLO_CTS_AT..].copy_from_slice(&ct_s);
+        stream
+            .write_all(&message(&[&hello]))
+            .map_err(|_| LinkError::Stream)?;
+
+        // HELLO_R (questions.md Q1: a malformed one is L-02).
+        if read_header(stream)? != HELLO_R_LEN {
+            return Err(LinkError::L02);
+        }
+        let mut hello_r = [0u8; HELLO_R_LEN];
+        stream
+            .read_exact(&mut hello_r)
+            .map_err(|_| LinkError::Stream)?;
+        if hello_r[0] != MSG_HELLO_R {
+            return Err(LinkError::L02);
+        }
+        let ct_e: &[u8; CT_LEN] = hello_r[1..=CT_LEN].try_into().map_err(|_| LinkError::L02)?;
+        let ss_e = xwing::decaps(&esk_c, ct_e);
+        drop(esk_c);
+        let root = LinkRoot::derive(
+            &Transcript {
+                hello: &hello,
+                relay_ek,
+                ct_e,
+            },
+            &ss_s,
+            &ss_e,
+        )
+        .ok_or(LinkError::L02)?;
+        drop(ss_s);
+        drop(ss_e);
+        if !root.confirm_r_matches(&hello_r[1 + CT_LEN..]) {
+            return Err(LinkError::L02);
+        }
+        let keys = root.keys().ok_or(LinkError::L02)?;
+        drop(root);
+        Ok(SecureLink {
+            stream,
+            keys: Some(keys),
+            send: 0,
+            recv: 0,
+        })
     }
 
     /// One request record, then its response record.
     ///
     /// # Errors
-    /// `L03`, `L04`, `TooLong`, `CounterLimit`, `Stream`, `Closed`, or
-    /// (skeleton) `NotImplemented`.
-    pub fn request(&mut self, _request: &[u8]) -> Result<Vec<u8>, LinkError> {
-        Err(LinkError::NotImplemented)
+    /// `L03`, `L04`, `TooLong`, `CounterLimit`, `Stream`, `Closed`. Every error
+    /// closes the link (questions.md Q12).
+    pub fn request(&mut self, request: &[u8]) -> Result<Vec<u8>, LinkError> {
+        let result = self.exchange_record(request);
+        if result.is_err() {
+            self.keys = None;
+        }
+        result
+    }
+
+    fn exchange_record(&mut self, request: &[u8]) -> Result<Vec<u8>, LinkError> {
+        let keys = self.keys.as_ref().ok_or(LinkError::Closed)?;
+        if self.send >= COUNTER_LIMIT || self.recv >= COUNTER_LIMIT {
+            return Err(LinkError::CounterLimit);
+        }
+        let record = seal_record(keys.c2r(), self.send, request).map_err(|e| match e {
+            SealRecordError::TooLong => LinkError::TooLong,
+            SealRecordError::Seal => LinkError::L03,
+        })?;
+        self.send += 1;
+        self.stream
+            .write_all(&record)
+            .map_err(|_| LinkError::Stream)?;
+        let len = read_header(self.stream)?;
+        if len < RECORD_OVERHEAD {
+            return Err(LinkError::L03);
+        }
+        let mut body = vec![0u8; len];
+        self.stream
+            .read_exact(&mut body)
+            .map_err(|_| LinkError::Stream)?;
+        let plaintext = open_record(keys.r2c(), self.recv, &body).ok_or(LinkError::L03)?;
+        self.recv += 1;
+        Ok(plaintext)
     }
 
     /// True once any error closed the link.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        true
+        self.keys.is_none()
     }
 
     /// Test hook: moves the next send counter and the next receive counter of
     /// this side up to `next`; never moves either down.
     #[cfg(feature = "test-hooks")]
-    pub fn test_advance_counters(&mut self, _next: u64) {}
+    pub fn test_advance_counters(&mut self, next: u64) {
+        self.send = self.send.max(next);
+        self.recv = self.recv.max(next);
+    }
 }
 
 impl Transport for SecureLink<'_> {
