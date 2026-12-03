@@ -1,0 +1,48 @@
+# S1-U4 units: the link of plan unit S1-U4 (docs/superpowers/plans/2026-11-28-stage1-internet-slice.md),
+# draft docs/spec-drafts/v0.4/internet-slice.md section 5 and rows L-01 to L-05, Q-11.
+# Decisions and open points: stages/02_build/loop/s1-u4/progress.md, questions.md.
+# id<TAB>spec reference<TAB>deps (comma separated). Tests: conformance/tests/s1-u4.rs.
+s1u4-kat-relay-key-and-pin	draft internet-slice §5.1, §10
+s1u4-kat-key-request-and-key	draft §5.1, §5.2 KEY_REQUEST, KEY	s1u4-kat-relay-key-and-pin
+s1u4-kat-client-hello-and-records	draft §5.2, §5.3	s1u4-kat-relay-key-and-pin
+s1u4-kat-relay-hello-r-and-records	draft §5.2, §5.3	s1u4-kat-relay-key-and-pin
+s1u4-kat-relay-accepts-input-split-anywhere	draft §5.2 (byte stream), §5.3	s1u4-kat-relay-key-and-pin
+s1u4-client-draws-three-times-and-a-refused-draw-sends-nothing	draft §1.3, §5.2 (S1D-29); questions Q3	s1u4-kat-relay-key-and-pin
+s1u4-end-to-end-queue-over-the-link-hides-capabilities	draft §5, §5.4; plan S1-U4 Job	s1u4-kat-relay-key-and-pin
+s1u4-l01-key-that-does-not-hash-to-the-pin	draft §5.1, §8.4 L-01	s1u4-kat-relay-key-and-pin
+s1u4-l01-substituted-relay-ek	draft §5.1, §8.4 L-01	s1u4-kat-relay-key-and-pin
+s1u4-l01-encapsulate-refuses-the-pinned-key	draft §8.4 L-01	s1u4-kat-relay-key-and-pin
+s1u4-key-malformed-or-other-suite	draft §5.2 KEY, §8.4 L-03 L-04 L-05; questions Q4	s1u4-kat-relay-key-and-pin
+s1u4-open-refuses-a-cached-key-that-does-not-hash-to-the-pin	draft §5.1, §8.4 L-01	s1u4-kat-relay-key-and-pin
+s1u4-q11-no-pin-sends-nothing	draft §5.1 (S1D-17), §8.3 Q-11	s1u4-kat-relay-key-and-pin
+s1u4-relay-closes-the-key-stream-after-key	draft §5.2 KEY	s1u4-kat-relay-key-and-pin
+s1u4-l03-hello-msg-flipped	draft §5.2, §8.4 L-03; questions Q5	s1u4-kat-relay-key-and-pin
+s1u4-l05-hello-version-or-suite-flipped	draft §5.2, §8.4 L-05	s1u4-kat-relay-key-and-pin
+s1u4-l05-relay-decapsulates-nothing-for-another-pin	draft §5.2, §8.4 L-05	s1u4-kat-relay-key-and-pin
+s1u4-hello-wrong-length-or-over-the-limit	draft §5.3, §8.4 L-03 L-04	s1u4-kat-relay-key-and-pin
+s1u4-record-before-hello-is-l03	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-hello-any-field-flipped-in-transit-acts-on-nothing	draft §5.2, §8.4; questions Q2	s1u4-kat-relay-key-and-pin
+s1u4-l02-hello-r-confirm-r-flipped	draft §5.2, §8.4 L-02	s1u4-kat-relay-key-and-pin
+s1u4-l02-hello-r-ct-e-flipped	draft §5.2, §8.4 L-02	s1u4-kat-relay-key-and-pin
+s1u4-l02-hello-r-msg-flipped-or-wrong-length	draft §5.2, §8.4 L-02 L-04; questions Q1	s1u4-kat-relay-key-and-pin
+s1u4-l02-relay-without-the-pinned-seed	draft §5.2 (confirm_r), §8.4 L-02	s1u4-kat-relay-key-and-pin
+s1u4-no-request-before-confirm-r-is-verified	draft §5.2; plan S1-U4 Tests	s1u4-kat-relay-key-and-pin
+s1u4-hello-r-any-field-flipped-in-transit-acts-on-nothing	draft §5.2, §8.4 L-02; questions Q1	s1u4-kat-relay-key-and-pin
+s1u4-relay-l03-reordered-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-relay-l03-dropped-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-relay-l03-replayed-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-relay-l03-truncated-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-relay-l03-flipped-record-and-wrong-kind	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-relay-l04-oversize-without-reading	draft §5.3, §8.4 L-04	s1u4-kat-relay-key-and-pin
+s1u4-client-l03-reordered-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-client-l03-dropped-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-client-l03-replayed-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-client-l03-truncated-record	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-client-l03-flipped-record-and-wrong-kind	draft §5.3, §8.4 L-03	s1u4-kat-relay-key-and-pin
+s1u4-client-l04-oversize-without-reading	draft §5.3, §8.4 L-04	s1u4-kat-relay-key-and-pin
+s1u4-stream-limit-is-inclusive	draft §5.3 (1 to 1048576)	s1u4-kat-relay-key-and-pin
+s1u4-client-sends-no-record-over-the-limit	draft §5.3	s1u4-kat-relay-key-and-pin
+s1u4-relay-sends-no-record-over-the-limit	draft §5.3	s1u4-kat-relay-key-and-pin
+s1u4-client-closes-before-the-counter-limit	draft §5.3 (close before 2^32)	s1u4-kat-relay-key-and-pin
+s1u4-relay-closes-before-the-counter-limit	draft §5.3 (close before 2^32)	s1u4-kat-relay-key-and-pin
+s1u4-counter-hook-never-moves-back	draft §5.3; no nonce reuse	s1u4-kat-relay-key-and-pin
