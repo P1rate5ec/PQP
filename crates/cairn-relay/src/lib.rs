@@ -7,6 +7,7 @@
 //! target is in `stages/02_build/loop/s1/progress.md`.
 
 pub mod link;
+pub mod net;
 pub mod relay;
 pub mod store;
 
