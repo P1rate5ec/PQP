@@ -12,7 +12,7 @@ exists only in one process over an in-process transport: there is no network
 code and nothing is deployed.
 
 **Host only (`std`).** Excluded from the bare-metal build, like `cairn-sim` and
-`cairn-accept`. Nothing here listens on a socket.
+`cairn-accept`. Only the loopback module `net` (below) opens a socket, and only on 127.0.0.1.
 
 The self-hosted mailbox service of the experimental internet slice, plan unit
 S1-U1. An in-memory relay with CREATE, PUT (deduplication by cell digest, quota
@@ -56,6 +56,38 @@ section 5. It is a test device that carries capabilities in the clear because
 it runs no link handshake: every request holds `send_cap` or `recv_cap`.
 It keeps only the last 64 requests and 64 responses for tests to read, and wipes
 what it keeps when it is dropped.
+
+## Loopback transport (unit S1-U9, 2026-12-02)
+
+Experimental; AI-written, no human review. **Requests travel in the clear until
+S1-U4 (the link) lands.** Owner note O1 was answered on 2026-12-02: tests and a local two-process
+demonstration may bind 127.0.0.1, and nothing else. The address is the constant
+`net::LOOPBACK`, never configuration or input; no external network; nothing deployed.
+
+`net` is `std::net` only (no dependency was added): a frame codec (`u32` big-endian
+length, then the bytes; the largest frame is 2^20 bytes, the draft's record limit, and
+a longer length is refused); `TcpTransport`, the client (`Transport`: one connection,
+one request frame, one response frame, with read and write timeouts; any IO error,
+timeout, closed socket, short frame or bad length is `TransportError::Lost`, and only a
+whole response is returned); and `serve_loopback`, which answers each request frame with
+`Relay::handle`, unchanged. A crashed relay or a bad frame closes the connection with no
+answer. `tests/net_loopback.rs` covers partial reads and writes, oversize, closed socket,
+timeout, and a 25-message sender and receiver on separate threads against the relay over
+loopback.
+
+Two-process demo (the port is printed by the server; the queue keys are public demo constants):
+
+```text
+cargo run -p cairn-relay --bin cairn-relay-loopback -- serve
+# prints: port=P send_id=S recv_id=R
+cargo run -p cairn-relay --bin cairn-relay-loopback -- send P S "hello over loopback"
+cargo run -p cairn-relay --bin cairn-relay-loopback -- recv P R
+```
+
+Not given by it: no encryption or authentication on the wire (see below), a thread per
+connection with no limit on connections, one connection per exchange, no wiring into
+the `cairn-accept` cells (they still use `InProcessLink`), and no stop signal for the
+demo server other than killing it.
 
 ## What it does not give
 
