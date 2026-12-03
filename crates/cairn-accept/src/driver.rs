@@ -220,6 +220,9 @@ pub struct Outcome {
     /// Mailbox carrier: what the relay's seeded misbehaviour came to (zero on
     /// the sim carrier).
     pub relay_chaos: RelayChaos,
+    /// Cell `internet-tcp`: bytes the relay's sockets read and wrote, all
+    /// scanned for the queues' capabilities (zero on the other carriers).
+    pub wire_scanned: u64,
 }
 
 /// What carries the frames between the two nodes.
@@ -230,6 +233,10 @@ pub enum Carrier {
     /// One in-memory relay and its queue client per direction (cell
     /// `internet-basic`); the scenario's loss model is not used.
     Mailbox,
+    /// As `Mailbox`, with the relay behind the link on 127.0.0.1 TCP and
+    /// every client transport a pinned link (cell `internet-tcp`, review
+    /// finding N-3). A capability found on the socket is a violation.
+    MailboxTcp,
 }
 
 /// A fault a test plants in the mailbox carrier. Nothing else uses one.
@@ -1785,7 +1792,7 @@ fn run_on(
         link_open: false,
         link_out: Vec::new(),
         mb: None,
-        mailbox_mode: carrier == Carrier::Mailbox,
+        mailbox_mode: carrier != Carrier::Sim,
         outbox: [VecDeque::new(), VecDeque::new()],
         mb_fault,
         fault_offer_pending: [false; 2],
@@ -1804,8 +1811,13 @@ fn run_on(
         resyncs: [Vec::new(), Vec::new()],
         resync_frames: std::collections::HashMap::new(),
     };
-    if carrier == Carrier::Mailbox {
-        match Mailbox::new(scenario.seed, MESHTASTIC.max_frame) {
+    if carrier != Carrier::Sim {
+        let made = if carrier == Carrier::MailboxTcp {
+            Mailbox::new_tcp(scenario.seed, MESHTASTIC.max_frame)
+        } else {
+            Mailbox::new(scenario.seed, MESHTASTIC.max_frame)
+        };
+        match made {
             Ok(mut mb) => {
                 if mb_fault == Some(MailboxFault::ReputEveryAndForgetSet) {
                     mb.plant_reput_every();
@@ -1830,6 +1842,13 @@ fn run_on(
         }
         driver.run_steps(&scenario.steps);
         driver.drain(scenario.seed ^ 0xD4A1_4E00);
+    }
+    // Cell `internet-tcp`: no capability may cross the socket in the clear.
+    let wire = driver.mb.as_ref().and_then(Mailbox::wire_scan);
+    if let Some((_, found)) = wire.filter(|(_, found)| *found > 0) {
+        driver.events.push(Event::MailboxFailed {
+            reason: format!("{found} capabilities in the clear on the socket"),
+        });
     }
     let mut violations = check(&driver.events);
     driver.stats.steps = u64::from(driver.epochs[0].min(driver.epochs[1]));
@@ -1861,5 +1880,6 @@ fn run_on(
             .as_ref()
             .map(Mailbox::chaos_counts)
             .unwrap_or_default(),
+        wire_scanned: wire.map_or(0, |(bytes, _)| bytes),
     }
 }

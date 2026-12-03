@@ -13,11 +13,11 @@ use cairn_mailbox::{
 };
 use cairn_primitives::SecretBytes;
 use cairn_relay::net::{
-    read_frame, serve_loopback, serve_loopback_with_tap, write_frame, EntropyFactory, FrameError,
+    read_frame, serve_loopback, serve_loopback_with_tap, write_frame, DrawFactory, FrameError,
     TcpTransport, LOOPBACK, MAX_FRAME,
 };
 use cairn_relay::{MemStore, Relay, RelayKey, SharedRelay};
-use common::{draws, CountingEntropy, Ids};
+use common::{draws, Ids};
 use std::io::{self, Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -192,12 +192,13 @@ fn shared() -> SharedRelay {
     Arc::new(Mutex::new(Relay::new(MemStore::new(), Box::new(Ids(0)))))
 }
 
-fn entropy() -> EntropyFactory {
-    let next = Arc::new(Mutex::new(0u64));
+/// The relay's per-connection source: distinct test draws.
+fn entropy() -> DrawFactory {
+    let next = Arc::new(Mutex::new(1u64 << 20));
     Arc::new(move || {
         let mut n = next.lock().unwrap();
         *n += 1;
-        Box::new(CountingEntropy(*n << 40))
+        Box::new(draws(*n))
     })
 }
 

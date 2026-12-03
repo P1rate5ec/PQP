@@ -11,7 +11,7 @@ use cairn_mailbox::control::Addr;
 use cairn_mailbox::layer::{Draw32, Mailbox, MbxError, Put, QueueState, NO_PIN_SHOWN};
 use cairn_mailbox::{wire, CellKeys};
 use cairn_primitives::SecretBytes;
-use cairn_relay::net::{serve_loopback_with_tap, EntropyFactory, LoopbackServer, TcpDialer};
+use cairn_relay::net::{serve_loopback_with_tap, DrawFactory, LoopbackServer, TcpDialer};
 use cairn_relay::{RelayKey, SharedRelay, Store};
 use common::*;
 use std::sync::{Arc, Mutex};
@@ -36,12 +36,13 @@ fn tell(from: &Side, to: &mut Side) {
         .unwrap();
 }
 
-fn entropy() -> EntropyFactory {
-    let next = Arc::new(Mutex::new(0u64));
+/// The relay's per-connection source: distinct test draws.
+fn entropy() -> DrawFactory {
+    let next = Arc::new(Mutex::new(1u64 << 20));
     Arc::new(move || {
         let mut n = next.lock().unwrap();
         *n += 1;
-        Box::new(CountingEntropy(*n << 40))
+        Box::new(draws(*n))
     })
 }
 

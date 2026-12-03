@@ -57,6 +57,9 @@ enum Kind {
     Capped,
     /// `--cell internet-basic`: the conversations run over a relay.
     Mailbox,
+    /// `--cell internet-tcp`: as `internet-basic`, with the relay behind the
+    /// link on 127.0.0.1 TCP (review finding N-3). Not in a suite.
+    MailboxTcp,
 }
 
 struct Args {
@@ -159,6 +162,7 @@ fn parse(args: &[String]) -> Option<Args> {
     if let Some(cell) = cell {
         let kind = match cell {
             "internet-basic" => Kind::Mailbox,
+            "internet-tcp" => Kind::MailboxTcp,
             "capped" => Kind::Capped,
             _ => return None,
         };
@@ -198,7 +202,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = parse_command(&args) else {
         eprintln!("usage: accept --conversations N --base-seed S --loss {{0,20,40}} --model {{independent,bursty}}");
-        eprintln!("   or: accept --conversations N --base-seed S --cell {{internet-basic,capped}}");
+        eprintln!("   or: accept --conversations N --base-seed S --cell {{internet-basic,internet-tcp,capped}}");
         eprintln!("   or: accept --suite {{smoke,accept,heldout}}");
         std::process::exit(2);
     };
@@ -344,6 +348,7 @@ fn cell_name(args: &Args) -> String {
     let Cell { loss_pct, bursty } = args.cell;
     match args.kind {
         Kind::Mailbox => "internet-basic".to_string(),
+        Kind::MailboxTcp => "internet-tcp".to_string(),
         Kind::Capped => "capped".to_string(),
         Kind::Lossy => format!(
             "loss={loss_pct}% model={}",
@@ -362,7 +367,7 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
     }
     let (n, base, cell) = (args.conversations, args.base_seed, args.cell);
     let kind = args.kind;
-    let mailbox = kind == Kind::Mailbox;
+    let mailbox = matches!(kind, Kind::Mailbox | Kind::MailboxTcp);
     let capped = kind == Kind::Capped;
     let Cell { loss_pct, bursty } = cell;
     let (mut sent, mut delivered, mut reboots, mut power, mut refused) =
@@ -384,6 +389,8 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
     // U11-STRICT: the never-read cases, and whether any other violation.
     let mut cases: Vec<UnreadCase> = Vec::new();
     let mut other = false;
+    // Cell `internet-tcp`: bytes the relay's sockets carried, all scanned.
+    let mut wire_bytes = 0u64;
     let start = Instant::now();
     for i in 0..n {
         let seed = base.wrapping_add(i);
@@ -392,11 +399,14 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
         } else {
             generate(seed, cell)
         };
-        let outcome = if mailbox {
+        let outcome = if kind == Kind::MailboxTcp {
+            run_carrier(&scenario, false, Carrier::MailboxTcp)
+        } else if mailbox {
             run_carrier(&scenario, false, Carrier::Mailbox)
         } else {
             run(&scenario, false)
         };
+        wire_bytes += outcome.wire_scanned;
         let (found, other_here) = unread_cases(seed, &outcome.violations);
         cases.extend(found);
         other |= other_here;
@@ -503,6 +513,11 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
         out!(
             "cell {name}: {n} conversations (seeds {base}..{}), {sent} messages sent, {delivered} delivered, {reboots} reboots ({power} injected power losses), {refused} sends refused ({k09} of them K-09), {on_link} conversations completed the exchange over the pairing link, {parted} parted early (exchange by carrier), {failing} conversations with violations{held_note}",
             base.wrapping_add(n),
+        );
+    }
+    if kind == Kind::MailboxTcp {
+        out!(
+            "  socket: {wire_bytes} bytes read and written by the relay's sockets, all inside the pinned link, scanned for every queue's recv_cap and send_cap (a find is a violation)"
         );
     }
     if mailbox {

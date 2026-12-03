@@ -16,8 +16,10 @@ use crate::control::{
     self, read_addr, read_descriptor, state_digest, write_addr, Addr, ControlError, ControlMessage,
     Descriptor, MailboxState, NO_UPPER_BOUND, SUITE,
 };
-use crate::transport::Transport;
+use crate::link::{open_relay_link, LinkError, RelayDialer};
+use crate::transport::{Transport, TransportError};
 use crate::wire::{self, CreateFields, Malformed, Reader, Response};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cairn_primitives::SecretBytes;
 use zeroize::Zeroize;
@@ -133,6 +135,91 @@ pub enum MbxError {
     CreateAbandoned,
     /// The frame cannot be sealed (too short, or a primitive refused).
     Frame,
+    /// Q-11 (draft 5.1, 8.3): no pin is configured for the relay: no CREATE
+    /// was sent, nothing was committed. Shown as [`NO_PIN_SHOWN`].
+    NoPin,
+}
+
+/// What the user is shown for Q-11 (draft 8.3, row Q-11).
+pub const NO_PIN_SHOWN: &str = "the mailbox's key is not set";
+
+impl MbxError {
+    /// The text the user is shown for this error, where the draft gives one.
+    #[must_use]
+    pub fn shown(self) -> Option<&'static str> {
+        match self {
+            MbxError::NoPin => Some(NO_PIN_SHOWN),
+            _ => None,
+        }
+    }
+}
+
+/// Where the layer's requests go: one transport per queue operation batch
+/// (draft 5.4), opened for a relay address and pin.
+trait Links {
+    /// The pin a CREATE at `addr` goes out under, or why none is sent: the
+    /// queue's stored pin, which the linked path also requires to be this
+    /// node's configured pin for `addr` (Q-11).
+    fn create_pin(&self, addr: &Addr, stored: &[u8; 32]) -> Result<[u8; 32], MbxError>;
+    /// A transport for one batch of requests to the relay at `addr`.
+    fn batch<'b>(
+        &'b mut self,
+        addr: &Addr,
+        pin: &[u8; 32],
+    ) -> Result<Box<dyn Transport + 'b>, MbxError>;
+}
+
+/// The caller's transport for every batch (the layer's original API, kept
+/// for the in-process tests; it carries no link of its own).
+struct Plain<'t, 'u>(&'t mut (dyn Transport + 'u));
+
+struct Reborrow<'t, 'u>(&'t mut (dyn Transport + 'u));
+
+impl Transport for Reborrow<'_, '_> {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
+        self.0.exchange(request)
+    }
+}
+
+impl Links for Plain<'_, '_> {
+    fn create_pin(&self, _addr: &Addr, stored: &[u8; 32]) -> Result<[u8; 32], MbxError> {
+        Ok(*stored)
+    }
+    fn batch<'b>(
+        &'b mut self,
+        _addr: &Addr,
+        _pin: &[u8; 32],
+    ) -> Result<Box<dyn Transport + 'b>, MbxError> {
+        Ok(Box::new(Reborrow(&mut *self.0)))
+    }
+}
+
+/// A fresh link per batch, opened with the pin (draft 5.4).
+struct Dialed<'d> {
+    dialer: &'d mut dyn RelayDialer,
+    draw: &'d mut dyn Draw32,
+}
+
+impl Links for Dialed<'_> {
+    fn create_pin(&self, addr: &Addr, stored: &[u8; 32]) -> Result<[u8; 32], MbxError> {
+        match self.dialer.configured_pin(addr) {
+            None => Err(MbxError::NoPin),
+            Some(pin) if pin == *stored => Ok(pin),
+            // The configuration changed since the queue was begun.
+            Some(_) => Err(MbxError::Config),
+        }
+    }
+    fn batch<'b>(
+        &'b mut self,
+        addr: &Addr,
+        pin: &[u8; 32],
+    ) -> Result<Box<dyn Transport + 'b>, MbxError> {
+        match open_relay_link(self.dialer, addr, Some(pin), self.draw) {
+            Ok(link) => Ok(Box::new(link)),
+            Err(LinkError::Q11) => Err(MbxError::NoPin),
+            Err(_) => Err(MbxError::Link),
+        }
+    }
 }
 
 impl From<ClientError> for MbxError {
@@ -735,7 +822,41 @@ impl Mailbox {
         link: &mut dyn Transport,
         now: u32,
     ) -> Result<(), MbxError> {
+        self.create_queue_via(region, &mut Plain(link), now)
+    }
+
+    /// [`Mailbox::create_queue`] through a link opened with this node's
+    /// configured pin for the queue's relay (draft 5.1, 5.4). With no
+    /// configured pin, `NoPin` (Q-11): nothing is dialed, sent or committed.
+    ///
+    /// # Errors
+    /// As [`Mailbox::create_queue`], and `NoPin`; `Config` when the configured
+    /// pin is not the one the queue was begun with; `Link` when the link does
+    /// not open.
+    pub fn create_queue_linked(
+        &mut self,
+        region: &mut dyn Region,
+        dialer: &mut dyn RelayDialer,
+        draw: &mut dyn Draw32,
+        now: u32,
+    ) -> Result<(), MbxError> {
+        self.create_queue_via(region, &mut Dialed { dialer, draw }, now)
+    }
+
+    fn create_queue_via(
+        &mut self,
+        region: &mut dyn Region,
+        links: &mut dyn Links,
+        now: u32,
+    ) -> Result<(), MbxError> {
         let index = self.creating().ok_or(MbxError::NoCreating)?;
+        let (addr, pin) = {
+            let q = self.rec.queues.get(index).ok_or(MbxError::NoCreating)?;
+            (
+                q.addr.clone(),
+                links.create_pin(&q.addr, &q.relay_key_hash)?,
+            )
+        };
         if !self.create_fresh {
             let attempts = self.rec.queues.get(index).map_or(0, |q| q.create_attempts);
             if attempts >= CREATE_ATTEMPTS_MAX {
@@ -763,7 +884,10 @@ impl Mailbox {
             token: q.token.clone(),
         })
         .ok_or(MbxError::Config)?;
-        let answer = link.exchange(&request);
+        let answer = match links.batch(&addr, &pin) {
+            Ok(mut link) => link.exchange(&request).map_err(|_| MbxError::Link),
+            Err(e) => Err(e),
+        };
         request.zeroize();
         let retry = |this: &mut Mailbox, region: &mut dyn Region, e: MbxError| {
             if attempts >= CREATE_ATTEMPTS_MAX {
@@ -772,8 +896,10 @@ impl Mailbox {
             }
             Err(e)
         };
-        let Ok(answer) = answer else {
-            return retry(self, region, MbxError::Link);
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(MbxError::NoPin) => return Err(MbxError::NoPin),
+            Err(_) => return retry(self, region, MbxError::Link),
         };
         match wire::parse_response(&answer, requested.0) {
             Ok(Response::Created {
@@ -868,6 +994,43 @@ impl Mailbox {
         core: &mut dyn CoreSink,
         now: u32,
     ) -> Result<PollReport, MbxError> {
+        self.poll_via(region, &mut Plain(link), core, now)
+    }
+
+    /// [`Mailbox::poll`] with one link per queue batch (draft 5.4), each
+    /// opened with the pin the queue was created under. A queue whose link
+    /// does not open is listed in `PollReport::failed` like a failed cycle.
+    ///
+    /// # Errors
+    /// As [`Mailbox::poll`].
+    pub fn poll_linked(
+        &mut self,
+        region: &mut dyn Region,
+        dialer: &mut dyn RelayDialer,
+        draw: &mut dyn Draw32,
+        core: &mut dyn CoreSink,
+        now: u32,
+    ) -> Result<PollReport, MbxError> {
+        self.poll_via(region, &mut Dialed { dialer, draw }, core, now)
+    }
+
+    /// Where queue `recv_id`'s relay is and its pin.
+    fn relay_of(&self, recv_id: &[u8; 16]) -> Result<(Addr, [u8; 32]), MbxError> {
+        self.rec
+            .queues
+            .iter()
+            .find(|q| q.recv_id == *recv_id && q.state != QueueState::Creating)
+            .map(|q| (q.addr.clone(), q.relay_key_hash))
+            .ok_or(MbxError::Unreadable)
+    }
+
+    fn poll_via(
+        &mut self,
+        region: &mut dyn Region,
+        links: &mut dyn Links,
+        core: &mut dyn CoreSink,
+        now: u32,
+    ) -> Result<PollReport, MbxError> {
         let mut report = PollReport::default();
         let fetched: Vec<([u8; 16], QueueState)> = self
             .rec
@@ -883,18 +1046,23 @@ impl Mailbox {
             .collect();
         let attempted = fetched.len();
         for (recv_id, state) in fetched {
+            let (addr, pin) = self.relay_of(&recv_id)?;
             let client = self
                 .clients
                 .iter_mut()
                 .find(|c| c.recv_id() == recv_id)
                 .ok_or(MbxError::Unreadable)?;
-            let cycle = match client.poll(link, core) {
+            let polled = match links.batch(&addr, &pin) {
+                Ok(mut link) => client.poll(&mut *link, core).map_err(MbxError::from),
+                Err(e) => Err(e),
+            };
+            let cycle = match polled {
                 Ok(cycle) => cycle,
                 Err(error) => {
                     report.failed.push(QueueFailure {
                         recv_id,
                         state,
-                        error: error.into(),
+                        error,
                     });
                     continue;
                 }
@@ -944,7 +1112,10 @@ impl Mailbox {
             if !acknowledged && now < since.saturating_add(OVERLAP_BOUND_S) {
                 continue;
             }
-            self.client(&recv_id)?.close(link)?;
+            let (addr, pin) = self.relay_of(&recv_id)?;
+            let mut link = links.batch(&addr, &pin)?;
+            self.client(&recv_id)?.close(&mut *link)?;
+            drop(link);
             self.set_state(region, &recv_id, QueueState::Closing)?;
         }
         // Step 6: DESTROY, then erase the queue and its secrets (M7).
@@ -956,7 +1127,10 @@ impl Mailbox {
             .map(|q| q.recv_id)
             .collect();
         for recv_id in destroying {
-            self.client(&recv_id)?.destroy(link)?;
+            let (addr, pin) = self.relay_of(&recv_id)?;
+            let mut link = links.batch(&addr, &pin)?;
+            self.client(&recv_id)?.destroy(&mut *link)?;
+            drop(link);
             let mut next = self.rec.duplicate()?;
             next.queues.retain(|q| q.recv_id != recv_id);
             self.commit(region, next)?;
@@ -1030,6 +1204,26 @@ impl Mailbox {
         frame: &[u8],
         now: u32,
     ) -> Result<Put, MbxError> {
+        self.put_via(&mut Plain(link), frame, now)
+    }
+
+    /// [`Mailbox::put`] through a link opened with the pin of the peer's
+    /// DESCRIPTOR (draft 5.1: a sender takes the pin from the DESCRIPTOR),
+    /// one link per put (draft 5.4).
+    ///
+    /// # Errors
+    /// As [`Mailbox::put`]; `Link` also when the link does not open.
+    pub fn put_linked(
+        &mut self,
+        dialer: &mut dyn RelayDialer,
+        draw: &mut dyn Draw32,
+        frame: &[u8],
+        now: u32,
+    ) -> Result<Put, MbxError> {
+        self.put_via(&mut Dialed { dialer, draw }, frame, now)
+    }
+
+    fn put_via(&mut self, links: &mut dyn Links, frame: &[u8], now: u32) -> Result<Put, MbxError> {
         let Some(MailboxState::Descriptor(d)) = &self.rec.peer_state else {
             return Ok(Put::Wait(Wait::NoDescriptor));
         };
@@ -1044,7 +1238,11 @@ impl Mailbox {
             send_id: d.send_id,
             cell_len: d.cell_len,
         };
-        match put_frame(link, &shape, &keys, frame) {
+        let outcome = match links.batch(&d.addr, &d.relay_key_hash) {
+            Ok(mut link) => put_frame(&mut *link, &shape, &keys, frame),
+            Err(_) => Err(PutError::Link),
+        };
+        match outcome {
             Ok(PutOutcome::Stored { dup }) => Ok(Put::Stored { dup }),
             Ok(PutOutcome::NoQueue) => {
                 self.peer_unusable = true;

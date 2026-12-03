@@ -21,6 +21,7 @@ use cairn_primitives::SecretBytes;
 use cairn_primitives::{aead, hash, hkdf_expand_sha256, hmac_sha256, hmac_sha256_verify};
 use zeroize::Zeroize;
 
+use crate::control::Addr;
 use crate::layer::Draw32;
 use crate::transport::{Transport, TransportError};
 use crate::wire;
@@ -668,4 +669,125 @@ impl Transport for SecureLink<'_> {
         self.request_expecting(request, max_answer_len(request))
             .map_err(|_| TransportError::Lost)
     }
+}
+
+impl<T: ByteStream + ?Sized> ByteStream for Box<T> {
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), StreamError> {
+        (**self).write_all(bytes)
+    }
+    fn read_exact(&mut self, out: &mut [u8]) -> Result<(), StreamError> {
+        (**self).read_exact(out)
+    }
+}
+
+/// A link that owns its stream (draft 5.4: one link per queue operation
+/// batch; dropping it closes the stream and wipes the keys).
+pub struct OwnedLink<S: ByteStream> {
+    stream: S,
+    state: LinkState,
+}
+
+impl<S: ByteStream> OwnedLink<S> {
+    /// As [`SecureLink::open`], on a stream this link then owns.
+    ///
+    /// # Errors
+    /// As [`SecureLink::open`].
+    pub fn open(
+        mut stream: S,
+        pin: Option<&[u8; 32]>,
+        relay_ek: &[u8; PK_LEN],
+        draw: &mut dyn Draw32,
+    ) -> Result<OwnedLink<S>, LinkError> {
+        let keys = handshake(&mut stream, pin, relay_ek, draw)?;
+        Ok(OwnedLink {
+            stream,
+            state: LinkState::new(keys),
+        })
+    }
+
+    /// As [`SecureLink::request`].
+    ///
+    /// # Errors
+    /// As [`SecureLink::request`].
+    pub fn request(&mut self, request: &[u8]) -> Result<Vec<u8>, LinkError> {
+        self.state
+            .request(&mut self.stream, request, STREAM_MAX - RECORD_OVERHEAD)
+    }
+
+    /// As [`SecureLink::request_expecting`].
+    ///
+    /// # Errors
+    /// As [`SecureLink::request`].
+    pub fn request_expecting(
+        &mut self,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, LinkError> {
+        self.state.request(&mut self.stream, request, max_answer)
+    }
+
+    /// True once any error closed the link.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.state.is_closed()
+    }
+}
+
+/// The queue transport over an owned link, bounded as for [`SecureLink`].
+impl<S: ByteStream> Transport for OwnedLink<S> {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
+        self.request_expecting(request, max_answer_len(request))
+            .map_err(|_| TransportError::Lost)
+    }
+}
+
+/// How the mailbox layer reaches a relay (draft 5.1, 5.4). It owns no socket
+/// policy of its own: the host supplies the streams and the configured pins.
+pub trait RelayDialer {
+    /// The pin this node's own configuration holds for the relay at `addr`
+    /// (draft 5.1, S1D-17: entered or scanned out of band); `None` when none
+    /// is configured. Never learned by KEY_REQUEST.
+    fn configured_pin(&self, addr: &Addr) -> Option<[u8; 32]>;
+    /// A fresh reliable, ordered byte stream to the relay at `addr`, or `None`.
+    fn dial(&mut self, addr: &Addr) -> Option<Box<dyn ByteStream>>;
+    /// A `relay_ek` kept from an earlier KEY that hashed to `pin` (draft 5.1:
+    /// the client "may keep it"). Checked against the pin again before use.
+    fn cached_key(&self, _pin: &[u8; 32]) -> Option<[u8; PK_LEN]> {
+        None
+    }
+    /// Keeps `relay_ek`, which hashed to `pin`.
+    fn keep_key(&mut self, _pin: &[u8; 32], _relay_ek: &[u8; PK_LEN]) {}
+}
+
+/// Opens one link to the relay at `addr` with `pin` (draft 5.4: one link per
+/// queue operation batch). With no pin nothing is dialed (Q-11). The relay's
+/// key comes from the dialer's cache if it still hashes to the pin, or from
+/// KEY_REQUEST on its own stream (the relay closes that stream after KEY);
+/// the link is then opened on a second stream.
+///
+/// # Errors
+/// `Q11` (nothing dialed), `Stream` (no stream), and the errors of
+/// [`fetch_relay_key`] and [`SecureLink::open`].
+pub fn open_relay_link(
+    dialer: &mut dyn RelayDialer,
+    addr: &Addr,
+    pin: Option<&[u8; 32]>,
+    draw: &mut dyn Draw32,
+) -> Result<OwnedLink<Box<dyn ByteStream>>, LinkError> {
+    let pin = pin.ok_or(LinkError::Q11)?;
+    let relay_ek = match dialer
+        .cached_key(pin)
+        .filter(|ek| relay_key_hash(ek) == *pin)
+    {
+        Some(ek) => ek,
+        None => {
+            let mut key_stream = dialer.dial(addr).ok_or(LinkError::Stream)?;
+            let ek = fetch_relay_key(&mut *key_stream, pin)?;
+            drop(key_stream);
+            dialer.keep_key(pin, &ek);
+            ek
+        }
+    };
+    let stream = dialer.dial(addr).ok_or(LinkError::Stream)?;
+    OwnedLink::open(stream, Some(pin), &relay_ek, draw)
 }

@@ -1,30 +1,42 @@
-//! The loopback transport of plan unit S1-U9: `std::net` only, bound to
-//! 127.0.0.1, for a two-process demonstration and the loopback tests.
+//! The loopback transport of plan unit S1-U9, carrying the link of plan unit
+//! S1-U4 (review finding N-3): `std::net` only, bound to 127.0.0.1, for a
+//! two-process demonstration, the loopback tests and the acceptance cell
+//! `internet-tcp`.
 //!
-//! **Experimental; AI-written, no human review. Requests travel in the clear
-//! until S1-U4 (the link) lands.** Nothing here is a network transport: the
-//! address is the constant [`LOOPBACK`], never configuration or input. Host
-//! only.
+//! **Experimental; AI-written, no human review.** Every request travels inside
+//! a link opened with the relay's pin (draft
+//! `docs/spec-drafts/v0.4/internet-slice.md` section 5): the server runs one
+//! [`LinkServer`] per connection, and the TCP byte stream is the link's
+//! stream (its message is the frame below). Nothing here is a network
+//! transport: the address is the constant [`LOOPBACK`], never configuration
+//! or input. Host only.
 //!
-//! Wire format: one frame is a `u32` big-endian length then that many bytes.
-//! The largest frame is [`MAX_FRAME`], the draft's record limit (2^20 bytes,
-//! `docs/spec-drafts/v0.4/internet-slice.md` section 4.4), which bounds every
-//! request and every response; a longer length is refused and the connection
-//! closed. One request frame gets one response frame.
+//! Wire format: one frame is a `u32` big-endian length then that many bytes,
+//! the link stream message of draft 5.3. The largest frame is [`MAX_FRAME`],
+//! the draft's limit of 2^20 bytes; a longer length is refused and the
+//! connection closed.
 
 use crate::link::SharedRelay;
-use cairn_mailbox::{Transport, TransportError};
+use crate::server::{LinkServer, RelayKey};
+use cairn_mailbox::control::Addr;
+use cairn_mailbox::layer::Draw32;
+use cairn_mailbox::link::{max_answer_len, STREAM_MAX};
+use cairn_mailbox::{
+    fetch_relay_key, ByteStream, LinkError, OwnedLink, RelayDialer, StreamError, Transport,
+    TransportError,
+};
+use cairn_primitives::xwing::PK_LEN;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// The only address this module ever binds or connects to.
 pub const LOOPBACK: Ipv4Addr = Ipv4Addr::LOCALHOST;
-/// The draft's record limit: the largest request or response frame.
-pub const MAX_FRAME: usize = 1 << 20;
+/// The draft's stream message limit: the largest frame.
+pub const MAX_FRAME: usize = STREAM_MAX;
 /// The client's default read and write timeout.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -89,46 +101,199 @@ pub fn read_frame<R: Read>(r: &mut R) -> Result<Vec<u8>, FrameError> {
     Ok(body)
 }
 
-/// The client side: one connection to 127.0.0.1 per exchange.
+/// One TCP connection to 127.0.0.1 as a link byte stream. Short reads and
+/// writes, and `Interrupted`, are continued by `std`; a timeout or an end is
+/// `Closed`.
+pub struct TcpByteStream(TcpStream);
+
+impl TcpByteStream {
+    /// Connects to 127.0.0.1:`port` with `timeout` for the connect, each read
+    /// and each write.
+    ///
+    /// # Errors
+    /// The connect or a socket option failed.
+    pub fn connect(port: u16, timeout: Duration) -> std::io::Result<TcpByteStream> {
+        let addr = SocketAddr::from((LOOPBACK, port));
+        let s = TcpStream::connect_timeout(&addr, timeout)?;
+        s.set_read_timeout(Some(timeout))?;
+        s.set_write_timeout(Some(timeout))?;
+        s.set_nodelay(true)?;
+        Ok(TcpByteStream(s))
+    }
+}
+
+impl ByteStream for TcpByteStream {
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), StreamError> {
+        self.0.write_all(bytes).map_err(|_| StreamError::Closed)
+    }
+    fn read_exact(&mut self, out: &mut [u8]) -> Result<(), StreamError> {
+        self.0.read_exact(out).map_err(|_| StreamError::Closed)
+    }
+}
+
+/// The mailbox layer's way to the loopback relay: every dial goes to
+/// 127.0.0.1 on this dialer's port, whatever the address says (the address
+/// only selects the configured pin). Pins are this node's own configuration
+/// (draft 5.1); a relay key fetched by KEY_REQUEST is kept per pin.
+pub struct TcpDialer {
+    port: u16,
+    timeout: Duration,
+    pins: Vec<(Addr, [u8; 32])>,
+    keys: Vec<([u8; 32], [u8; PK_LEN])>,
+    dials: u64,
+}
+
+impl TcpDialer {
+    /// No pin configured.
+    #[must_use]
+    pub fn new(port: u16) -> TcpDialer {
+        TcpDialer {
+            port,
+            timeout: DEFAULT_TIMEOUT,
+            pins: Vec::new(),
+            keys: Vec::new(),
+            dials: 0,
+        }
+    }
+
+    /// Configures `pin` for the relay at `addr`.
+    #[must_use]
+    pub fn with_pin(mut self, addr: Addr, pin: [u8; 32]) -> TcpDialer {
+        self.pins.retain(|(a, _)| *a != addr);
+        self.pins.push((addr, pin));
+        self
+    }
+
+    /// How many streams this dialer opened (a test observable).
+    #[must_use]
+    pub fn dials(&self) -> u64 {
+        self.dials
+    }
+}
+
+impl RelayDialer for TcpDialer {
+    fn configured_pin(&self, addr: &Addr) -> Option<[u8; 32]> {
+        self.pins.iter().find(|(a, _)| a == addr).map(|(_, p)| *p)
+    }
+    fn dial(&mut self, _addr: &Addr) -> Option<Box<dyn ByteStream>> {
+        self.dials += 1;
+        let s = TcpByteStream::connect(self.port, self.timeout).ok()?;
+        Some(Box::new(s))
+    }
+    fn cached_key(&self, pin: &[u8; 32]) -> Option<[u8; PK_LEN]> {
+        self.keys.iter().find(|(p, _)| p == pin).map(|(_, k)| *k)
+    }
+    fn keep_key(&mut self, pin: &[u8; 32], relay_ek: &[u8; PK_LEN]) {
+        if self.cached_key(pin).is_none() {
+            self.keys.push((*pin, *relay_ek));
+        }
+    }
+}
+
+/// A queue transport to the loopback relay over one link at a time: opened
+/// at the first request with the pin (KEY_REQUEST on its own connection the
+/// first time, then HELLO on a second), kept for the requests that follow
+/// (draft 5.4: one link per queue operation batch; use one transport per
+/// queue), and dropped at any error, so the next request opens a new link.
+/// With no pin nothing is sent (Q-11).
 pub struct TcpTransport {
     port: u16,
     timeout: Duration,
+    pin: Option<[u8; 32]>,
+    draw: Box<dyn Draw32 + Send>,
+    relay_ek: Option<[u8; PK_LEN]>,
+    link: Option<OwnedLink<TcpByteStream>>,
+    last_error: Option<LinkError>,
 }
 
 impl TcpTransport {
+    /// `pin`: the relay's pin (a recipient's own configuration, or a
+    /// DESCRIPTOR's); `draw`: the node's checked source for the link's draws.
     #[must_use]
-    pub fn new(port: u16) -> Self {
-        Self::with_timeout(port, DEFAULT_TIMEOUT)
+    pub fn new(port: u16, pin: Option<[u8; 32]>, draw: Box<dyn Draw32 + Send>) -> TcpTransport {
+        Self::with_timeout(port, pin, draw, DEFAULT_TIMEOUT)
     }
 
     #[must_use]
-    pub fn with_timeout(port: u16, timeout: Duration) -> Self {
-        TcpTransport { port, timeout }
+    pub fn with_timeout(
+        port: u16,
+        pin: Option<[u8; 32]>,
+        draw: Box<dyn Draw32 + Send>,
+        timeout: Duration,
+    ) -> TcpTransport {
+        TcpTransport {
+            port,
+            timeout,
+            pin,
+            draw,
+            relay_ek: None,
+            link: None,
+            last_error: None,
+        }
     }
 
-    fn try_exchange(&self, request: &[u8]) -> Result<Vec<u8>, FrameError> {
-        let addr = SocketAddr::from((LOOPBACK, self.port));
-        let mut s = TcpStream::connect_timeout(&addr, self.timeout).map_err(|_| FrameError::Io)?;
-        s.set_read_timeout(Some(self.timeout))
-            .map_err(|_| FrameError::Io)?;
-        s.set_write_timeout(Some(self.timeout))
-            .map_err(|_| FrameError::Io)?;
-        write_frame(&mut s, request)?;
-        read_frame(&mut s)
+    /// Why the last request failed, if it did.
+    #[must_use]
+    pub fn last_error(&self) -> Option<LinkError> {
+        self.last_error
+    }
+
+    fn connect(&self) -> Result<TcpByteStream, LinkError> {
+        TcpByteStream::connect(self.port, self.timeout).map_err(|_| LinkError::Stream)
+    }
+
+    fn open(&mut self) -> Result<OwnedLink<TcpByteStream>, LinkError> {
+        let pin = self.pin.ok_or(LinkError::Q11)?;
+        let relay_ek = match self.relay_ek {
+            Some(ek) => ek,
+            None => {
+                let mut key_stream = self.connect()?;
+                let ek = fetch_relay_key(&mut key_stream, &pin)?;
+                self.relay_ek = Some(ek);
+                ek
+            }
+        };
+        let stream = self.connect()?;
+        OwnedLink::open(stream, Some(&pin), &relay_ek, &mut *self.draw)
+    }
+
+    fn try_exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, LinkError> {
+        let mut link = match self.link.take() {
+            Some(link) if !link.is_closed() => link,
+            _ => self.open()?,
+        };
+        let answer = link.request_expecting(request, max_answer_len(request))?;
+        self.link = Some(link);
+        Ok(answer)
     }
 }
 
 impl Transport for TcpTransport {
-    /// Any IO error, timeout, closed socket or bad length is `Lost`; only a
-    /// whole response frame is returned.
+    /// Any IO error, timeout, closed socket, link failure or bad length is
+    /// `Lost`; only an authenticated answer is returned.
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
-        self.try_exchange(request).map_err(|_| TransportError::Lost)
+        match self.try_exchange(request) {
+            Ok(answer) => {
+                self.last_error = None;
+                Ok(answer)
+            }
+            Err(e) => {
+                self.link = None;
+                self.last_error = Some(e);
+                Err(TransportError::Lost)
+            }
+        }
     }
 }
+
+/// Makes the relay's source for each connection's link (`ct_e`'s
+/// randomness): the host supplies it.
+pub type DrawFactory = Arc<dyn Fn() -> Box<dyn Draw32 + Send> + Send + Sync>;
 
 /// A running loopback server. Dropping it stops it.
 pub struct LoopbackServer {
     port: u16,
+    key: Arc<RelayKey>,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
 }
@@ -138,6 +303,12 @@ impl LoopbackServer {
     #[must_use]
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The relay's key; its `key_hash` is the pin clients configure.
+    #[must_use]
+    pub fn relay_key(&self) -> &RelayKey {
+        &self.key
     }
 
     /// Stops accepting and waits for the accept thread; the listener closes.
@@ -155,20 +326,52 @@ impl Drop for LoopbackServer {
     }
 }
 
-/// Binds 127.0.0.1:`port` (0 picks one) and answers each request frame with
-/// `relay.handle`, one response frame per request, on the same connection.
-/// A relay that answers nothing (a crash) closes the connection with no
-/// response; a bad or oversize frame closes it too. The relay's logic is not
-/// changed.
+/// Binds 127.0.0.1:`port` (0 picks one) and runs one link server per
+/// connection, handing each opened request to `relay`. A relay that answers
+/// nothing (a crash), any link close, or an idle read past the timeout
+/// closes the connection with no answer. The relay's logic is not changed.
 ///
 /// # Errors
 /// The bind or the thread start failed.
-pub fn serve_loopback(relay: SharedRelay, port: u16) -> std::io::Result<LoopbackServer> {
+pub fn serve_loopback(
+    relay: SharedRelay,
+    key: Arc<RelayKey>,
+    draws: DrawFactory,
+    port: u16,
+) -> std::io::Result<LoopbackServer> {
+    serve(relay, key, draws, port, None)
+}
+
+/// As [`serve_loopback`], appending every byte the server's sockets read and
+/// wrote to `tap` (tests: what crossed the socket).
+///
+/// # Errors
+/// As [`serve_loopback`].
+pub fn serve_loopback_with_tap(
+    relay: SharedRelay,
+    key: Arc<RelayKey>,
+    draws: DrawFactory,
+    port: u16,
+    tap: Arc<Mutex<Vec<u8>>>,
+) -> std::io::Result<LoopbackServer> {
+    serve(relay, key, draws, port, Some(tap))
+}
+
+type Tap = Option<Arc<Mutex<Vec<u8>>>>;
+
+fn serve(
+    relay: SharedRelay,
+    key: Arc<RelayKey>,
+    draws: DrawFactory,
+    port: u16,
+    tap: Tap,
+) -> std::io::Result<LoopbackServer> {
     let listener = TcpListener::bind((LOOPBACK, port))?;
     let port = listener.local_addr()?.port();
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
+    let server_key = key.clone();
     let accept = std::thread::Builder::new()
         .name("cairn-relay-loopback".into())
         .spawn(move || {
@@ -177,12 +380,14 @@ pub fn serve_loopback(relay: SharedRelay, port: u16) -> std::io::Result<Loopback
                     Ok((stream, _)) => {
                         let relay = relay.clone();
                         let flag = flag.clone();
+                        let link = LinkServer::with_draws(server_key.clone(), draws());
+                        let tap = tap.clone();
                         let _ = std::thread::Builder::new()
                             .name("cairn-relay-conn".into())
-                            .spawn(move || serve_connection(stream, &relay, &flag));
+                            .spawn(move || serve_connection(stream, link, &relay, &flag, &tap));
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(5));
+                        std::thread::sleep(Duration::from_millis(1));
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(5)),
                 }
@@ -190,32 +395,66 @@ pub fn serve_loopback(relay: SharedRelay, port: u16) -> std::io::Result<Loopback
         })?;
     Ok(LoopbackServer {
         port,
+        key,
         stop,
         accept: Some(accept),
     })
 }
 
-fn serve_connection(mut stream: TcpStream, relay: &SharedRelay, stop: &AtomicBool) {
+/// The most bytes read from the socket at once; the link server buffers at
+/// most one message and its header on top.
+const READ_CHUNK: usize = 16 * 1024;
+
+fn note(tap: &Tap, bytes: &[u8]) {
+    if let Some(tap) = tap {
+        if let Ok(mut t) = tap.lock() {
+            t.extend_from_slice(bytes);
+        }
+    }
+}
+
+fn serve_connection(
+    mut stream: TcpStream,
+    mut link: LinkServer,
+    relay: &SharedRelay,
+    stop: &AtomicBool,
+    tap: &Tap,
+) {
     if stream.set_nonblocking(false).is_err()
         || stream.set_read_timeout(Some(DEFAULT_TIMEOUT)).is_err()
         || stream.set_write_timeout(Some(DEFAULT_TIMEOUT)).is_err()
+        || stream.set_nodelay(true).is_err()
     {
         return;
     }
+    let mut buf = vec![0u8; READ_CHUNK];
     while !stop.load(Ordering::SeqCst) {
-        let Ok(request) = read_frame(&mut stream) else {
-            return;
+        let n = match stream.read(&mut buf) {
+            Ok(0) => return,
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return,
         };
+        let Some(input) = buf.get(..n) else { return };
+        note(tap, input);
         let answer = {
             let Ok(mut relay) = relay.lock() else {
                 return;
             };
-            relay.handle(&request)
+            link.on_bytes(input, &mut *relay)
         };
+        // A close shows to the client as a connection that ends.
         let Ok(answer) = answer else {
             return;
         };
-        if write_frame(&mut stream, &answer).is_err() {
+        if !answer.is_empty() {
+            note(tap, &answer);
+            if stream.write_all(&answer).is_err() {
+                return;
+            }
+        }
+        if link.is_closed() {
+            // After KEY: the relay closes the stream (draft 5.2).
             return;
         }
     }

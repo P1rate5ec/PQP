@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use cairn_mailbox::layer::Draw32;
 use cairn_mailbox::link::{
     hello_r_message, key_message, open_record, relay_key_hash, seal_record, LinkKeys, LinkRoot,
     Transcript, COUNTER_LIMIT, HELLO_CTS_AT, HELLO_EPK_AT, HELLO_LEN, HELLO_PIN_AT,
@@ -111,11 +112,36 @@ enum Phase {
     Closed,
 }
 
+/// Where a relay draws `ct_e`'s encapsulation randomness from: an
+/// [`Entropy`] (the oracle's fixtures), or 32-byte draws (the loopback server,
+/// whose host supplies them; two draws make the 64 bytes).
+enum Source {
+    Entropy(Box<dyn Entropy + Send>),
+    Draws(Box<dyn Draw32 + Send>),
+}
+
+impl Source {
+    fn fill(&mut self, out: &mut [u8; xwing::ENCAPS_SEED_LEN]) -> Result<(), ()> {
+        match self {
+            Source::Entropy(e) => e.fill(out).map_err(|_| ()),
+            Source::Draws(d) => {
+                for piece in out.chunks_mut(32) {
+                    let draw = d.draw32().ok_or(())?;
+                    piece.copy_from_slice(draw.expose().get(..piece.len()).ok_or(())?);
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+const _: () = assert!(xwing::ENCAPS_SEED_LEN.is_multiple_of(32));
+
 /// One link's server side, sans-I/O: it is given the bytes the client sent and
 /// returns the bytes to send back.
 pub struct LinkServer {
     key: Arc<RelayKey>,
-    entropy: Box<dyn Entropy + Send>,
+    entropy: Source,
     phase: Phase,
     /// Bytes received and not yet a whole stream message.
     buf: Vec<u8>,
@@ -130,6 +156,17 @@ impl LinkServer {
     /// `entropy` is the relay's own source, for `ct_e`'s encapsulation randomness.
     #[must_use]
     pub fn new(key: Arc<RelayKey>, entropy: Box<dyn Entropy + Send>) -> LinkServer {
+        LinkServer::from_source(key, Source::Entropy(entropy))
+    }
+
+    /// As [`LinkServer::new`], with `ct_e`'s randomness taken as two 32-byte
+    /// draws from `draws` (the relay host's source).
+    #[must_use]
+    pub fn with_draws(key: Arc<RelayKey>, draws: Box<dyn Draw32 + Send>) -> LinkServer {
+        LinkServer::from_source(key, Source::Draws(draws))
+    }
+
+    fn from_source(key: Arc<RelayKey>, entropy: Source) -> LinkServer {
         LinkServer {
             key,
             entropy,
