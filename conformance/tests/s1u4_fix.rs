@@ -126,3 +126,85 @@ fn n6_relay_refuses_other_lengths_before_the_handshake_on_the_header() {
         );
     }
 }
+
+// ------------------------------------------------- N-2: the client's allocation
+
+use cairn_mailbox::wire;
+use cairn_mailbox::{LinkError, SecureLink, Transport, TransportError};
+
+/// A client past the handshake whose stream then serves `after`.
+fn with_client<T>(after: &[u8], f: impl FnOnce(&mut SecureLink<'_>, &ScriptStream) -> T) -> T {
+    let k = kat();
+    let mut input = k.hello_r_message.clone();
+    input.extend_from_slice(after);
+    let mut s = ScriptStream::new(input);
+    let view = s.clone();
+    let mut draw = k.script_draw();
+    let mut link =
+        SecureLink::open(&mut s, Some(&k.pin), &k.relay_ek_arr(), &mut draw).expect("open");
+    f(&mut link, &view)
+}
+
+/// N-2: a queue request's answer has a known largest length (CREATED 49 for
+/// PUT, CREATE, DELETE, CLOSE, DESTROY; CELLS at most `10 + max_cells x (8 +
+/// 65535)` for FETCH). An unauthenticated header that claims more is refused
+/// on the header alone: nothing of the body is read, so nothing is allocated
+/// for it, and the link closes.
+#[test]
+fn n2_client_refuses_a_header_above_what_the_request_can_be_answered_with() {
+    let w = wire();
+    let i = Indep(&w);
+    let k = kat();
+    let put = wire::put_request(&[1; 16], &[2; 32], &[3; 212]);
+    let fetch1 = wire::fetch_request(&[1; 16], &[2; 32], 0, 1);
+    for (what, request) in [("PUT", put), ("FETCH of 1", fetch1)] {
+        let mut after = i.header(w.stream_max as u64);
+        after.extend_from_slice(&[0u8; 64]);
+        with_client(&after, |link, view| {
+            assert_eq!(link.exchange(&request), Err(TransportError::Lost), "{what}");
+            assert_eq!(
+                view.asked(),
+                k.hello_r_message.len() + w.len_field,
+                "{what}: closed on the header, nothing of the body read"
+            );
+            assert!(link.is_closed(), "{what}");
+        });
+    }
+}
+
+/// N-2: within the bound, a claimed length is read a piece at a time, so a
+/// header that lies costs only what arrives (here 100 bytes, then the stream
+/// ends): the client never asks for the claimed 2^20 at once.
+#[test]
+fn n2_client_reads_a_claimed_length_a_piece_at_a_time() {
+    let w = wire();
+    let i = Indep(&w);
+    let k = kat();
+    let mut after = i.header(w.stream_max as u64);
+    after.extend_from_slice(&[0u8; 100]);
+    with_client(&after, |link, view| {
+        assert_eq!(link.request(&k.c2r[0].0).err(), Some(LinkError::Stream));
+        let base = k.hello_r_message.len() + w.len_field;
+        assert!(
+            view.asked() - base < 64 * 1024,
+            "asked {} bytes after the header",
+            view.asked() - base
+        );
+        assert!(link.is_closed());
+    });
+}
+
+/// Control for N-2: an answer within the bound is delivered through the
+/// queue transport.
+#[test]
+fn n2_client_delivers_an_answer_within_the_bound() {
+    let w = wire();
+    let i = Indep(&w);
+    let k = kat();
+    let stored = vec![wire::ST_STORED, 0];
+    let after = i.seal_record(&k.k_r2c, 0, &stored);
+    let put = wire::put_request(&[1; 16], &[2; 32], &[3; 212]);
+    with_client(&after, |link, _| {
+        assert_eq!(link.exchange(&put), Ok(stored.clone()));
+    });
+}
