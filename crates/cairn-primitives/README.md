@@ -45,16 +45,16 @@ Each is pinned exactly (`=`) because a primitive's version is a security decisio
 | `aes-gcm-siv` 0.12.1 | RustCrypto's AES-256-GCM-SIV (RFC 8452); nonce-misuse-resistant AEAD for the payload. |
 | `aes` 0.9.4, `polyval` 0.7.3 | Listed directly only to switch on their `zeroize` feature, so the AES key schedule and POLYVAL state that `aes-gcm-siv` builds are wiped on drop (both are already in the tree). |
 | `x25519-dalek` 3.0.0 | The widely used X25519 (RFC 7748) implementation, for the classical half of the hybrid and for plain DH. |
-| `hkdf` 0.13.0 | RustCrypto HKDF (RFC 5869). |
-| `hmac` 0.13.0 | RustCrypto HMAC, for `hmac_sha256`; already in the tree as a dependency of `hkdf`, listed directly so the wrapper does not rely on a transitive crate. |
-| `sha2` 0.11.1 | SHA-256 for HKDF, HMAC and the `CheckedEntropy` repeat check. The specification uses no SHA-512, so nothing here does. |
+| `hkdf` 0.13.0 | RustCrypto HKDF (RFC 5869). It has no `zeroize` feature. Its `Hkdf` holds only a keyed HMAC, whose SHA-256 states the `sha2` feature below wipes on drop; the PRK that `extract` returns is a plain array (this crate copies it into `SecretBytes` and wipes its own copy). |
+| `hmac` 0.13.0 (features `zeroize`) | RustCrypto HMAC, for `hmac_sha256`; already in the tree as a dependency of `hkdf`, listed directly so the wrapper does not rely on a transitive crate. The feature (`digest/zeroize`) wipes `digest`'s buffers and output wrappers on drop; it added no package to `Cargo.lock` (cross-family reviews, Kimi 1 / Grok 3, 2026-12-02). |
+| `sha2` 0.11.1 (features `zeroize`) | SHA-256 for HKDF, HMAC and the `CheckedEntropy` repeat check. The specification uses no SHA-512, so nothing here does. The feature wipes the SHA-256 state on drop, which is where HMAC's keyed inner and outer states live; it added no package to `Cargo.lock`. |
 | `ml-kem` 0.3.4 | RustCrypto ML-KEM (FIPS 203). It performs the FIPS 203 encapsulation-key check itself (`EncapsulationKey::new`, modulus check), so no check is written here. |
 | `x-wing` 0.1.1 | RustCrypto X-Wing (X25519 + ML-KEM-768). It declares itself draft 06; the draft 11 vectors in `tests/vectors/xwing_draft11.json` pass. |
 | `zeroize` 1 | Wipes secrets on drop and wipes buffers on failure. |
 | `subtle` 2 | Constant-time comparison for tags, secrets and the zero-secret check. |
 | `ed25519-dalek` 3.0.0 (features `zeroize`) | Ed25519 verification (RFC 8032) for the identity certificate; BSD-3-Clause; uses the `curve25519-dalek` already in the tree. Gate record: `stages/00_design/output/dependency_gate_signatures.md`. |
 | `ml-dsa` 0.1.2 (features `zeroize`) | RustCrypto ML-DSA (FIPS 204), verification only. |
-| `sha3` 0.12.0 | RustCrypto SHA3-256 for `hash::sha3_256` and the Braid header hash; `libcrux-sha3` failed the advisory gate and has no streaming interface. |
+| `sha3` 0.12.0 (features `zeroize`) | RustCrypto SHA3-256 for `hash::sha3_256` and the Braid header hash; `libcrux-sha3` failed the advisory gate and has no streaming interface. The feature wipes the Keccak state and cursor on drop (`sponge-cursor/zeroize`); `sponge-cursor` and `zeroize` were already in `Cargo.lock`, so no package was added. `tests/zeroize_features.rs` fails if the features are switched off. |
 | `libcrux-ml-kem` 0.0.11 (features `mlkem768`, `incremental`) | The only maintained library with the incremental ML-KEM-768 interface the Braid needs (specification section 10.1; spike `spikes/incremental-mlkem/RESULT.md`). Pre-1.0, no MSRV, an `Error` type that cannot be named downstream; every call site maps its error to `PrimError`. `cargo deny` reports `RUSTSEC-2026-0173` (`proc-macro-error2` unmaintained, a build-time helper of its `hax-lib-macros`): ignored by ID in `deny.toml`, to be re-checked at every version change. |
 | `frodo-kem-rs` 0.9.2, vendored (optional, feature `pairing-frodo`) | FrodoKEM-1344-SHAKE. The `no_std` patch plus the 2026-11-20 safe XOF rewrite live in `vendor/frodo-kem-rs-nostd` (see `vendor/README.md`). The configuration Cairn builds forbids `unsafe`. Never audited, one maintainer. Not a workspace member, so workspace lints, `rustfmt` and `clippy` do not apply to it. |
 | `serde_json`, `hex` (dev only) | Read the vector files in the tests. |
@@ -114,10 +114,17 @@ signatures. Not checked: a fuzzer run, and allocation failure (with `alloc` a fa
 
 Residual limits on wiping, which this crate cannot remove: secrets are zeroized
 where this crate and the libraries it calls do so (`SecretBytes`, the decapsulation
-keys, the AES key schedule, POLYVAL state, the local seed buffers), but values the
-libraries copy internally, values moved by value (a Rust move or `Copy` can leave
-bytes on the stack), HKDF's PRK, and temporary arrays built for encapsulation
-randomness are not guaranteed to be wiped. Zeroization is best-effort against
+keys, the AES key schedule, POLYVAL state, the SHA-256 and SHA3-256 states, HMAC's
+keyed states, the local seed buffers), but values the libraries copy internally,
+values moved by value (a Rust move or `Copy` can leave bytes on the stack), the PRK
+that `hkdf` 0.13 returns from Extract as a plain array (it has no `zeroize`
+feature; the copy this crate makes is wiped, the library's is not), the arrays
+`x-wing` 0.1.1 reads out of SHAKE256 in its key expansion (`expand_key`: the ML-KEM
+seed and the X25519 scalar, plain stack arrays that `x-wing` does not wipe and Cairn
+cannot reach), and temporary arrays built for encapsulation randomness are not
+guaranteed to be wiped. The SHAKE256 state itself is wiped on drop only because
+`ml-dsa`'s `zeroize` feature switches on `shake/zeroize` for the whole build (feature
+unification: `x-wing` does not ask for it); removing `ml-dsa` would lose it. Zeroization is best-effort against
 memory disclosure after the fact; it is not a defence against a live attacker on
 the device.
 
