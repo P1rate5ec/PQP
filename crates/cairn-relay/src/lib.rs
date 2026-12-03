@@ -13,7 +13,7 @@ pub mod server;
 pub mod store;
 
 pub use link::{InProcessLink, SharedRelay};
-pub use relay::{IdSource, Policy, Relay, RelayError};
+pub use relay::{Budget, IdSource, Policy, Relay, RelayError};
 pub use server::{InProcessStream, LinkClose, LinkServer, RelayKey, RequestHandler};
 pub use store::{
     Change, CrashPoint, CreateRequest, MemStore, QueueRecord, Store, StoreError, StoredCell,
