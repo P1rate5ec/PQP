@@ -6,6 +6,7 @@
 //! relay sees which queue each request names and when.
 
 use crate::store::{Change, CreateRequest, QueueRecord, Store, StoreError, StoredCell};
+use cairn_mailbox::link::{RECORD_OVERHEAD, STREAM_MAX};
 use cairn_mailbox::wire::{self, CreateFields};
 use cairn_mailbox::{cell_digest, recv_verifier, send_verifier};
 use cairn_primitives::SecretBytes;
@@ -69,6 +70,14 @@ fn status_only(status: u8) -> Vec<u8> {
 /// both copies.
 fn same_verifier(stored: &[u8; 32], presented: &[u8; 32]) -> bool {
     SecretBytes::new(*stored) == SecretBytes::new(*presented)
+}
+
+/// How many cells of `cell_len` a CELLS answer can carry so that its link
+/// record stays within the stream message limit (draft 5.3: `CELLS_FIXED_LEN +
+/// k x (SEQ_LEN + cell_len) + RECORD_OVERHEAD <= STREAM_MAX`).
+fn cells_that_fit(cell_len: u16) -> usize {
+    let room = STREAM_MAX.saturating_sub(RECORD_OVERHEAD + wire::CELLS_FIXED_LEN);
+    room / (wire::SEQ_LEN + usize::from(cell_len))
 }
 
 fn be_u64(bytes: &[u8]) -> Option<u64> {
@@ -413,13 +422,15 @@ impl<S: Store> Relay<S> {
         let Some(queue) = self.find_recv(request) else {
             return Ok(status_only(wire::ST_NOQUEUE));
         };
-        // F3: the stored cells above after_seq, lowest first, at most max_cells.
-        // Nothing changes.
+        // F3: the stored cells above after_seq, lowest first, at most max_cells
+        // and at most what fits the record limit (draft 5.3: at cell_len 65535,
+        // 15). Nothing changes.
+        let fit = cells_that_fit(queue.cell_len);
         let page: Vec<&StoredCell> = queue
             .cells
             .iter()
             .filter(|c| c.seq > after_seq)
-            .take(usize::from(max_cells))
+            .take(usize::from(max_cells).min(fit))
             .collect();
         let count = u8::try_from(page.len()).unwrap_or(0);
         let mut out = Vec::with_capacity(
