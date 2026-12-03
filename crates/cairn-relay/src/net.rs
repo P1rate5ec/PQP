@@ -292,6 +292,7 @@ pub type DrawFactory = Arc<dyn Fn() -> Box<dyn Draw32 + Send> + Send + Sync>;
 
 /// A running loopback server. Dropping it stops it.
 pub struct LoopbackServer {
+    local: SocketAddr,
     port: u16,
     key: Arc<RelayKey>,
     stop: Arc<AtomicBool>,
@@ -303,6 +304,13 @@ impl LoopbackServer {
     #[must_use]
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The address the listener reported when bound: always 127.0.0.1 and
+    /// the bound port (review finding N-8 pins it in a test).
+    #[must_use]
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local
     }
 
     /// The relay's key; its `key_hash` is the pin clients configure.
@@ -367,7 +375,8 @@ fn serve(
     tap: Tap,
 ) -> std::io::Result<LoopbackServer> {
     let listener = TcpListener::bind((LOOPBACK, port))?;
-    let port = listener.local_addr()?.port();
+    let local = listener.local_addr()?;
+    let port = local.port();
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -394,6 +403,7 @@ fn serve(
             }
         })?;
     Ok(LoopbackServer {
+        local,
         port,
         key,
         stop,
