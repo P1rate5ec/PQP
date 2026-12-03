@@ -146,4 +146,4 @@ All runs with `CARGO_INCREMENTAL=0`, line-tables-only debug info, `-j 2`, on thi
 
 ## Oracle freeze
 
-Recorded in the commit after the oracle commit.
+**`ORACLE_s1-u4` = `70122b0`** (`70122b0356134d2f589b94f98ed232176790a9a0`, "oracle(s1-u4): units for the link (plan S1-U4, draft internet-slice 5)", 2026-12-02, on `pqp/s1-u4-oracle`; the skeletons are `0c47eef` and the vectors `ed3a716`, both before it). Checklist 44 units, all `pending`. `oracle.sha256` holds the 12 paths of `oracle_files.txt`; `shasum -a 256 -c stages/02_build/loop/s1-u4/oracle.sha256` must pass at every later tip. This file, `questions.md` and `checklist.json` are not in the list (the freeze line is added after, questions may be answered, and the checklist is rewritten by the loop); `m2_heap_scan.rs` is not either, since other units append to it: its S1-U4 lines only include the hashed `s1u4/heap_scan.rs`. Not yet reviewed: the oracle review comes before the build.
