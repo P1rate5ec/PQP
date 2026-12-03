@@ -362,3 +362,18 @@ fn server_closes_a_connection_that_sends_an_oversize_length() {
     assert_eq!(answer, vec![wire::ST_SIZE]);
     server.stop();
 }
+
+/// Review finding N-8: the bound address is 127.0.0.1 and nothing else. The
+/// constant is pinned, and the running listener reports a loopback address,
+/// so a change to 0.0.0.0 (which the client would still reach) fails here.
+#[test]
+fn n8_the_listener_is_bound_to_127_0_0_1_only() {
+    assert_eq!(LOOPBACK, std::net::Ipv4Addr::new(127, 0, 0, 1));
+    let key = Arc::new(RelayKey::from_seed(SecretBytes::new([0x0D; 32])));
+    let server = serve_loopback(shared(), key, entropy(), 0).unwrap();
+    let local = server.local_addr();
+    assert_eq!(local.ip(), std::net::IpAddr::V4(LOOPBACK));
+    assert!(local.ip().is_loopback());
+    assert!(!local.ip().is_unspecified());
+    assert_eq!(local.port(), server.port());
+}
