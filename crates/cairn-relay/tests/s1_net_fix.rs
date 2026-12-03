@@ -10,7 +10,7 @@ use cairn_mailbox::link::{RECORD_OVERHEAD, STREAM_MAX};
 use cairn_mailbox::wire::{self, CreateFields, Response};
 use cairn_mailbox::{recv_verifier, send_verifier, CellKeys};
 use cairn_primitives::SecretBytes;
-use cairn_relay::{MemStore, Relay};
+use cairn_relay::{MemStore, Relay, Store};
 use common::relay;
 
 /// One queue of `cell_len` at `r`: (recv_id, send_id, recv_cap, send_cap).
@@ -105,4 +105,92 @@ fn n1_fetch_cut_starts_exactly_where_16_cells_stop_fitting() {
         };
         assert_eq!(cells.len(), want, "cell_len {cl}");
     }
+}
+
+// ------------------------------------------------- Kimi 2: a global budget
+
+use cairn_relay::Budget;
+
+/// Kimi 2: past the relay's queue budget a new CREATE is REFUSED (draft 4.3
+/// CREATE step 4); a repeated CREATE of a held queue still gets CREATED; no
+/// queue is evicted.
+#[test]
+fn kimi2_create_past_the_queue_budget_is_refused_never_evicting() {
+    let mut r = relay();
+    r.set_budget(Budget {
+        max_queues: 2,
+        max_cell_bytes: 1 << 20,
+    });
+    let a = create_at(&mut r, 0x51, wire::MIN_CELL_LEN);
+    let _b = create_at(&mut r, 0x52, wire::MIN_CELL_LEN);
+    let third = wire::create_request(&CreateFields {
+        recv_verifier: recv_verifier(&SecretBytes::new([0x53; 32])),
+        send_verifier: [0x54; 32],
+        cell_len: wire::MIN_CELL_LEN,
+        quota_cells: 64,
+        retention_s: 86_400,
+        lifetime_s: 864_000,
+        token: Vec::new(),
+    })
+    .unwrap();
+    assert_eq!(r.handle(&third).unwrap(), vec![wire::ST_REFUSED]);
+    assert_eq!(
+        r.store().queues().len(),
+        2,
+        "nothing created, nothing evicted"
+    );
+    // The held queue `a` is created again with its ids (draft 4.3 step 3).
+    let again = create_at(&mut r, 0x51, wire::MIN_CELL_LEN);
+    assert_eq!((again.0, again.1), (a.0, a.1));
+}
+
+/// Kimi 2: past the relay's byte budget a PUT is QUOTA (draft 4.3 PUT step 4):
+/// nothing stored, nothing evicted; once a cell is deleted, a PUT is stored.
+#[test]
+fn kimi2_put_past_the_byte_budget_is_quota_never_evicting() {
+    let cl = wire::MIN_CELL_LEN;
+    let mut r = relay();
+    r.set_budget(Budget {
+        max_queues: 8,
+        max_cell_bytes: 3 * u64::from(cl),
+    });
+    let (recv_id, send_id, recv_cap, send_cap) = create_at(&mut r, 0x61, cl);
+    let (_, send_id2, _, send_cap2) = create_at(&mut r, 0x62, cl);
+    for n in 0..3u8 {
+        let put = wire::put_request(&send_id, &send_cap, &raw_cell(n, usize::from(cl)));
+        assert_eq!(r.handle(&put).unwrap(), vec![wire::ST_STORED, 0]);
+    }
+    // The budget is global: the other queue is refused too.
+    for (sid, cap) in [(send_id, send_cap), (send_id2, send_cap2)] {
+        let put = wire::put_request(&sid, &cap, &raw_cell(9, usize::from(cl)));
+        assert_eq!(r.handle(&put).unwrap(), vec![wire::ST_QUOTA]);
+    }
+    // A duplicate of a held cell is still STORED dup 1 (step 3 before step 4).
+    let dup = wire::put_request(&send_id, &send_cap, &raw_cell(0, usize::from(cl)));
+    assert_eq!(r.handle(&dup).unwrap(), vec![wire::ST_STORED, 1]);
+    let held: usize = r.store().queues().iter().map(|q| q.cells.len()).sum();
+    assert_eq!(held, 3, "nothing evicted");
+    // Delete one cell: room for one more.
+    let fetch = wire::fetch_request(&recv_id, &recv_cap, 0, 1);
+    let Ok(Response::Cells { cells, .. }) = wire::parse_response(&r.handle(&fetch).unwrap(), cl)
+    else {
+        panic!("not CELLS");
+    };
+    let del = wire::delete_request(
+        &recv_id,
+        &recv_cap,
+        &[(cells[0].0, cairn_mailbox::cell_digest(&cells[0].1))],
+    )
+    .unwrap();
+    assert_eq!(r.handle(&del).unwrap(), vec![wire::ST_DONE, 1]);
+    let put = wire::put_request(&send_id2, &send_cap2, &raw_cell(9, usize::from(cl)));
+    assert_eq!(r.handle(&put).unwrap(), vec![wire::ST_STORED, 0]);
+}
+
+/// Kimi 2: the default budget is finite.
+#[test]
+fn kimi2_the_default_budget_is_bounded() {
+    let b = Budget::default();
+    assert!(b.max_queues > 0 && b.max_queues <= 1 << 16);
+    assert!(b.max_cell_bytes > 0 && b.max_cell_bytes <= 1 << 30);
 }
