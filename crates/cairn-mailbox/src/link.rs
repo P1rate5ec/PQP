@@ -14,7 +14,6 @@
 //! from memory. Every failure closes the link and acts on nothing received.
 
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 use cairn_core::combine::{combine, Component};
 use cairn_primitives::xwing::{self, CT_LEN, PK_LEN};
@@ -24,6 +23,7 @@ use zeroize::Zeroize;
 
 use crate::layer::Draw32;
 use crate::transport::{Transport, TransportError};
+use crate::wire;
 
 // ------------------------------------------------------------------ wire facts
 
@@ -363,6 +363,9 @@ pub enum LinkError {
     Stream,
     /// The link was already closed.
     Closed,
+    /// The node could not allocate room for an answer as it arrived: the link
+    /// closed, nothing was delivered (R9: never an abort).
+    Memory,
 }
 
 fn read_header(stream: &mut dyn ByteStream) -> Result<usize, LinkError> {
@@ -408,13 +411,194 @@ pub fn fetch_relay_key(
     Ok(ek)
 }
 
-/// One link: the handshake of draft 5.2 done, records of 5.3 to follow.
-pub struct SecureLink<'s> {
-    stream: &'s mut dyn ByteStream,
+/// The pieces a record body is read in (review N-2): a header that lies costs
+/// at most one piece beyond what actually arrives, and the body grows only as
+/// bytes arrive, with a fallible reservation.
+const READ_PIECE: usize = 1024;
+
+/// The largest answer plaintext a queue request can get (draft 4.4): a CELLS
+/// answer of at most `max_cells` cells of the largest `cell_len` for FETCH,
+/// within the record limit; CREATED (49 bytes, the longest other answer) for
+/// any other request. The client refuses a longer claimed length on the
+/// header alone (review N-2).
+#[must_use]
+pub fn max_answer_len(request: &[u8]) -> usize {
+    let most = STREAM_MAX - RECORD_OVERHEAD;
+    match request.first() {
+        Some(&wire::OP_FETCH) => {
+            let max_cells = request
+                .get(wire::FETCH_LEN - 1)
+                .copied()
+                .unwrap_or(wire::MAX_PAGE)
+                .min(wire::MAX_PAGE);
+            let largest = wire::SEQ_LEN + usize::from(u16::MAX);
+            (wire::CELLS_FIXED_LEN + usize::from(max_cells) * largest).min(most)
+        }
+        _ => wire::CREATED_LEN,
+    }
+}
+
+/// Reads a record body of `len` bytes a piece at a time.
+fn read_body(stream: &mut dyn ByteStream, len: usize) -> Result<Vec<u8>, LinkError> {
+    let mut body = Vec::new();
+    let mut piece = [0u8; READ_PIECE];
+    while body.len() < len {
+        let n = (len - body.len()).min(READ_PIECE);
+        let buf = piece.get_mut(..n).ok_or(LinkError::L03)?;
+        stream.read_exact(buf).map_err(|_| LinkError::Stream)?;
+        body.try_reserve(n).map_err(|_| LinkError::Memory)?;
+        body.extend_from_slice(buf);
+    }
+    Ok(body)
+}
+
+/// The handshake of draft 5.2 on `stream`: HELLO, then HELLO_R and
+/// `confirm_r`. Returns the record keys.
+fn handshake(
+    stream: &mut dyn ByteStream,
+    pin: Option<&[u8; 32]>,
+    relay_ek: &[u8; PK_LEN],
+    draw: &mut dyn Draw32,
+) -> Result<Box<LinkKeys>, LinkError> {
+    let pin = pin.ok_or(LinkError::Q11)?;
+    if relay_key_hash(relay_ek) != *pin {
+        return Err(LinkError::L01);
+    }
+    let esk_seed = draw.draw32().ok_or(LinkError::Draw)?;
+    let ct_s_seed = {
+        let first = draw.draw32().ok_or(LinkError::Draw)?;
+        let second = draw.draw32().ok_or(LinkError::Draw)?;
+        let mut raw = [0u8; xwing::ENCAPS_SEED_LEN];
+        raw[..DRAW_LEN].copy_from_slice(first.expose());
+        raw[DRAW_LEN..].copy_from_slice(second.expose());
+        let seed = SecretBytes::new(raw);
+        raw.zeroize();
+        seed
+    };
+    let (esk_c, epk_c) = xwing::keygen_derand(&esk_seed).map_err(|_| LinkError::Draw)?;
+    drop(esk_seed);
+    let (ct_s, ss_s) = xwing::encaps_derand(relay_ek, &ct_s_seed).map_err(|_| LinkError::L01)?;
+    drop(ct_s_seed);
+
+    let mut hello = [0u8; HELLO_LEN];
+    hello[..HELLO_PIN_AT].copy_from_slice(&[MSG_HELLO, VERSION, SUITE]);
+    hello[HELLO_PIN_AT..HELLO_EPK_AT].copy_from_slice(pin);
+    hello[HELLO_EPK_AT..HELLO_CTS_AT].copy_from_slice(&epk_c);
+    hello[HELLO_CTS_AT..].copy_from_slice(&ct_s);
+    stream
+        .write_all(&message(&[&hello]))
+        .map_err(|_| LinkError::Stream)?;
+
+    // HELLO_R (questions.md Q1: a malformed one is L-02).
+    if read_header(stream)? != HELLO_R_LEN {
+        return Err(LinkError::L02);
+    }
+    let mut hello_r = [0u8; HELLO_R_LEN];
+    stream
+        .read_exact(&mut hello_r)
+        .map_err(|_| LinkError::Stream)?;
+    if hello_r[0] != MSG_HELLO_R {
+        return Err(LinkError::L02);
+    }
+    let ct_e: &[u8; CT_LEN] = hello_r[1..=CT_LEN].try_into().map_err(|_| LinkError::L02)?;
+    let ss_e = xwing::decaps(&esk_c, ct_e);
+    drop(esk_c);
+    let root = LinkRoot::derive(
+        &Transcript {
+            hello: &hello,
+            relay_ek,
+            ct_e,
+        },
+        &ss_s,
+        &ss_e,
+    )
+    .ok_or(LinkError::L02)?;
+    drop(ss_s);
+    drop(ss_e);
+    if !root.confirm_r_matches(&hello_r[1 + CT_LEN..]) {
+        return Err(LinkError::L02);
+    }
+    let keys = root.keys().ok_or(LinkError::L02)?;
+    drop(root);
+    Ok(keys)
+}
+
+/// The record state of one link: its keys and its two counters.
+struct LinkState {
     /// `None` once the link closed: the keys are wiped at the close.
     keys: Option<Box<LinkKeys>>,
     send: u64,
     recv: u64,
+}
+
+impl LinkState {
+    fn new(keys: Box<LinkKeys>) -> LinkState {
+        LinkState {
+            keys: Some(keys),
+            send: 0,
+            recv: 0,
+        }
+    }
+
+    /// One request record, then its response record of at most `max_answer`
+    /// plaintext bytes. Every error closes the link (questions.md Q12).
+    fn request(
+        &mut self,
+        stream: &mut dyn ByteStream,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, LinkError> {
+        let result = self.exchange_record(stream, request, max_answer);
+        if result.is_err() {
+            self.keys = None;
+        }
+        result
+    }
+
+    fn exchange_record(
+        &mut self,
+        stream: &mut dyn ByteStream,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, LinkError> {
+        let keys = self.keys.as_ref().ok_or(LinkError::Closed)?;
+        if self.send >= COUNTER_LIMIT || self.recv >= COUNTER_LIMIT {
+            return Err(LinkError::CounterLimit);
+        }
+        let record = seal_record(keys.c2r(), self.send, request).map_err(|e| match e {
+            SealRecordError::TooLong => LinkError::TooLong,
+            SealRecordError::Seal => LinkError::L03,
+        })?;
+        self.send += 1;
+        stream.write_all(&record).map_err(|_| LinkError::Stream)?;
+        let len = read_header(stream)?;
+        // The header is not authenticated: a length the request cannot be
+        // answered with is refused before any of the body is read (N-2).
+        if len < RECORD_OVERHEAD || len > max_answer.saturating_add(RECORD_OVERHEAD) {
+            return Err(LinkError::L03);
+        }
+        let body = read_body(stream, len)?;
+        let plaintext = open_record(keys.r2c(), self.recv, &body).ok_or(LinkError::L03)?;
+        self.recv += 1;
+        Ok(plaintext)
+    }
+
+    fn is_closed(&self) -> bool {
+        self.keys.is_none()
+    }
+
+    #[cfg(feature = "test-hooks")]
+    fn advance(&mut self, next: u64) {
+        self.send = self.send.max(next);
+        self.recv = self.recv.max(next);
+    }
+}
+
+/// One link: the handshake of draft 5.2 done, records of 5.3 to follow. The
+/// caller owns the stream; see [`OwnedLink`] for a link that owns it.
+pub struct SecureLink<'s> {
+    stream: &'s mut dyn ByteStream,
+    state: LinkState,
 }
 
 impl<'s> SecureLink<'s> {
@@ -432,131 +616,56 @@ impl<'s> SecureLink<'s> {
         relay_ek: &[u8; PK_LEN],
         draw: &mut dyn Draw32,
     ) -> Result<SecureLink<'s>, LinkError> {
-        let pin = pin.ok_or(LinkError::Q11)?;
-        if relay_key_hash(relay_ek) != *pin {
-            return Err(LinkError::L01);
-        }
-        let esk_seed = draw.draw32().ok_or(LinkError::Draw)?;
-        let ct_s_seed = {
-            let first = draw.draw32().ok_or(LinkError::Draw)?;
-            let second = draw.draw32().ok_or(LinkError::Draw)?;
-            let mut raw = [0u8; xwing::ENCAPS_SEED_LEN];
-            raw[..DRAW_LEN].copy_from_slice(first.expose());
-            raw[DRAW_LEN..].copy_from_slice(second.expose());
-            let seed = SecretBytes::new(raw);
-            raw.zeroize();
-            seed
-        };
-        let (esk_c, epk_c) = xwing::keygen_derand(&esk_seed).map_err(|_| LinkError::Draw)?;
-        drop(esk_seed);
-        let (ct_s, ss_s) =
-            xwing::encaps_derand(relay_ek, &ct_s_seed).map_err(|_| LinkError::L01)?;
-        drop(ct_s_seed);
-
-        let mut hello = [0u8; HELLO_LEN];
-        hello[..HELLO_PIN_AT].copy_from_slice(&[MSG_HELLO, VERSION, SUITE]);
-        hello[HELLO_PIN_AT..HELLO_EPK_AT].copy_from_slice(pin);
-        hello[HELLO_EPK_AT..HELLO_CTS_AT].copy_from_slice(&epk_c);
-        hello[HELLO_CTS_AT..].copy_from_slice(&ct_s);
-        stream
-            .write_all(&message(&[&hello]))
-            .map_err(|_| LinkError::Stream)?;
-
-        // HELLO_R (questions.md Q1: a malformed one is L-02).
-        if read_header(stream)? != HELLO_R_LEN {
-            return Err(LinkError::L02);
-        }
-        let mut hello_r = [0u8; HELLO_R_LEN];
-        stream
-            .read_exact(&mut hello_r)
-            .map_err(|_| LinkError::Stream)?;
-        if hello_r[0] != MSG_HELLO_R {
-            return Err(LinkError::L02);
-        }
-        let ct_e: &[u8; CT_LEN] = hello_r[1..=CT_LEN].try_into().map_err(|_| LinkError::L02)?;
-        let ss_e = xwing::decaps(&esk_c, ct_e);
-        drop(esk_c);
-        let root = LinkRoot::derive(
-            &Transcript {
-                hello: &hello,
-                relay_ek,
-                ct_e,
-            },
-            &ss_s,
-            &ss_e,
-        )
-        .ok_or(LinkError::L02)?;
-        drop(ss_s);
-        drop(ss_e);
-        if !root.confirm_r_matches(&hello_r[1 + CT_LEN..]) {
-            return Err(LinkError::L02);
-        }
-        let keys = root.keys().ok_or(LinkError::L02)?;
-        drop(root);
+        let keys = handshake(stream, pin, relay_ek, draw)?;
         Ok(SecureLink {
             stream,
-            keys: Some(keys),
-            send: 0,
-            recv: 0,
+            state: LinkState::new(keys),
         })
     }
 
-    /// One request record, then its response record.
+    /// One request record, then its response record (any length up to the
+    /// record limit, read a piece at a time).
     ///
     /// # Errors
-    /// `L03`, `L04`, `TooLong`, `CounterLimit`, `Stream`, `Closed`. Every error
-    /// closes the link (questions.md Q12).
+    /// `L03`, `L04`, `TooLong`, `CounterLimit`, `Stream`, `Closed`, `Memory`.
+    /// Every error closes the link (questions.md Q12).
     pub fn request(&mut self, request: &[u8]) -> Result<Vec<u8>, LinkError> {
-        let result = self.exchange_record(request);
-        if result.is_err() {
-            self.keys = None;
-        }
-        result
+        self.state
+            .request(self.stream, request, STREAM_MAX - RECORD_OVERHEAD)
     }
 
-    fn exchange_record(&mut self, request: &[u8]) -> Result<Vec<u8>, LinkError> {
-        let keys = self.keys.as_ref().ok_or(LinkError::Closed)?;
-        if self.send >= COUNTER_LIMIT || self.recv >= COUNTER_LIMIT {
-            return Err(LinkError::CounterLimit);
-        }
-        let record = seal_record(keys.c2r(), self.send, request).map_err(|e| match e {
-            SealRecordError::TooLong => LinkError::TooLong,
-            SealRecordError::Seal => LinkError::L03,
-        })?;
-        self.send += 1;
-        self.stream
-            .write_all(&record)
-            .map_err(|_| LinkError::Stream)?;
-        let len = read_header(self.stream)?;
-        if len < RECORD_OVERHEAD {
-            return Err(LinkError::L03);
-        }
-        let mut body = vec![0u8; len];
-        self.stream
-            .read_exact(&mut body)
-            .map_err(|_| LinkError::Stream)?;
-        let plaintext = open_record(keys.r2c(), self.recv, &body).ok_or(LinkError::L03)?;
-        self.recv += 1;
-        Ok(plaintext)
+    /// As [`SecureLink::request`], refusing an answer longer than
+    /// `max_answer` plaintext bytes on its header alone (review N-2).
+    ///
+    /// # Errors
+    /// As [`SecureLink::request`].
+    pub fn request_expecting(
+        &mut self,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, LinkError> {
+        self.state.request(self.stream, request, max_answer)
     }
 
     /// True once any error closed the link.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        self.keys.is_none()
+        self.state.is_closed()
     }
 
     /// Test hook: moves the next send counter and the next receive counter of
     /// this side up to `next`; never moves either down.
     #[cfg(feature = "test-hooks")]
     pub fn test_advance_counters(&mut self, next: u64) {
-        self.send = self.send.max(next);
-        self.recv = self.recv.max(next);
+        self.state.advance(next);
     }
 }
 
+/// The queue transport over a link: each request's answer is bounded by
+/// [`max_answer_len`].
 impl Transport for SecureLink<'_> {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
-        self.request(request).map_err(|_| TransportError::Lost)
+        self.request_expecting(request, max_answer_len(request))
+            .map_err(|_| TransportError::Lost)
     }
 }
