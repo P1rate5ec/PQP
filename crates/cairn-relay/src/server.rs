@@ -171,28 +171,64 @@ impl LinkServer {
         self.buf = Vec::new();
     }
 
+    /// The length of the stream message whose header `buf` holds, checked on
+    /// the header alone: L-04 above the limit, L-03 for an empty body, and,
+    /// before the handshake, L-03 for any length other than KEY_REQUEST's or
+    /// HELLO's (review N-6: nothing else is buffered first).
+    fn header_len(&self) -> Result<usize, LinkClose> {
+        let mut header = [0u8; LEN_FIELD];
+        header.copy_from_slice(self.buf.get(..LEN_FIELD).ok_or(LinkClose::L03)?);
+        let len = usize::try_from(u32::from_be_bytes(header)).map_err(|_| LinkClose::L04)?;
+        if len > STREAM_MAX {
+            return Err(LinkClose::L04);
+        }
+        if len == 0 {
+            return Err(LinkClose::L03);
+        }
+        if self.phase == Phase::Start && len != KEY_REQUEST_LEN && len != HELLO_LEN {
+            return Err(LinkClose::L03);
+        }
+        Ok(len)
+    }
+
+    /// Takes `input` a piece at a time and never buffers more than one stream
+    /// message and its header (cross-family review, Kimi item 4). Records are
+    /// strictly request then response (draft 5.3): a byte after a whole record
+    /// in the same input is a pipelined request, and the link closes with L-03
+    /// before that record is handed on.
     fn consume(
         &mut self,
         input: &[u8],
         handler: &mut dyn RequestHandler,
     ) -> Result<Vec<u8>, LinkClose> {
-        self.buf.extend_from_slice(input);
         let mut out = Vec::new();
-        while self.phase != Phase::Closed && self.buf.len() >= LEN_FIELD {
-            let mut header = [0u8; LEN_FIELD];
-            header.copy_from_slice(&self.buf[..LEN_FIELD]);
-            let len = usize::try_from(u32::from_be_bytes(header)).map_err(|_| LinkClose::L04)?;
-            if len > STREAM_MAX {
-                return Err(LinkClose::L04);
+        let mut rest = input;
+        while self.phase != Phase::Closed && !rest.is_empty() {
+            if self.buf.len() < LEN_FIELD {
+                let take = (LEN_FIELD - self.buf.len()).min(rest.len());
+                let (head, tail) = rest.split_at(take);
+                self.buf.extend_from_slice(head);
+                rest = tail;
+                if self.buf.len() < LEN_FIELD {
+                    break;
+                }
+                let len = self.header_len()?;
+                self.buf
+                    .try_reserve_exact(len)
+                    .map_err(|_| LinkClose::Relay)?;
             }
-            if len == 0 {
-                return Err(LinkClose::L03);
-            }
-            if self.buf.len() < LEN_FIELD + len {
+            let whole_len = LEN_FIELD + self.header_len()?;
+            let take = whole_len.saturating_sub(self.buf.len()).min(rest.len());
+            let (body, tail) = rest.split_at(take);
+            self.buf.extend_from_slice(body);
+            rest = tail;
+            if self.buf.len() < whole_len {
                 break;
             }
-            let rest = self.buf.split_off(LEN_FIELD + len);
-            let whole = std::mem::replace(&mut self.buf, rest);
+            if self.phase == Phase::Open && !rest.is_empty() {
+                return Err(LinkClose::L03);
+            }
+            let whole = std::mem::take(&mut self.buf);
             self.on_message(&whole[LEN_FIELD..], handler, &mut out)?;
         }
         if self.phase == Phase::Closed {
@@ -318,6 +354,13 @@ impl LinkServer {
     #[must_use]
     pub fn is_closed(&self) -> bool {
         self.phase == Phase::Closed
+    }
+
+    /// Bytes received and not yet a whole stream message: never more than
+    /// one largest message and its header (a test observable).
+    #[must_use]
+    pub fn pending(&self) -> usize {
+        self.buf.len()
     }
 
     /// The number of `XWing.Decapsulate` calls this server made (a test
