@@ -38,10 +38,22 @@ never goes back), with PUT refused NOQUEUE after a queue's lifetime and
 than `retention_s` is erased and the queue's `expired_total` raised in the same
 commit, reported in every CELLS. `tests/s1_exit.rs` is the Stage 1 exit test.
 
+Unit S1-U4 (2026-12-02): **the link server is built; construction not
+reviewed (AI-written, no human review).** `RelayKey` holds the static X-Wing
+seed and `relay_ek`; `LinkServer` is sans-I/O (bytes in, split anywhere, bytes
+out), so it can sit behind the in-process stream or a TCP connection: KEY_REQUEST
+answered with KEY and then the stream closed; HELLO checked for kind and length
+(L-03), version, suite and pin (L-05) before anything is decapsulated; HELLO_R
+with `ct_e` drawn from the relay's own `Entropy`; then records under the shared
+key schedule of `cairn_mailbox::link`, each opened request handed to a
+`RequestHandler` (the `Relay`). Every close is final and hands nothing on.
+`InProcessStream` is a client's byte stream to a `LinkServer` in this process.
+No dependency was added.
+
 **The in-process transport is not a network transport.** It is never built into
 a node image (this crate is host only) and it does not carry the link of draft
 section 5. It is a test device that carries capabilities in the clear because
-there is no link handshake yet: every request holds `send_cap` or `recv_cap`.
+it runs no link handshake: every request holds `send_cap` or `recv_cap`.
 It keeps only the last 64 requests and 64 responses for tests to read, and wipes
 what it keeps when it is dropped.
 
@@ -53,9 +65,10 @@ what it keeps when it is dropped.
   still be opened by the cell layer, but the core answers `NoTag` (its tag is no
   longer held), so the message cannot be recovered from it. The specification allows this (v0.3 §7.4). A
   persistent inbox is being designed to close it; it is not built.
-- No link handshake and no authentication of requests on the wire. With none,
-  anyone on the path between client and relay can read and delete cells: every
-  FETCH and DELETE carries `recv_cap`, and every PUT `send_cap`, in the clear.
+- The link is not reviewed, and `InProcessLink` (S1-U1) still carries every
+  request in the clear: only traffic through `LinkServer` is protected. No
+  socket and no idle close (draft 5.4) are here. A response that would not fit
+  in one record closes the link after the request was handled (questions.md Q9).
 - No rate policy (RATE is never answered). The policy cannot lower
   `retention_s` or `lifetime_s` (only `quota_cells`).
 - The clock is the caller's: retention is applied only when `advance_to` is
@@ -81,7 +94,9 @@ what it keeps when it is dropped.
 ## Dependencies (one line each)
 
 - `cairn-mailbox`: the wire codes and sizes, the `Transport` trait the in-process link implements, the cell digest and the verifier functions, and its re-export of `Zeroize`, which wipes the in-process link's kept requests and responses (they hold capabilities) when they are dropped.
-- `cairn-primitives`: `SecretBytes`, for the constant-time comparison of verifiers.
+- `cairn-primitives`: `SecretBytes`, for the constant-time comparison of verifiers; X-Wing and `Entropy` for the link server.
+
+`cairn-mailbox` also gives the link server its key schedule and record format (`cairn_mailbox::link`).
 
 The API target, the units and the vectors are in
 `stages/02_build/loop/s1/progress.md` and `conformance/tests/s1.rs`.
