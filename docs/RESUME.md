@@ -250,25 +250,24 @@ The owner added these as core features of the project's future. The source of tr
     - the signer state machine, from Idle through Receiving, Displaying, AwaitingConfirm, Signing and Sending, with Reject;
     - the desktop QR demo, with `wallet-demo` and `signer-demo`.
   - **The multi-carrier simulation:** QR pairing, then the fast link, with power loss and resume.
-- **Hard rule from the owner's plan:** no wallet-link code is written before gate G3, the human cryptographer's review of the core.
-  - G3 requires the core (S1 to S4) to pass and the Phase 1 whole-branch review to pass first.
-  - The registry (S6) may proceed in parallel, because it only feeds a lookup into pairing.
-  - Nothing in the wallet link or registry may call a core API whose review is FAIL.
+- **Rule changed by the owner on 2026-12-02 (decisions.md, "2026-12-02 (later)"): G3 is now an AI review, G3-AI.** It replaces the human cryptographer. Bitcoin and wallet-link code may be written at any time. Real funds and mainnet wait for G3-AI to pass on the exact core commit they use, and then still need the owner's yes.
+  - G3-AI: two independent Fable review sessions of the core (cairn-primitives, cairn-core, cairn-store, pairing), plus Kimi and Grok as cross-family members. Each reviews blind to the others, on one named commit. It passes when every critical and high finding is fixed and the fix has been re-reviewed by one of the reviewers. A later change to those crates needs a review of the delta before real funds use it.
+  - Nothing in the wallet link, bitcoin or registry may call a core API whose review is FAIL.
 - **Delegated rulings (in `decisions.md`):**
   - Keep FrodoKEM. It already builds `no_std` through the vendored patch behind the `pairing` feature, so that gate is closed.
   - v1 pairing is in-person only. Remote SAS is a spec v0.4 item.
   - The registry is never deployed. A testnet deployment is still a deployment.
 - **The owner's gates:**
-  - G3: find and pay a human cryptographer, with the four open questions from the README.
+  - G3: replaced on 2026-12-02 by G3-AI (above). No human cryptographer is booked, because of the cost; G3-AI runs when bitcoin moves to real funds.
   - G5: the contract audit.
   - G6: the field demo, with satellite downlink, mesh and wallet link.
   - G7: the public release.
   - Also his: the choice of L2 chain.
-  - Remind him once per session that G3 has a long lead time if he hasn't booked a reviewer.
+  - (The reminder about booking a human reviewer is retired: the owner declined on 2026-12-02.)
 - **Model routing for this work:**
   - Opus: contract logic, the signer state machine, PSBT validation, the ferry, and every review.
   - Sonnet: the QR and USB plumbing once their specs are written, demo terminal UIs, and docs.
-- **Honesty:** no page may suggest the wallet link is safe for real funds until G3 and G5 have passed. Demos use regtest or test keys only.
+- **Honesty:** no page may suggest the wallet link or bitcoin path is safe. After G3-AI it may say "reviewed by AI sessions only, no human review, real funds at your own risk", never more. Until G3-AI passes and the owner says yes, demos use regtest or test keys only. G5, the contract audit, still gates the registry contract.
 
 ## Standing grants from the owner (all 2026-11-21/22)
 
@@ -284,7 +283,7 @@ Force pushes, releases, publishing crates, spending (including the human cryptog
 
 ## How to run agents
 
-- Every Agent call passes an explicit `model`, chosen by the reasoning the task needs. Never `fable`.
+- Every Agent call passes an explicit `model`, chosen by the reasoning the task needs. Never `fable`, except the two G3-AI reviewers (owner, 2026-12-02).
   - `opus`: anything security-sensitive. That covers pairing, certificates, the node's session and key handling, state-machine oracles and implementations, the store, contract logic, and every review (one per slice).
   - `sonnet`: mechanical or well-specified work. That covers the simulator and demo wiring, `make accept`, gate runs, bulk reading and summarising, issues, docs and status edits.
 - At most 3 agents at once. Agent worktrees are cut from `main`: name the branch to check out in every brief.

@@ -1181,3 +1181,13 @@ The evaluation is an AI document of 2026-12-02 on `P=QP` at `8a19b7d` (triage: `
 6. **The radio bridge (two stock Meshtastic radios) is authorised for later,** after the internet base. Any real transmission happens then, at the owner's word.
 7. **Note O1 (loopback sockets), as the maintainer reads item 1. Reversible by the owner.** Building the internet base needs a socket transport. Tests may bind sockets on 127.0.0.1 only, and a local two-process demonstration on this machine is allowed. The address is a constant in the code, never configuration. No external network, nothing deployed, and no relay runs anywhere but this machine.
 8. **Disk budget (owner, the same day).** An earlier session used about 175 GB of disk. From now on, agents build with `CARGO_INCREMENTAL=0` and minimal debug info, delete their build directory when their unit ends, run at most three at once, and stop if free disk falls below 150 GB.
+
+
+## 2026-12-02 (later): G3 becomes an AI review (Bobby, in chat)
+
+The owner's words: "lets change the project rules that dont allow real money until one has reviewed the core, we can have a couple fable agents go over it".
+
+1. **G3-AI replaces the human cryptographer as the gate before real money.** Two independent Fable review sessions go over the core: cairn-primitives, cairn-core (session, ratchet, C1a re-key, pairing) and cairn-store. Kimi and Grok join as cross-family members, following the owner's standing instruction of 2026-11-30 for crypto reviews. Each reviews blind to the others, on one named commit. G3-AI passes when every critical and high finding is fixed and the fix has been re-reviewed by one of the reviewers. A later change to those crates needs a review of the delta before real funds rely on it.
+2. **What it unlocks:** bitcoin and wallet-link code may be written at any time (the rule "no wallet-link code before G3" is withdrawn). Real funds and mainnet (O-B2) become possible after G3-AI passes on the exact core commit used. Each step to real funds is still the owner's explicit yes (spending, mainnet, custody, publishing: O-B1 to O-B5 unchanged).
+3. **What it does not change:** this is an AI review, not a human one. Every page keeps saying "no human review"; after G3-AI a page may say "reviewed by AI sessions only, real funds at your own risk", never "safe". Security claims stay the owner's. G5, the contract audit, still gates the registry contract.
+4. **When:** at the point bitcoin moves to real funds, in the owner's order (internet, then radio, then bitcoin), on the core as it stands then. The owner may call it earlier.
