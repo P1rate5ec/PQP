@@ -230,3 +230,23 @@ impl CoreSink for ModelCore {
         Disposition::Accepted
     }
 }
+
+// ------------------------------------------------- the link's test sources
+
+use cairn_primitives::{Entropy, PrimError};
+
+/// The relay's source in tests: distinct bytes from a counter (a stand-in,
+/// never a source of secrecy). Test code only: the node's single entropy site
+/// is unchanged (`scripts/check_entropy_sites.py` scans `crates/*/src`).
+pub struct CountingEntropy(pub u64);
+
+impl Entropy for CountingEntropy {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), PrimError> {
+        for chunk in out.chunks_mut(8) {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let bytes = self.0.to_be_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+        Ok(())
+    }
+}

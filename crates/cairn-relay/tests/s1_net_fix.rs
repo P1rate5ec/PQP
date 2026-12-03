@@ -194,3 +194,47 @@ fn kimi2_the_default_budget_is_bounded() {
     assert!(b.max_queues > 0 && b.max_queues <= 1 << 16);
     assert!(b.max_cell_bytes > 0 && b.max_cell_bytes <= 1 << 30);
 }
+
+// ------------------------------------------------- Grok 4: no answer too long for a record
+
+use cairn_mailbox::{fetch_relay_key, SecureLink};
+use cairn_relay::{InProcessStream, RelayKey, SharedRelay};
+use common::{draws, CountingEntropy};
+use std::sync::{Arc, Mutex};
+
+/// Grok 4 (with N-1): the real relay behind the link server never produces an
+/// answer that cannot be sealed, so the server never acts and then closes for
+/// that reason. At cell_len 65535 with 16 cells stored, a FETCH of 16 through
+/// the link gets 15 cells and the link stays open; the DELETE that follows
+/// (a mutating request) is answered on the same link.
+#[test]
+fn grok4_real_relay_through_the_link_answers_the_largest_fetch_and_stays_open() {
+    let cl = u16::MAX;
+    let shared: SharedRelay = Arc::new(Mutex::new(relay()));
+    let (recv_id, send_id, recv_cap, send_cap) = create_at(&mut shared.lock().unwrap(), 0x71, cl);
+    for n in 0..16u8 {
+        let put = wire::put_request(&send_id, &send_cap, &raw_cell(n, usize::from(cl)));
+        shared.lock().unwrap().handle(&put).unwrap();
+    }
+    let key = Arc::new(RelayKey::from_seed(SecretBytes::new([0x0B; 32])));
+    let pin = key.key_hash();
+    let mut key_stream =
+        InProcessStream::new(shared.clone(), key.clone(), Box::new(CountingEntropy(1)));
+    let ek = fetch_relay_key(&mut key_stream, &pin).unwrap();
+    let mut stream = InProcessStream::new(shared.clone(), key, Box::new(CountingEntropy(2)));
+    let mut d = draws(9);
+    let mut link = SecureLink::open(&mut stream, Some(&pin), &ek, &mut d).unwrap();
+    let fetch = wire::fetch_request(&recv_id, &recv_cap, 0, wire::MAX_PAGE);
+    let answer = link.request(&fetch).expect("the largest FETCH is answered");
+    let Ok(Response::Cells { cells, .. }) = wire::parse_response(&answer, cl) else {
+        panic!("not CELLS");
+    };
+    assert_eq!(cells.len(), 15);
+    let entries: Vec<(u64, [u8; 32])> = cells
+        .iter()
+        .map(|(seq, c)| (*seq, cairn_mailbox::cell_digest(c)))
+        .collect();
+    let del = wire::delete_request(&recv_id, &recv_cap, &entries).unwrap();
+    assert_eq!(link.request(&del).unwrap(), vec![wire::ST_DONE, 15]);
+    assert!(!link.is_closed());
+}

@@ -208,3 +208,58 @@ fn n2_client_delivers_an_answer_within_the_bound() {
         assert_eq!(link.exchange(&put), Ok(stored.clone()));
     });
 }
+
+// ------------------------------------------------- Grok 4: the counter limit exactly
+
+/// Grok 4: the oracle's counter unit accepts a client that never uses
+/// 2^32 - 1. Here exactly: the record at counter 2^32 - 1 is sent and its
+/// answer accepted; the next request is `CounterLimit`, sends nothing, and the
+/// link is closed.
+#[test]
+fn grok4_client_uses_counter_2_pow_32_minus_1_and_refuses_2_pow_32() {
+    let w = wire();
+    let i = Indep(&w);
+    let k = kat();
+    let last = w.counter_limit - 1;
+    let after = i.seal_record(&k.k_r2c, last, &[0x71]);
+    with_client(&after, |link, view| {
+        link.test_advance_counters(last);
+        assert_eq!(link.request(&[0x61]).expect("counter 2^32 - 1"), vec![0x71]);
+        let written = view.written();
+        let records = split_messages(&w, &written[k.hello_message.len()..]);
+        assert_eq!(records.len(), 1);
+        assert_eq!(i.open_record(&k.k_c2r, last, &records[0]), Some(vec![0x61]));
+        assert_eq!(link.request(&[0x62]).err(), Some(LinkError::CounterLimit));
+        assert_eq!(view.written(), written, "nothing sent at 2^32");
+        assert!(link.is_closed());
+    });
+}
+
+/// Grok 4, the relay twin: the record at 2^32 - 1 is handed on and answered at
+/// 2^32 - 1; a record at 2^32 is refused before it is opened or handed on.
+#[test]
+fn grok4_relay_uses_counter_2_pow_32_minus_1_and_refuses_2_pow_32() {
+    let w = wire();
+    let i = Indep(&w);
+    let last = w.counter_limit - 1;
+    let (mut server, mut rec) = relay_after_hello();
+    server.test_advance_counters(last);
+    let out = server
+        .on_bytes(&i.seal_record(&kat().k_c2r, last, &[0x61]), &mut rec)
+        .expect("counter 2^32 - 1");
+    assert_eq!(
+        i.open_record(&kat().k_r2c, last, &out),
+        Some(default_reply(&[0x61]))
+    );
+    let at_limit = i.seal_record(&kat().k_c2r, w.counter_limit, &[0x62]);
+    assert_eq!(
+        server.on_bytes(&at_limit, &mut rec).err(),
+        Some(LinkClose::CounterLimit)
+    );
+    assert_eq!(
+        rec.seen,
+        vec![vec![0x61]],
+        "the record at 2^32 was not handed on"
+    );
+    assert!(server.is_closed());
+}
