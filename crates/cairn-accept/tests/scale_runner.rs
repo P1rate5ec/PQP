@@ -22,7 +22,7 @@ fn scale(args: &[&str]) -> (i32, String) {
 fn rows(text: &str) -> Vec<String> {
     text.lines()
         .filter(|l| l.contains(" | "))
-        .map(|l| l.rsplitn(2, " | ").nth(1).unwrap_or("").to_string())
+        .map(|l| l.rsplit_once(" | ").map_or("", |x| x.0).to_string())
         .collect()
 }
 
