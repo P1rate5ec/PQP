@@ -72,8 +72,10 @@ fn mut_rekey_params_follow_the_section_12_table() {
     assert_eq!(params_for(&MESHCORE), row(155, 13, 14));
     assert_eq!(params_for(&RETICULUM), row(249, 9, 9));
     // "Meshtastic, PKC overhead inside": P = 194 (no named profile carries it).
+    // Own allowances that differ from the table, so the 194 row is what decides.
     let pkc = Profile {
         chunk_payload: 194,
+        allowance_20: (1, 1),
         ..MESHTASTIC_PROFILE
     };
     assert_eq!(params_for(&pkc), row(194, 12, 11));
