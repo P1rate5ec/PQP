@@ -360,3 +360,45 @@ pub(crate) fn decode_hot(bytes: &[u8]) -> Result<HotParts, StoreError> {
         hot: SecretBuf::new(rest.to_vec()),
     })
 }
+
+/// Unit "B" (2026-12-11): the shortest frames, which kill the `<` to `<=`
+/// mutants of the three length checks above. AI-written, no human review.
+#[cfg(test)]
+mod mutant_tests {
+    use super::*;
+
+    fn key() -> SecretBytes<32> {
+        SecretBytes::new([0x4D; 32])
+    }
+
+    #[test]
+    fn an_empty_plaintext_record_opens() {
+        let frame = seal_record(3, 9, &key(), &[]).unwrap();
+        assert_eq!(frame.len(), RECORD_HEADER_LEN + aead::TAG_LEN);
+        let opened = open_record(&frame, &key()).unwrap();
+        assert_eq!((opened.record_id, opened.generation), (3, 9));
+        assert!(opened.plaintext.is_empty());
+    }
+
+    #[test]
+    fn the_shortest_other_version_record_is_recognised() {
+        let mut header = [0u8; RECORD_HEADER_LEN];
+        header[0] = RECORD_VERSION + 1;
+        header[1..3].copy_from_slice(&3u16.to_be_bytes());
+        let mut aad = Vec::new();
+        aad.extend_from_slice(LABEL_RECORD);
+        aad.extend_from_slice(&header);
+        let sealed = aead::try_seal(&key(), &NONCE, &aad, &[]).unwrap();
+        let mut frame = header.to_vec();
+        frame.extend_from_slice(&sealed);
+        assert_eq!(frame.len(), RECORD_HEADER_LEN + aead::TAG_LEN);
+        assert!(opens_as_other_version(&frame, 3, &key()));
+    }
+
+    #[test]
+    fn a_bare_header_reads() {
+        let frame = seal_record(5, 7, &key(), &[]).unwrap();
+        assert_eq!(frame_header(&frame[..RECORD_HEADER_LEN]), Some((5, 7)));
+        assert_eq!(frame_header(&frame[..RECORD_HEADER_LEN - 1]), None);
+    }
+}
