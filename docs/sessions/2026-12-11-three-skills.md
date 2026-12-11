@@ -57,3 +57,12 @@ Under the lock: `cargo clippy --workspace --all-targets --locked -- -D warnings`
 `cargo test --workspace --locked -- --test-threads=2` exit 0 (228 test binaries ok);
 `cargo test -p cairn-core --features pairing` on the four `mutants_*` targets exit 0.
 `cargo fmt --check` fails only on the base file `crates/cairn-core/tests/refmodel_emit.rs` (not touched).
+
+## Lead's log (2026-12-11)
+
+- Owner's instruction (thread, 2026-12-10 21:57 EST): "Do everything. Just make sure it's perfect by the time I'm up", meaning every prompt of the three-skill proposal. Base `origin/P=QP` `f5d501e`; work branch `claude/project-thread-d8gyhl`; draft PR P1rate5ec/PQP#1 into `P=QP`.
+- The CI gate on `P=QP` had been red since 2026-12-03 (`wiring_outputs_keep_no_stale_stack_at_any_offset`). Reproduced here on x86_64 Linux: the 416-byte `Vec<Output>` buffer freed after PAIR_START held the planted stack in the unwritten tail of an `Output::PairingLink` slot (HSR-1). Fixed in `9932a07`; 7/7 in default, release and non-incremental builds. The six helpers are `cfg(feature = "pairing")` so the crate's own clippy without features is clean.
+- `make push-check` would fail CI after verify: 14 known false positives under the new commit ids. Recorded in `.gitleaksignore` with the reason.
+- Units merged: A findings map (485 IDs), reference model (0 disagreements on 1,000,000 inputs per function), B mutants and fuzzing (58 tests, 0 crashes), C accept-scale (25,000 per cell), claims map (171 claims) and IMPOSSIBLE.md. CI gained a `conformance-done` job.
+- Not done tonight: Kani harnesses and the Tamarin port (not attempted), the D cut (IMPOSSIBLE.md), 1,000,000 per cell (IMPOSSIBLE.md), `make planted-faults`, `make model`.
+- Root caveat: this machine runs as root, so 3 permission tests in `scripts/run_py_tests.py` fail here; CI runs as a normal user.

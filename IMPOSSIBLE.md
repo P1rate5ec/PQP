@@ -47,3 +47,32 @@ Diagnosis is one of: **underspecified** (the target or the specification does no
 - **Context:** `stages/03_verify/output/heap_scan_rows_finding.md` (the boot case); `stages/03_verify/output/l3_output_push_measure.md` (aarch64, 2026-11-29: "Not reproduced" for all five units in all three modes); commit message of `9932a07` (x86_64: "The CI gate on P=QP has been red since 2026-12-03 at `wiring_outputs_keep_no_stale_stack_at_any_offset`"; CI run 47023748222 on `P=QP`, checked with `gh` on 2026-12-11, shows that unit failing); `stages/00_design/output/decisions.md`, "2026-11-29 (night): INB-R-1 / R68-1".
 - **Failing check:** `cargo test --manifest-path conformance-pairing/Cargo.toml --locked --test pairing_heap_scan` on x86_64 Linux before `9932a07` (`wiring_outputs_keep_no_stale_stack_at_any_offset`).
 - **Next time try:** run every heap-scan unit on both aarch64 and x86_64 in all three build modes before calling a stale-stack case "not reproduced"; prefer a construction that cannot leave stale bytes (an `Output` that zeroizes, or building every push over wiped stack as `rows.rs` now does) to measurement, and add a guard that fails if a push bypasses the scrub-then-build helpers.
+
+---
+
+## 1,000,000 simulated conversations per acceptance cell
+
+- **Date:** 2026-12-11.
+- **Status:** OPEN.
+- **Diagnosis:** compute ceiling (none of the three labels fits exactly; closest is model-ceiling in the sense that the goal and check are clear and the run did not reach them). The harness is not the cost: a perf profile puts about 70% of a lossy conversation's CPU in pairing (FrodoKEM-1344 key generation and SHAKE) and under 2% in harness code.
+- **Model / Harness:** Claude Opus 5.5 (unit C); `make accept-scale N=25000 JOBS=2` on a 4-core Linux machine.
+- **Goal:** 1,000,000 conversations in each cell (loss0, loss20i, loss20b, loss40i, loss40b, internet-basic, internet-tcp, pq), fresh seeds, 0 violations, every non-delivery sorted to a spec reason; planted faults A03 and A16 caught.
+- **Prompt used:**
+  > Make the acceptance run 1,000,000 conversations per cell across every carrier profile and loss model, fresh seeds, zero safety violations, every non-delivery classified; profile and speed up the harness only; prove the ceiling if it does not fit.
+- **Context:** commit `c89f767` (branch `work/scale`, merged into `claude/project-thread-d8gyhl`); raw output `stages/03_verify/output/2026-12-11-accept-scale/`.
+- **Failing check:** throughput, measured: about 19 to 20 conversations per CPU second in the lossy cells, 17.6 internet-basic, 8.35 internet-tcp, 5.28 pq. 1,000,000 in every cell is about 630,000 CPU seconds (about 175 CPU hours). Reached: 25,000 per cell (200,000 conversations). Results at that size: 0 safety violations and 0 unclassified non-deliveries in every cell; **102 of 25,000 pq conversations fail a liveness check** (a long conversation with no completed C1a epoch, or `NeverStepped`), the same class also present in the clean 2,000-run used as the planted-fault baseline. Planted fault A16 is caught (ArrivedUnread lines appear that the clean run does not have); **A03 is not distinguishable from the clean run at 2,000 conversations** (identical violation lines), so at this size the scale run does not catch A03 (`make planted-faults`, the assertion-based classifier, was not re-run tonight).
+- **Next time try:** run the cells on more cores (the run is embarrassingly parallel: 175 CPU hours is about 3.5 hours on 50 cores); cache one pairing per seed class or add a cell that starts from a stored paired state, so the per-conversation cost is the messaging, not FrodoKEM key generation. Triage the pq liveness class first: it is a new finding at this scale (0.41%).
+
+---
+
+## Halve cairn-core with every gate unchanged (prompt D)
+
+- **Date:** 2026-12-11.
+- **Status:** OPEN, not attempted.
+- **Diagnosis:** missing-check. `cairn-core/src` is 18,208 lines (tests 25,764). The independent reference model (`model/reference/`) covers frames, the chunker, chain tags and resync entry derivation, not the session, ratchet, C1a re-key or node wiring, which hold most of the lines. Mutation testing tonight still left about 58 survivors on those paths. Deleting half of the code checked only by its own tests would trade a verified state for an unverified one overnight.
+- **Model / Harness:** lead session (Claude Opus 5.5); judged before any edit.
+- **Goal:** `git diff --stat` on crates/cairn-core shows at least 50% net deletion, with `make verify`, `make conformance-done`, `make accept-smoke` and the heap scans identical before and after, and mutation survivors not rising.
+- **Prompt used:** prompt D of the proposal "Be delusional, ambitious, superintelligent: applied to PQP" (2026-12-10).
+- **Context:** branch `claude/project-thread-d8gyhl`, after the merges of 2026-12-11.
+- **Failing check:** none run; the precondition (an oracle independent of the code for the parts to be cut) is missing.
+- **Next time try:** extend the reference model to the session layer (§7.3 to §7.7, §9) and the differential run to whole transcripts; kill the remaining survivors; then cut, one module at a time, with the differential run and the gates as the judge.
