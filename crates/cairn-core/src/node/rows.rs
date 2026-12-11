@@ -70,6 +70,43 @@ fn push_built(outputs: &mut Vec<Output>, peer: Option<Fingerprint>, status: Stat
     outputs.push(Output::Status { peer, status });
 }
 
+/// Push an `Output::PairingLink` over wiped stack (HSR-1, the wiring arms).
+/// The record is moved in as a `Vec`, and the `Output` is built only inside
+/// [`push_link_built`], so the bytes of its slot that the variant does not
+/// write come from stack just wiped. Reproduced on x86_64 Linux by
+/// `wiring_outputs_keep_no_stale_stack_at_any_offset` (CI of 2026-12-03).
+pub(super) fn push_link(outputs: &mut Vec<Output>, record: Vec<u8>) {
+    scrub_stack();
+    push_link_built(outputs, record);
+}
+
+#[inline(never)]
+fn push_link_built(outputs: &mut Vec<Output>, record: Vec<u8>) {
+    outputs.push(Output::PairingLink(record));
+}
+
+/// Push an `Output::Controller` over wiped stack (HSR-1), as [`push_link`].
+pub(super) fn push_controller(outputs: &mut Vec<Output>, msg: Vec<u8>) {
+    scrub_stack();
+    push_controller_built(outputs, msg);
+}
+
+#[inline(never)]
+fn push_controller_built(outputs: &mut Vec<Output>, msg: Vec<u8>) {
+    outputs.push(Output::Controller(msg));
+}
+
+/// Push an `Output::Carrier` over wiped stack (HSR-1), as [`push_link`].
+pub(super) fn push_carrier(outputs: &mut Vec<Output>, peer: Fingerprint, frame: Vec<u8>) {
+    scrub_stack();
+    push_carrier_built(outputs, peer, frame);
+}
+
+#[inline(never)]
+fn push_carrier_built(outputs: &mut Vec<Output>, peer: Fingerprint, frame: Vec<u8>) {
+    outputs.push(Output::Carrier { peer, frame });
+}
+
 impl<M: Medium, E: Entropy> Node<M, E> {
     /// Load every listed session (§8 boot). A row that does not load stops
     /// alone (R7-22) and nothing of it is written or destroyed.
