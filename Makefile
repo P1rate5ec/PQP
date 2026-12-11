@@ -1,4 +1,4 @@
-.PHONY: verify build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
+.PHONY: verify findings build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -49,6 +49,13 @@ verify:
 	python3.11 scripts/run_py_tests.py
 	python3.11 scripts/check_spec.py docs/spec
 	python3.11 scripts/check_protected.py --require-core protected.sha256
+	$(MAKE) --no-print-directory findings
+
+# Every review finding mapped to the check that would catch it coming back
+# (conformance/findings.toml; unit "A: every finding a test", 2026-12-11).
+# Runs in about two seconds, so `verify` calls it.
+findings:
+	python3.11 scripts/check_findings.py
 
 # Xtensa build check (plan unit P3-FLASH, 2026-11-30). Not part of `verify`:
 # it needs the Espressif toolchain (`espup install --targets esp32s3`, the

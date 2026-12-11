@@ -1,0 +1,4931 @@
+# Every finding recorded by a review, mapped to the check that would catch it
+# coming back. Checked by `python3.11 scripts/check_findings.py` (`make findings`).
+# AI-written (Claude, unit "A: every finding a test", 2026-12-11), no human review.
+# Statuses: fixed / open / ruled-not-a-defect / deferred-harden-later.
+# Kinds: test (Rust or Python test), proverif (a model query), script (a gate
+# script's check), process (no automated check; `check` says what covers it).
+
+[[family]]
+pattern = 'M1-F[0-9]+'
+home = "m1_store_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M2-F[0-9]+|M2-X[0-9]+'
+home = "m2_message_chain_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M2R-[0-9]+'
+home = "m2_fix_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M3-F[0-9]+'
+home = "m3_resync_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M3R-[0-9]+'
+home = "rebuild_m3_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M4-F[0-9]+'
+home = "m4_ratchet_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M4bR-[0-9]+'
+home = "rebuild_m4b_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M5-F[0-9]+'
+home = "m5_braid_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M7R-[0-9]+|M7-F[0-9]+'
+home = "m7_node_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M7S-[0-9]+'
+home = "m7_slice_review.md"
+files = ["*"]
+[[family]]
+pattern = 'M7FR-[0-9]+'
+home = "m7_fix_review.md"
+files = ["*"]
+[[family]]
+pattern = 'U7-S[0-9]+'
+home = "u7_store_review.md"
+files = ["*"]
+[[family]]
+pattern = 'U7F-[0-9]+'
+home = "u7_fix_review.md"
+files = ["*"]
+[[family]]
+pattern = 'C7O-[0-9]+'
+home = "c7_oracle_review.md"
+files = ["*"]
+[[family]]
+pattern = 'C8O-[0-9]+'
+home = "c8_oracle_review.md"
+files = ["*"]
+[[family]]
+pattern = 'C8B-[0-9]+'
+home = "c8_build_review.md"
+files = ["*"]
+[[family]]
+pattern = 'C9O-[0-9]+'
+home = "c9_oracle_review.md"
+files = ["*"]
+[[family]]
+pattern = 'C9B-[0-9]+'
+home = "c9_build_review.md"
+files = ["*"]
+[[family]]
+pattern = 'INB-[0-9]+'
+home = "inbox_design_review.md"
+files = ["*"]
+[[family]]
+pattern = 'INB-R-[0-9]+'
+home = "inbox_build_review.md"
+files = ["*"]
+[[family]]
+pattern = 'O6-R-[0-9]+'
+home = "inb_o6_review.md"
+files = ["*"]
+[[family]]
+pattern = 'O6-R2-[0-9]+'
+home = "inb_o6_review_r2.md"
+files = ["*"]
+[[family]]
+pattern = 'O6-R3-[0-9]+|R3R5-[0-9]+'
+home = "r3r5_o6r3_review.md"
+files = ["*"]
+[[family]]
+pattern = 'HSR-[0-9]+'
+home = "heap_scan_rows_finding.md"
+files = ["*"]
+[[family]]
+pattern = 'O6L-[0-9]+'
+home = "o6l_review.md"
+files = ["*"]
+[[family]]
+pattern = 'DR-[0-9]+'
+home = "delta_review_5e84aa3.md"
+files = ["*"]
+[[family]]
+pattern = 'MIN-[0-9]+|NIT-[0-9]+'
+home = "2026-11-29-cto-merge-review.md"
+[[family]]
+pattern = 'R67-[0-9]+'
+home = "2026-11-29-cto-night-review.md"
+files = ["*"]
+[[family]]
+pattern = 'M[0-9]+|N[0-9]+'
+home = "2026-11-29-cto-night-review.md"
+position = "definition"
+[[family]]
+pattern = 'M[0-9]+|N[0-9]+'
+home = "2026-11-30-cto-candidate1-review.md"
+position = "definition"
+[[family]]
+pattern = 'C-B[0-9]+|[BCDGS]-M[0-9]+|D-m[0-9]+'
+home = "2026-11-30-stage0-exit-review.md"
+files = ["*"]
+[[family]]
+pattern = 'W-[0-9]+'
+home = "2026-12-02-m5wire-review.md"
+[[family]]
+pattern = 'N-[0-9]+'
+home = "2026-12-02-s1-net-review.md"
+files = ["2026-12-02-s1-net-review.md", "2026-12-02-s1-netfix-review.md"]
+[[family]]
+pattern = 'F-[0-9]+'
+home = "2026-12-02-s1-netfix-review.md"
+[[family]]
+pattern = 'Kimi [1-5]|Grok [1-5]'
+home = "2026-12-02-s1-netfix-review.md"
+[[family]]
+pattern = 'I-[1-8]'
+home = "phase0_final_review.md"
+[[family]]
+pattern = 'MR-[0-9]+|OQ-[0-9]+'
+home = "revision7_rulings_review.md"
+files = ["revision7_rulings_review.md", "revision7_rulings_rereview.md"]
+[[family]]
+pattern = 'S1B-[0-9]+'
+home = "s1_build_review.md"
+files = ["*"]
+[[family]]
+pattern = 'S1D-[0-9]+'
+home = "s1_draft_review.md"
+files = ["*"]
+[[family]]
+pattern = 'S1A-[0-9]+'
+home = "s1a_review.md"
+files = ["*"]
+[[family]]
+pattern = 'N[0-9]+'
+home = "design_review_2.md"
+position = "definition"
+[[family]]
+pattern = 'R[0-9]+|S[0-9]+'
+home = "design_review_2_rereview.md"
+position = "definition"
+[[family]]
+pattern = 'B[0-9]+'
+home = "rebuild_plan_review.md"
+position = "definition"
+[[family]]
+pattern = 'C[0-9]+|I[0-9]+'
+home = "runner_deep_review.md"
+position = "definition"
+[[family]]
+pattern = 'F[0-9]+'
+home = "spec_r6_review.md"
+position = "definition"
+[[family]]
+pattern = 'F[0-9]+'
+home = "model_findings.md"
+position = "definition"
+[[family]]
+pattern = 'I-[0-9]+'
+home = "o6l_review.md"
+position = "definition"
+
+[[not_finding]]
+pattern = 'R7-[0-9]+|R7-C[0-9]+'
+reason = "ruling items of revision 7 and change items R7-C* (stages/00_design/output/revision7_rulings.md), reviewed as proposals, not findings"
+[[not_finding]]
+pattern = '[BCEHKLMPRSV]-0?[0-9]+|[BCR]-0x|I-0[0-9]'
+reason = "row codes of the frozen specification (halt, refusal, status and check rows of docs/spec/cairn-wire-v0.3.md, sections 9 to 13)"
+[[not_finding]]
+pattern = 'S1-U[0-9]+a?|I-U[0-9]+|F0-D[0-9]+|INB-O6b?|U11-[A-Z0-9]+|N1-N5'
+reason = "plan units, cards and ranges of units (stages/02_build), not findings"
+[[not_finding]]
+pattern = 'Q-[0-9]+'
+reason = "questions of the rebuild plan (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md) and the owner's questions, answered, not findings"
+[[not_finding]]
+pattern = 'O-[0-9]+'
+files = ["c9_oracle_review.md", "inbox_design_review.md", "2026-11-29-orch-auto-r7c11.md"]
+reason = "design options O-1 to O-12 of the U6 design note, and owner question O-6, reviewed as proposals"
+[[not_finding]]
+pattern = 'H1[ab]-[0-9]+|H2b?-[0-9]+'
+files = ["model_phase1_review.md"]
+reason = "ProVerif query names of model/healing_queue.pv, described by the review, not findings"
+[[not_finding]]
+pattern = 'SHA-256|SHA3-256|AES-256|ESP32-S3|BIP-[0-9]+|RUSTSEC-[0-9]+-[0-9]+|DSA-65|KEM-[0-9]+'
+reason = "names of algorithms, chips, standards and advisories"
+[[not_finding]]
+pattern = 'OLD-N[0-9]+|[A-Z][0-9]{2}'
+files = ["2026-12-02-s1-netfix-review.md"]
+reason = "names of planted mutants in the mutation tables, not findings"
+
+[[finding]]
+id = "MIN-1"
+source = "stages/03_verify/output/2026-11-29-cto-merge-review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "docs/RESUME.md rewritten (9211754)"
+
+[[finding]]
+id = "NIT-1"
+source = "stages/03_verify/output/2026-11-29-cto-merge-review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no disposition found by the map author"
+
+[[finding]]
+id = "NIT-2"
+source = "stages/03_verify/output/2026-11-29-cto-merge-review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no disposition found by the map author"
+
+[[finding]]
+id = "M1"
+source = "stages/03_verify/output/2026-11-29-cto-night-review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "docs corrected in 9bb7806 (design note)"
+
+[[finding]]
+id = "N1"
+source = "stages/03_verify/output/2026-11-29-cto-night-review.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "docs corrected in 9bb7806"
+
+[[finding]]
+id = "N2"
+source = "stages/03_verify/output/2026-11-29-cto-night-review.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "doc comment corrected in 9bb7806"
+
+[[finding]]
+id = "N3"
+source = "stages/03_verify/output/2026-11-29-cto-night-review.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "oracle errata in 9bb7806"
+
+[[finding]]
+id = "N4"
+source = "stages/03_verify/output/2026-11-29-cto-night-review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "process nit about one past commit; nothing to fix in code"
+
+[[finding]]
+id = "N5"
+source = "stages/03_verify/output/2026-11-29-cto-night-review.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "status row corrected in 9bb7806"
+
+[[finding]]
+id = "R67-1"
+source = "stages/03_verify/output/2026-11-29-cto-night-review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/r67_first_reoffer.rs", fn = "r67_accepted_and_notag_first" },
+  { file = "crates/cairn-accept/tests/r67_first_reoffer.rs", fn = "r67_kept_first_is_recorded" },
+  { file = "crates/cairn-accept/tests/r67_first_reoffer.rs", fn = "r67_kept_then_end_accepted_is_not_reoffered" },
+]
+
+[[finding]]
+id = "M1"
+source = "stages/03_verify/output/2026-11-30-cto-candidate1-review.md"
+severity = "major"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "the silent-loss finding (lost boot RESYNC) is OPEN in docs/status.md \"Open findings\"; the acceptance gate does not report it"
+
+[[finding]]
+id = "M2"
+source = "stages/03_verify/output/2026-11-30-cto-candidate1-review.md"
+severity = "minor"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "liveness tolerance widened; open on lane pqp/u11-wait"
+
+[[finding]]
+id = "M3"
+source = "stages/03_verify/output/2026-11-30-cto-candidate1-review.md"
+severity = "minor"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "capped cell runs only as crate tests; documented"
+
+[[finding]]
+id = "N1"
+source = "stages/03_verify/output/2026-11-30-cto-candidate1-review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "README nit; no disposition found"
+
+[[finding]]
+id = "B-M1"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-btc/tests/ladder.rs", fn = "a_time_locked_offer_is_not_offered_before_its_height" },
+  { file = "crates/cairn-btc/tests/tx.rs", fn = "a_time_locked_or_non_final_offer_is_refused" },
+]
+
+[[finding]]
+id = "B-M2"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-btc-gateway/tests/gateway.rs", fn = "a_proof_reply_verifies_under_the_header_chain_and_drives_the_ladder" },
+  { file = "crates/cairn-btc/tests/ladder.rs", fn = "a_gateway_report_never_ranks_above_funded_and_never_confirms" },
+  { file = "crates/cairn-btc/tests/ladder.rs", fn = "the_ladder_is_bounded_and_takes_one_record_per_request" },
+]
+
+[[finding]]
+id = "B-M3"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-btc/tests/ladder.rs", fn = "every_step_says_regtest_and_what_is_unchecked" },
+]
+
+[[finding]]
+id = "C-B1"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "blocker"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-contacts/tests/revocation.rs", fn = "a_revocation_removes_every_holder_of_the_hash" },
+]
+
+[[finding]]
+id = "C-M1"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "C-M2"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-M1"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-m1"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-m2"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-m3"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-m4"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-m5"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-m6"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "D-m7"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+
+[[finding]]
+id = "G-M1"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/u11_unread_planted.rs", fn = "a_planted_lost_delivery_is_found_in_a_lossy_cell" },
+  { file = "crates/cairn-accept/tests/u11_unread_planted.rs", fn = "a_planted_lost_delivery_is_reported_exactly" },
+  { file = "crates/cairn-accept/tests/u11_unread_planted.rs", fn = "the_runner_exits_1_with_an_unread_line_for_the_plant" },
+]
+
+[[finding]]
+id = "G-M2"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_planted_faults.py", fn = "test_the_smoke_check_passes_only_at_exit_0" },
+]
+
+[[finding]]
+id = "S-M1"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/s1rest_rotation.rs", fn = "a_queue_the_relay_erased_does_not_stop_the_poll_of_the_others" },
+]
+
+[[finding]]
+id = "S-M2"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "process"
+check = "wording only: s1_exit.rs says the check judges the model core (decisions.md 2026-11-30 evening item 5)"
+
+[[finding]]
+id = "S-M3"
+source = "stages/03_verify/output/2026-11-30-stage0-exit-review.md"
+severity = "major"
+status = "fixed"
+kind = "process"
+check = "wording only: the mailbox README names the caller's promises (decisions.md 2026-11-30 evening item 5)"
+
+[[finding]]
+id = "W-1"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "medium"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "review of 2026-12-02; no fix found"
+
+[[finding]]
+id = "W-2"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "medium"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "test gap; no fix found"
+
+[[finding]]
+id = "W-3"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "medium"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "test gap; no fix found"
+
+[[finding]]
+id = "W-4"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "medium"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+note = "the review says the owner already deferred it"
+
+[[finding]]
+id = "W-5"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found"
+
+[[finding]]
+id = "W-6"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "test gap; no fix found"
+
+[[finding]]
+id = "W-7"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "test gap; no fix found"
+
+[[finding]]
+id = "W-8"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "informational"
+
+[[finding]]
+id = "W-9"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "informational"
+
+[[finding]]
+id = "W-10"
+source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "informational"
+
+[[finding]]
+id = "N-1"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "n1_fetch_cut_starts_exactly_where_16_cells_stop_fitting" },
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "n1_real_relay_fetch_at_cell_len_65535_returns_15_of_16" },
+]
+
+[[finding]]
+id = "N-2"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1u4_fix.rs", fn = "n2_client_delivers_an_answer_within_the_bound" },
+  { file = "conformance/tests/s1u4_fix.rs", fn = "n2_client_reads_a_claimed_length_a_piece_at_a_time" },
+  { file = "conformance/tests/s1u4_fix.rs", fn = "n2_client_refuses_a_header_above_what_the_request_can_be_answered_with" },
+]
+
+[[finding]]
+id = "N-3"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/net_link.rs", fn = "n3_internet_tcp_two_layers_and_a_relay_over_loopback_inside_the_link" },
+  { file = "crates/cairn-relay/tests/net_link.rs", fn = "n3_q11_no_configured_pin_no_create_and_the_missing_pin_is_shown" },
+]
+
+[[finding]]
+id = "N-4"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "test gap; not in the fix table of the S1-NET fix review"
+
+[[finding]]
+id = "N-5"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+note = "secrets moved by value on the stack"
+
+[[finding]]
+id = "N-6"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1u4_fix.rs", fn = "n6_relay_refuses_other_lengths_before_the_handshake_on_the_header" },
+]
+
+[[finding]]
+id = "N-7"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "loopback limits; not in the fix table"
+
+[[finding]]
+id = "N-8"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/net_loopback.rs", fn = "n8_the_listener_is_bound_to_127_0_0_1_only" },
+]
+
+[[finding]]
+id = "N-9"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "fixed by inspection (wrapping_add in the demo binary); no test, demo only"
+
+[[finding]]
+id = "N-10"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "test gaps; not in the fix table"
+
+[[finding]]
+id = "N-11"
+source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "a note for the draft"
+
+[[finding]]
+id = "F-1"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "medium"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "medium; READMEs disclose the AEAD half as harden later; no fix found"
+
+[[finding]]
+id = "F-2"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "low; listed as left by the S1-NET fix review; no fix found"
+
+[[finding]]
+id = "F-3"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "low; listed as left by the S1-NET fix review; no fix found"
+
+[[finding]]
+id = "F-4"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "low; listed as left by the S1-NET fix review; no fix found"
+
+[[finding]]
+id = "F-5"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "low; listed as left by the S1-NET fix review; no fix found"
+
+[[finding]]
+id = "F-6"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "low; listed as left by the S1-NET fix review; no fix found"
+
+[[finding]]
+id = "F-7"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "low; listed as left by the S1-NET fix review; no fix found"
+
+[[finding]]
+id = "F-8"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "low; listed as left by the S1-NET fix review; no fix found"
+
+[[finding]]
+id = "Grok 3"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+fix = "fd4540d"
+tests = [
+  { file = "crates/cairn-primitives/tests/zeroize_features.rs", fn = "sha256_state_under_hmac_and_hkdf_is_wiped_on_drop" },
+]
+
+[[finding]]
+id = "Grok 4"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1u4_fix.rs", fn = "grok4_client_uses_counter_2_pow_32_minus_1_and_refuses_2_pow_32" },
+  { file = "conformance/tests/s1u4_fix.rs", fn = "grok4_relay_uses_counter_2_pow_32_minus_1_and_refuses_2_pow_32" },
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "grok4_real_relay_through_the_link_answers_the_largest_fetch_and_stays_open" },
+]
+
+[[finding]]
+id = "Kimi 1"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+fix = "fd4540d"
+tests = [
+  { file = "crates/cairn-primitives/tests/zeroize_features.rs", fn = "sha256_state_under_hmac_and_hkdf_is_wiped_on_drop" },
+]
+
+[[finding]]
+id = "Kimi 2"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "kimi2_create_past_the_queue_budget_is_refused_never_evicting" },
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "kimi2_put_past_the_byte_budget_is_quota_never_evicting" },
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "kimi2_the_default_budget_is_bounded" },
+]
+
+[[finding]]
+id = "Kimi 3"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "n1_fetch_cut_starts_exactly_where_16_cells_stop_fitting" },
+  { file = "crates/cairn-relay/tests/s1_net_fix.rs", fn = "n1_real_relay_fetch_at_cell_len_65535_returns_15_of_16" },
+]
+
+[[finding]]
+id = "Kimi 4"
+source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1u4_fix.rs", fn = "kimi4_bytes_after_a_record_in_the_same_input_are_refused" },
+  { file = "conformance/tests/s1u4_fix.rs", fn = "kimi4_pending_input_is_at_most_one_largest_message_and_its_header" },
+  { file = "conformance/tests/s1u4_fix.rs", fn = "kimi4_pipelined_requests_are_refused_before_any_is_handled" },
+]
+
+[[finding]]
+id = "C7O-1"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c7.rs", fn = "c7_rule_g_ignores_older_report" },
+]
+
+[[finding]]
+id = "C7O-2"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_cap_liveness_trace_replay" },
+  { file = "conformance/tests/c7.rs", fn = "c7_cap_liveness_reorder_small" },
+  { file = "conformance/tests/m3.rs", fn = "m3_cap_liveness_exhaustive_small" },
+]
+
+[[finding]]
+id = "C7O-3"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_window_bounds" },
+  { file = "conformance/tests/m3.rs", fn = "m3_window_stops_at_last_block" },
+  { file = "conformance/tests/c7.rs", fn = "c7_resync_after_data_of_its_block_is_accepted" },
+]
+
+[[finding]]
+id = "C7O-4"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_jump_walk_bound" },
+  { file = "conformance/tests/m3.rs", fn = "m3_cap_liveness_trace_replay" },
+  { file = "conformance/tests/m3.rs", fn = "m3_window_bounds" },
+]
+
+[[finding]]
+id = "C7O-5"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_reply_after_message_frame_is_fresh" },
+  { file = "conformance/tests/c7.rs", fn = "c7_capped_sender_recovers_under_swap" },
+  { file = "conformance/tests/m3.rs", fn = "m3_window_bounds" },
+]
+
+[[finding]]
+id = "C7O-6"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/checker_sensitivity.rs", fn = "an_epoch_that_goes_back_is_reported" },
+]
+
+[[finding]]
+id = "C7O-7"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c7.rs", fn = "c7_older_report_changes_nothing" },
+]
+
+[[finding]]
+id = "C7O-8"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/c7_followups.rs", fn = "an_equal_report_moves_no_a_and_rule_g_still_acts" },
+]
+
+[[finding]]
+id = "C7O-9"
+source = "stages/03_verify/output/c7_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c7.rs", fn = "c7_late_resync_moves_no_position" },
+  { file = "conformance/tests/c7.rs", fn = "c7_older_report_changes_nothing" },
+  { file = "conformance/tests/m3.rs", fn = "m3_cap_liveness_trace_replay" },
+]
+
+[[finding]]
+id = "C8B-1"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "medium"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "measured 2026-11-29, not fixed (docs/status.md \"Open findings\")"
+
+[[finding]]
+id = "C8B-2"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/node.rs", fn = "promotion_is_idempotent_when_the_table_commit_is_lost" },
+]
+
+[[finding]]
+id = "C8B-3"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_gated_send_makes_statement_due" },
+  { file = "crates/cairn-core/tests/caps_u5_review_probes.rs", fn = "a_gated_send_uses_the_base_interval_after_the_resends_doubled" },
+]
+
+[[finding]]
+id = "C8B-4"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/caps_u5_review_probes.rs", fn = "a_k08_acknowledgement_leaves_acked_alone_and_the_session_loads" },
+  { file = "conformance/tests/c8.rs", fn = "c8_acknowledged_rollback_moves_own_generation" },
+]
+
+[[finding]]
+id = "C8B-5"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/caps_u5_review_probes.rs", fn = "a_profile_change_at_the_last_generation_is_k08_and_keeps_the_fields" },
+]
+
+[[finding]]
+id = "C8B-6"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/caps_u5_review_probes.rs", fn = "a_full_session_with_the_all_zero_capability_state_does_not_decode" },
+]
+
+[[finding]]
+id = "C8B-7"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/node.rs", fn = "promotion_is_idempotent_when_the_table_commit_is_lost" },
+  { file = "crates/cairn-core/tests/wiring_u5_review_probes.rs", fn = "the_link_carries_only_the_frames_of_the_peer_paired_over_it" },
+]
+
+[[finding]]
+id = "C8B-8"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/u5_gap_tests.rs", fn = "a_poll_whose_statement_commit_fails_still_releases_the_committed_resync" },
+]
+
+[[finding]]
+id = "C8B-9"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/u5_gap_tests.rs", fn = "the_session_api_refuses_an_oversize_frame_under_a_held_tag_as_k04" },
+]
+
+[[finding]]
+id = "C8B-10"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/u5_gap_tests.rs", fn = "the_chunk_limit_is_the_least_of_both_sides_payloads" },
+]
+
+[[finding]]
+id = "C8B-11"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/u5_gap_tests.rs", fn = "an_older_k08_statement_that_asks_for_an_answer_is_not_answered" },
+]
+
+[[finding]]
+id = "C8B-12"
+source = "stages/03_verify/output/c8_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/u5_gap_tests.rs", fn = "a_stored_peer_state_that_no_build_writes_does_not_decode" },
+  { file = "crates/cairn-core/tests/u5_gap_tests.rs", fn = "an_empty_user_message_is_counted_as_an_invalid_plaintext" },
+]
+
+[[finding]]
+id = "C8O-1"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/f0.rs", fn = "f0_hot_v2_strict" },
+]
+
+[[finding]]
+id = "C8O-2"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_no_user_body_before_the_exchange" },
+  { file = "conformance/tests/c8.rs", fn = "c8_old_build_peer_is_never_delivered" },
+]
+
+[[finding]]
+id = "C8O-3"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_version_checked_before_length" },
+]
+
+[[finding]]
+id = "C8O-4"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_k_rows_erase_the_entry" },
+  { file = "conformance/tests/c8.rs", fn = "c8_refused_statement_acknowledges_nothing" },
+]
+
+[[finding]]
+id = "C8O-5"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_k_rows_counted" },
+  { file = "conformance/tests/c8.rs", fn = "c8_resend_interval_doubles_to_ceiling" },
+]
+
+[[finding]]
+id = "C8O-6"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_acknowledged_rollback_moves_own_generation" },
+  { file = "conformance/tests/c8.rs", fn = "c8_store_rollback_is_healed" },
+]
+
+[[finding]]
+id = "C8O-7"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_no_user_body_before_the_exchange" },
+  { file = "conformance/tests/c8.rs", fn = "c8_resend_interval_doubles_to_ceiling" },
+  { file = "conformance/tests/c8.rs", fn = "c8_refused_statement_acknowledges_nothing" },
+]
+
+[[finding]]
+id = "C8O-8"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "disposition not traced by the map author"
+
+[[finding]]
+id = "C8O-9"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_refused_long_frame_makes_statement_due" },
+]
+
+[[finding]]
+id = "C8O-10"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "disposition not traced by the map author"
+
+[[finding]]
+id = "C8O-11"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_mismatched_profiles_deliver_or_fail_loudly" },
+]
+
+[[finding]]
+id = "C8O-12"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_invalid_statement_is_refused" },
+]
+
+[[finding]]
+id = "C8O-13"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "medium"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "disposition not traced by the map author"
+
+[[finding]]
+id = "C8O-14"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m4_s13_r_01" },
+  { file = "conformance/tests/m4b.rs", fn = "m4_halt_survives_reboot" },
+  { file = "conformance/tests/m4b.rs", fn = "m4_halting_frame_not_delivered_after_reboot" },
+]
+
+[[finding]]
+id = "C8O-15"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "disposition not traced by the map author"
+
+[[finding]]
+id = "C8O-16"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_statements_leave_only_at_tick" },
+]
+
+[[finding]]
+id = "C8O-17"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/f0.rs", fn = "f0_hot_v2_strict" },
+]
+
+[[finding]]
+id = "C8O-18"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_acknowledged_rollback_moves_own_generation" },
+  { file = "conformance/tests/c8.rs", fn = "c8_k_rows_counted" },
+  { file = "conformance/tests/c8.rs", fn = "c8_k_rows_erase_the_entry" },
+]
+
+[[finding]]
+id = "C8O-19"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_halting_data_rk_statement_still_halts" },
+]
+
+[[finding]]
+id = "C8O-20"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_impossible_capability_state_does_not_decode" },
+  { file = "crates/cairn-core/tests/caps_u5_review_probes.rs", fn = "a_full_session_with_the_all_zero_capability_state_does_not_decode" },
+]
+
+[[finding]]
+id = "C8O-21"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_no_user_body_before_the_exchange" },
+]
+
+[[finding]]
+id = "C8O-22"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design text, round 3 (4114122)"
+
+[[finding]]
+id = "C8O-23"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_gated_send_makes_statement_due" },
+  { file = "crates/cairn-core/tests/caps_u5_review_probes.rs", fn = "a_gated_send_uses_the_base_interval_after_the_resends_doubled" },
+]
+
+[[finding]]
+id = "C8O-24"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design text: the receiver-rollback case in K1, round 3 (4114122)"
+
+[[finding]]
+id = "C8O-25"
+source = "stages/03_verify/output/c8_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c8.rs", fn = "c8_capped_session_holds_its_statement" },
+  { file = "conformance/tests/c8.rs", fn = "c8_statement_in_data_rk_through_the_exchange" },
+]
+
+[[finding]]
+id = "C9B-1"
+source = "stages/03_verify/output/c9_build_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-delivery/src/lib.rs", fn = "the_sizing_rule_counts_sectors" },
+  { file = "crates/cairn-delivery/tests/review_probes.rs", fn = "p3_region_at_the_sizing_rule_never_refuses" },
+  { file = "crates/cairn-delivery/tests/review_probes.rs", fn = "p3b_a_power_loss_wedges_a_region_at_the_sizing_rule" },
+]
+
+[[finding]]
+id = "C9B-2"
+source = "stages/03_verify/output/c9_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_a_refused_seal_backs_off_and_keeps_the_core_resync" },
+]
+
+[[finding]]
+id = "C9B-3"
+source = "stages/03_verify/output/c9_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "documented as a limit (dfc1f9f)"
+
+[[finding]]
+id = "C9B-4"
+source = "stages/03_verify/output/c9_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-delivery/src/outbox.rs", fn = "a_failed_seal_keeps_statuses_and_resyncs_and_drops_message_frames" },
+  { file = "crates/cairn-delivery/tests/order_and_refusals.rs", fn = "a_refused_erase_keeps_the_entry_listed" },
+  { file = "crates/cairn-delivery/tests/order_and_refusals.rs", fn = "seq_order_holds_across_freed_rows" },
+]
+
+[[finding]]
+id = "C9B-5"
+source = "stages/03_verify/output/c9_build_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_a_region_that_is_not_an_outbox_is_refused" },
+]
+
+[[finding]]
+id = "C9B-6"
+source = "stages/03_verify/output/c9_build_review.md"
+severity = "info"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/03_verify/output/c9_build_review.md"
+check = "the review itself calls it acceptable (question 4)"
+
+[[finding]]
+id = "C9O-1"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_a_failed_rng_refuses_and_writes_nothing" },
+  { file = "conformance/tests/c9.rs", fn = "c9_each_peer_gets_one_offer_per_pump" },
+  { file = "conformance/tests/c9.rs", fn = "c9_power_loss_inside_cancel_not_sent_and_first_open" },
+]
+
+[[finding]]
+id = "C9O-2"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_sealed_entry_of_an_ended_session_is_not_sent" },
+  { file = "conformance/tests/c9.rs", fn = "c9_unavailable_session_keeps_a_sealed_entry" },
+]
+
+[[finding]]
+id = "C9O-3"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_the_node_lends_no_entropy_source" },
+]
+
+[[finding]]
+id = "C9O-4"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_a_not_sent_body_expires" },
+]
+
+[[finding]]
+id = "C9O-5"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_a_refused_seal_backs_off_and_keeps_the_core_resync" },
+]
+
+[[finding]]
+id = "C9O-6"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "disposition not traced by the map author"
+
+[[finding]]
+id = "C9O-7"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_boot_resync_first_order_delivers_at_most_once" },
+  { file = "conformance/tests/c9.rs", fn = "c9_sealed_entry_of_an_ended_session_is_not_sent" },
+]
+
+[[finding]]
+id = "C9O-8"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7fr2_applied_step_frees_no_new_resync_key" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "outbox_body_not_left_in_freed_heap" },
+]
+
+[[finding]]
+id = "C9O-9"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "rollback class, see U7-S2; disposition not traced"
+
+[[finding]]
+id = "C9O-10"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "low"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "disposition not traced by the map author"
+
+[[finding]]
+id = "C9O-11"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-delivery/src/lib.rs", fn = "the_sizing_rule_counts_sectors" },
+  { file = "crates/cairn-delivery/tests/review_probes.rs", fn = "p3_region_at_the_sizing_rule_never_refuses" },
+  { file = "crates/cairn-delivery/tests/review_probes.rs", fn = "p3b_a_power_loss_wedges_a_region_at_the_sizing_rule" },
+]
+
+[[finding]]
+id = "C9O-12"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/holder_rng.rs", fn = "a_refused_draw_inside_a_holder_create_clears_rng_ok" },
+  { file = "crates/cairn-core/tests/holder_rng.rs", fn = "a_refused_identifier_draw_clears_rng_ok" },
+  { file = "crates/cairn-core/tests/holder_rng.rs", fn = "every_holder_method_refuses_while_the_rng_test_failed" },
+]
+
+[[finding]]
+id = "C9O-13"
+source = "stages/03_verify/output/c9_oracle_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "outbox_body_not_left_in_freed_heap" },
+]
+
+[[finding]]
+id = "DR-1"
+source = "stages/03_verify/output/delta_review_5e84aa3.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "docs corrected in 9bb7806"
+
+[[finding]]
+id = "DR-2"
+source = "stages/03_verify/output/delta_review_5e84aa3.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/r67_planted_count.rs", fn = "r67_plant_kept_then_dropped_count_is_pinned" },
+  { file = "crates/cairn-accept/tests/r67_planted_kept.rs", fn = "r67_plant_honest_control" },
+  { file = "crates/cairn-accept/tests/r67_planted_kept.rs", fn = "r67_plant_kept_then_dropped_is_caught" },
+]
+
+[[finding]]
+id = "DR-3"
+source = "stages/03_verify/output/delta_review_5e84aa3.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found by the map author"
+
+[[finding]]
+id = "DR-4"
+source = "stages/03_verify/output/delta_review_5e84aa3.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found by the map author"
+
+[[finding]]
+id = "DR-5"
+source = "stages/03_verify/output/delta_review_5e84aa3.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found by the map author"
+
+[[finding]]
+id = "DR-6"
+source = "stages/03_verify/output/delta_review_5e84aa3.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found by the map author"
+
+[[finding]]
+id = "N1"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "break (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N1; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N2"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N2; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N3"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N3; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N4"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N4; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N5"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N5; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N6"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N6; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N7"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N7; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N8"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N8; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N9"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N9; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N10"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N10; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N11"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N11; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N12"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N12; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N13"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N13; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N14"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N14; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N15"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N15; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N16"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N16; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N17"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N17; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N18"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N18; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N19"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N19; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N20"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N20; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N21"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N21; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N22"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N22; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N23"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N23; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N24"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N24; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N25"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N25; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N26"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N26; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N27"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N27; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N28"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N28; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N29"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N29; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N30"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N30; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N31"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N31; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "N32"
+source = "stages/03_verify/output/design_review_2.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 2\", row N32; verdict in design_review_2_rereview.md section 1"
+
+[[finding]]
+id = "R1"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R1"
+
+[[finding]]
+id = "R2"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R2"
+
+[[finding]]
+id = "R3"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R3"
+
+[[finding]]
+id = "R4"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R4"
+
+[[finding]]
+id = "R5"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R5"
+
+[[finding]]
+id = "R6"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R6"
+
+[[finding]]
+id = "R7"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R7"
+
+[[finding]]
+id = "R8"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R8"
+
+[[finding]]
+id = "R9"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R9"
+
+[[finding]]
+id = "R10"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R10"
+
+[[finding]]
+id = "R11"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R11"
+
+[[finding]]
+id = "R12"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R12"
+
+[[finding]]
+id = "R13"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R13"
+
+[[finding]]
+id = "R14"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R14"
+
+[[finding]]
+id = "R15"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "overclaim (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R15"
+
+[[finding]]
+id = "R16"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R16"
+
+[[finding]]
+id = "R17"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 3\", row R17"
+
+[[finding]]
+id = "S1"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "flaw (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 4\", row S1"
+
+[[finding]]
+id = "S2"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 4\", row S2"
+
+[[finding]]
+id = "S3"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 4\", row S3"
+
+[[finding]]
+id = "S4"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 4\", row S4"
+
+[[finding]]
+id = "S5"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "gap (spec)"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 4\", row S5"
+
+[[finding]]
+id = "S6"
+source = "stages/03_verify/output/design_review_2_rereview.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "specification text: docs/spec/cairn-wire-v0.3.md, section \"Changes in revision 4\", row S6"
+
+[[finding]]
+id = "HSR-1"
+source = "stages/03_verify/output/heap_scan_rows_finding.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "boot_status_outputs_keep_no_stale_stack_at_any_offset" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "boot_status_outputs_keep_no_stale_tail_short_window" },
+  { file = "crates/cairn-accept/tests/s1b13_refusal.rs", fn = "s1b13_reversed_page_is_refused_and_acted_on_by_nothing" },
+]
+
+[[finding]]
+id = "O6-R-1"
+source = "stages/03_verify/output/inb_o6_review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_replacing.rs", fn = "o6r1_replacing_counts_every_row_of_the_peer" },
+  { file = "crates/cairn-core/tests/inb_discard_replacing.rs", fn = "o6r1_marked_body_shows_nothing" },
+]
+
+[[finding]]
+id = "O6-R-2"
+source = "stages/03_verify/output/inb_o6_review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_replacing.rs", fn = "o6r2_promote_supersede_shows_discarded" },
+  { file = "crates/cairn-core/tests/inb_discard_replacing.rs", fn = "o6r2_marked_body_shows_nothing" },
+]
+
+[[finding]]
+id = "O6-R-3"
+source = "stages/03_verify/output/inb_o6_review.md"
+severity = "minor"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found by the map author"
+
+[[finding]]
+id = "O6-R-4"
+source = "stages/03_verify/output/inb_o6_review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found by the map author"
+
+[[finding]]
+id = "O6-R-5"
+source = "stages/03_verify/output/inb_o6_review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "no fix found by the map author"
+
+[[finding]]
+id = "O6-R2-1"
+source = "stages/03_verify/output/inb_o6_review_r2.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_owed.rs", fn = "o6r2_1_marked_body_owes_nothing" },
+  { file = "crates/cairn-core/tests/inb_discard_owed.rs", fn = "o6r2_1_refused_long_send_keeps_discard_owed" },
+  { file = "crates/cairn-core/tests/inb_discard_owed.rs", fn = "o6r2_1_send_error_keeps_discard_owed" },
+]
+
+[[finding]]
+id = "O6-R2-2"
+source = "stages/03_verify/output/inb_o6_review_r2.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_owed.rs", fn = "o6r2_1_marked_body_owes_nothing" },
+  { file = "crates/cairn-core/tests/inb_discard_owed.rs", fn = "o6r2_2_poisoned_replacing_clears_removed_rows" },
+]
+
+[[finding]]
+id = "INB-R-1"
+source = "stages/03_verify/output/inbox_build_review.md"
+severity = "major"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance-pairing/tests/pairing_heap_scan.rs", fn = "sas_rejected_responder_frees_no_pairing_secret" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "boot_status_outputs_keep_no_stale_stack_at_any_offset" },
+]
+
+[[finding]]
+id = "INB-R-2"
+source = "stages/03_verify/output/inbox_build_review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "ruling recorded in stages/00_design/output/decisions.md (INB-R-2 context paragraph)"
+
+[[finding]]
+id = "INB-R-3"
+source = "stages/03_verify/output/inbox_build_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/src/session/inbox_guard_tests.rs", fn = "inb_r3_session_refuses_staging_over_unmarked_body" },
+]
+
+[[finding]]
+id = "INB-R-4"
+source = "stages/03_verify/output/inbox_build_review.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "fixed in d89dffa; no test: the path is test-hooks only and unreachable (legacy sessions never get a budget)"
+note = "fixed but untested; the map author did not write a test for an unreachable test-hooks path"
+
+[[finding]]
+id = "INB-R-5"
+source = "stages/03_verify/output/inbox_build_review.md"
+severity = "nit"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/src/session/inbox_guard_tests.rs", fn = "inb_r3_marked_body_allows_next" },
+  { file = "crates/cairn-core/src/session/inbox_guard_tests.rs", fn = "inb_r3_session_refuses_staging_over_unmarked_body" },
+  { file = "crates/cairn-core/tests/inb_not_held_count.rs", fn = "inb_r5_inbox_off_counts_nothing" },
+]
+
+[[finding]]
+id = "INB-R-6"
+source = "stages/03_verify/output/inbox_build_review.md"
+severity = "nit"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/inb.rs", fn = "inb_fuzz_no_panic" },
+]
+
+[[finding]]
+id = "INB-1"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "high"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-2"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/f0.rs", fn = "f0_hot_bound_fullest" },
+]
+
+[[finding]]
+id = "INB-3"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/inbox_design.md"
+check = "answered: applies to I-01 only, A0 has no I-01; kept as an open problem of section 13"
+
+[[finding]]
+id = "INB-4"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-5"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/f0.rs", fn = "f0_hot_v2_strict" },
+  { file = "conformance/tests/f0.rs", fn = "f0_hot_bound_fullest" },
+]
+
+[[finding]]
+id = "INB-6"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-7"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-8"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/inbox_design.md"
+check = "answered: applies to capacity 1 only; returning item done as a requirement on the S1-U1 client"
+
+[[finding]]
+id = "INB-9"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-10"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-11"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/inbox_design.md"
+check = "answered: I-01 only; returning item: H-05 skips only the stalled session"
+
+[[finding]]
+id = "INB-12"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-13"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-14"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-15"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/inbox_design.md"
+check = "answered: A0 has no ack or pull call"
+
+[[finding]]
+id = "INB-16"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-17"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-18"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-19"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/inb.rs", fn = "inb_refused_receipt_leaves_no_body" },
+]
+
+[[finding]]
+id = "INB-20"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/inb.rs", fn = "inb_platform_store_cut" },
+]
+
+[[finding]]
+id = "INB-21"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "INB-22"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/inb.rs", fn = "inb_ram_halt_keeps_body" },
+  { file = "conformance/tests/inb.rs", fn = "inb_tick_removal_every_state" },
+]
+
+[[finding]]
+id = "INB-23"
+source = "stages/03_verify/output/inbox_design_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/inbox_design.md (\"done\")"
+
+[[finding]]
+id = "M1-F1"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f1_boot_destroys_an_unlisted_key_slot_that_has_no_record" },
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f1_deleted_session_key_is_gone_after_any_two_power_losses" },
+  { file = "crates/cairn-store/tests/power_strong.rs", fn = "a_second_power_loss_at_every_mutation_of_the_recovery_boot" },
+]
+
+[[finding]]
+id = "M1-F2"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f2_recreate_after_an_interrupted_create_survives_the_next_boot" },
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f2_a_foreign_key_of_the_same_generation_loses_the_session_and_destroys_nothing" },
+]
+
+[[finding]]
+id = "M1-F3"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f3_create_clears_stale_keys_and_records_of_its_record_ids" },
+]
+
+[[finding]]
+id = "M1-F4"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f4_a_lost_session_keeps_its_material_until_it_is_deleted" },
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f4_a_lost_session_never_comes_back_at_an_older_generation" },
+]
+note = "closed as the R7-20 default (keep until delete)"
+
+[[finding]]
+id = "M1-F5"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1.rs", fn = "f5_format_recovers_from_a_power_loss_during_format" },
+  { file = "conformance/tests/m1_rulings.rs", fn = "m1_interrupted_format_recovers" },
+]
+
+[[finding]]
+id = "M1-F6"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/power_strong.rs", fn = "a_second_power_loss_at_every_mutation_of_the_recovery_boot" },
+]
+
+[[finding]]
+id = "M1-F7"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/src/wipe.rs", fn = "key_ring_copy_is_all_zero_after_wipe" },
+  { file = "crates/cairn-store/src/wipe.rs", fn = "plaintext_buffer_is_all_zero_after_wipe_and_release_moves_it" },
+]
+note = "u7_store_review: closed by reading, not fully testable (mutant E8)"
+
+[[finding]]
+id = "M1-F8"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/ring.rs", fn = "f8_power_loss_at_every_step_of_a_ring_that_reclaims_live_sectors" },
+]
+
+[[finding]]
+id = "M1-F9"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1_b.rs", fn = "f9_cold_generation_is_never_written_twice_across_power_losses" },
+]
+
+[[finding]]
+id = "M1-F10"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1_b.rs", fn = "f10_commit_table_cannot_add_remove_or_reassign_a_row" },
+  { file = "crates/cairn-store/tests/fix_m1_b.rs", fn = "f10_commit_table_cannot_revive_a_lost_row" },
+]
+
+[[finding]]
+id = "M1-F11"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1_b.rs", fn = "f11_a_failed_session_boot_commit_stops_only_that_session" },
+]
+
+[[finding]]
+id = "M1-F12"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/secret_hygiene.rs", fn = "a_mem_op_prints_no_programmed_byte" },
+]
+
+[[finding]]
+id = "M1-F13"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1_b.rs", fn = "f13_a_refused_create_leaves_nothing_and_poisons" },
+  { file = "crates/cairn-store/tests/fix_m1_b.rs", fn = "f13_after_a_poisoning_create_the_caller_reboots_and_reconciles" },
+]
+
+[[finding]]
+id = "M1-F14"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/fix_m1_b.rs", fn = "f14_boot_slot_avoids_the_sector_of_the_loaded_generation_too" },
+]
+
+[[finding]]
+id = "M1-F15"
+source = "stages/03_verify/output/m1_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "script"
+tests = [
+  { file = "Makefile", query = "--test m1 --test m1_rulings --test m1_rulings_reads" },
+]
+note = "20b3811: the store conformance suites joined make verify"
+
+[[finding]]
+id = "M2R-1"
+source = "stages/03_verify/output/m2_fix_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2_fix.rs", fn = "v09_a_sender_past_block_240_can_still_send_after_a_reboot" },
+]
+note = "known gap carried into the resync rebuild; v09 un-ignored by M3"
+
+[[finding]]
+id = "M2R-2"
+source = "stages/03_verify/output/m2_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2_fix.rs", fn = "v10_an_unknown_resync_type_frame_costs_about_what_an_unknown_data_frame_costs" },
+  { file = "conformance/tests/m3.rs", fn = "m3_junk_resync_frame_derives_nothing" },
+]
+
+[[finding]]
+id = "M2R-3"
+source = "stages/03_verify/output/m2_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m2_receive.rs", fn = "f2_f8_rejects_before_authentication_change_nothing" },
+]
+
+[[finding]]
+id = "M2R-4"
+source = "stages/03_verify/output/m2_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m2_no_message_key_in_a_freed_heap_block" },
+]
+
+[[finding]]
+id = "M2R-5"
+source = "stages/03_verify/output/m2_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m2_receive.rs", fn = "f2_f8_rejects_before_authentication_change_nothing" },
+]
+
+[[finding]]
+id = "M2R-6"
+source = "stages/03_verify/output/m2_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/epoch0.rs", fn = "skipped_evicts_lowest_counter_of_oldest_epoch" },
+]
+
+[[finding]]
+id = "M2-F1"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+fix = "571593b"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e1_late_frame_opens_with_a_skipped_key" },
+]
+
+[[finding]]
+id = "M2-F2"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+fix = "571593b"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e9_unknown_tag_frame_changes_no_state" },
+]
+
+[[finding]]
+id = "M2-F3"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+fix = "15b82f3"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e3_send_cap_stops_user_frames_at_block_240" },
+]
+
+[[finding]]
+id = "M2-F4"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+fix = "cd1d8ee"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e2_lease_is_written_before_every_block_not_only_the_first" },
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e2b_block_entered_event_names_the_entered_block" },
+]
+
+[[finding]]
+id = "M2-F5"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+fix = "c637250"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m2_no_message_key_in_a_freed_heap_block" },
+]
+
+[[finding]]
+id = "M2-F6"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+fix = "571593b"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e8_halted_session_accepts_nothing" },
+]
+
+[[finding]]
+id = "M2-F7"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "571593b"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e6_resync_type_under_message_entry_is_m05_and_erases_the_entry" },
+  { file = "crates/cairn-core/tests/review_m2_fix.rs", fn = "v11_a_message_type_under_a_resync_entry_is_m05_and_consumes_the_entry" },
+]
+
+[[finding]]
+id = "M2-F8"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "571593b"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e7_unknown_type_is_rejected_before_lookup" },
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e7b_one_candidate_that_opens_is_one_trial" },
+]
+
+[[finding]]
+id = "M2-F9"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "666c9e4"
+tests = [
+  { file = "crates/cairn-core/tests/m2_receive.rs", fn = "f9_sealed_and_opened_events_name_the_entry_used" },
+]
+
+[[finding]]
+id = "M2-F10"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "3f2e264"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e10_decode_hot_rejects_trailing_bytes_and_bad_counts" },
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e19_decode_hot_with_impossible_block_does_not_panic_later" },
+]
+
+[[finding]]
+id = "M2-F11"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md#R7-09"
+check = "eviction order ruled by R7-09; e16_eviction_is_oldest_first_when_the_newcomer_is_oldest stays #[ignore]"
+note = "the ignored test does not run in any gate"
+
+[[finding]]
+id = "M2-F12"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "5b6bb85"
+tests = [
+  { file = "crates/cairn-core/tests/m2_receive.rs", fn = "f12_a_corrupted_copy_is_counted_once" },
+]
+
+[[finding]]
+id = "M2-F13"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "8095b35"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e12_fast_link_empty_frame_is_refused_by_the_writer_too" },
+]
+
+[[finding]]
+id = "M2-F14"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "c637250"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m2_no_message_key_in_a_freed_heap_block" },
+]
+note = "raw key accessors removed (compile-level); heap scan covers the key copies"
+
+[[finding]]
+id = "M2-F15"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+fix = "ac69c95"
+tests = [
+  { file = "crates/cairn-core/tests/m2_send_and_state.rs", fn = "f15_a_resync_jump_reaches_the_whole_window" },
+]
+
+[[finding]]
+id = "M2-F16"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+fix = "82fb7fd"
+tests = [
+  { file = "conformance/tests/m2_constants.rs", fn = "m2_frame_type_codes_equal_the_table" },
+  { file = "conformance/tests/m2_constants.rs", fn = "m2_entry_layout_equals_the_table" },
+  { file = "conformance/tests/m2_constants.rs", fn = "m2_block_derivation_uses_the_registry_labels" },
+]
+
+[[finding]]
+id = "M2-X1"
+source = "stages/03_verify/output/m2_message_chain_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e14_resync_entry_is_not_used_for_two_plaintexts" },
+]
+note = "was #[ignore] until the M3 rebuild turned it green (R7-01)"
+
+[[finding]]
+id = "M3-F1"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_send_cap" },
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e3_send_cap_stops_user_frames_at_block_240" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F2"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_window_bounds" },
+  { file = "conformance/tests/m3.rs", fn = "m3_receiver_after_two_resyncs" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F3"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m3_window_per_live_chain" },
+  { file = "conformance/tests/m4b.rs", fn = "m3_resync_sealed_under_named_epoch" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F4"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_resync_seal_commits_lease_announced_and_frame" },
+  { file = "conformance/tests/m3.rs", fn = "m3_power_loss_at_every_mutation" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F5"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_resync_entry_single_use" },
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e14_resync_entry_is_not_used_for_two_plaintexts" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F6"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m3_resync_sealed_under_named_epoch" },
+  { file = "conformance/tests/m4b.rs", fn = "m4_reboot_after_step_keeps_session" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F7"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_resync_state_stored_and_restored" },
+  { file = "conformance/tests/m3.rs", fn = "m3_kept_block_stored_as_number" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F8"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_rule_b_at_every_block_start" },
+  { file = "conformance/tests/m3.rs", fn = "m3_rule_g_peer_behind" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F9"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_rule_d_hello" },
+  { file = "conformance/tests/m3.rs", fn = "m3_rule_e_capped" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F10"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_junk_resync_frame_derives_nothing" },
+  { file = "crates/cairn-core/tests/m2_receive.rs", fn = "an_unauthenticated_resync_type_frame_costs_no_hashing" },
+]
+
+[[finding]]
+id = "M3-F11"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_timer_anomalies" },
+  { file = "conformance/tests/m3.rs", fn = "m3_timer_two_backward_steps" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F12"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m3_a_resets_with_sending_epoch" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F13"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_on_receipt_jump_and_skipped" },
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e1_late_frame_opens_with_a_skipped_key" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F14"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_reply_fresh_or_retransmit" },
+  { file = "conformance/tests/m3.rs", fn = "m3_identical_retransmission_is_same_bytes" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke; behaviour re-ruled by R7-03"
+
+[[finding]]
+id = "M3-F15"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_limiter_resets_on_other_frame" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F16"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_dropped_resync_consumes_its_entry" },
+  { file = "conformance/tests/m3.rs", fn = "m3_s13_m_07" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F17"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_jump_walk_bound" },
+  { file = "conformance/tests/m3.rs", fn = "m3_window_stops_at_last_block" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F18"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_capped_send_refused_without_state_change" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F19"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_rule_a_boot" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M3-F20"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_resync_seal_and_open_audited" },
+]
+
+[[finding]]
+id = "M3-F21"
+source = "stages/03_verify/output/m3_resync_review.md"
+severity = "important"
+status = "fixed"
+kind = "process"
+check = "the M3 conformance suite (conformance/tests/m3.rs, 76 units, make conformance-done) replaced the weak unit tests"
+
+[[finding]]
+id = "M4-F1"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4a.rs", fn = "m4_s9_2_ratchet_10" },
+  { file = "conformance/tests/m4a.rs", fn = "m4_s9_2_ratchet_11" },
+  { file = "conformance/tests/m4a.rs", fn = "m4_s9_2_ratchet_18" },
+]
+
+[[finding]]
+id = "M4-F2"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m4_reboot_after_step_keeps_session" },
+  { file = "conformance/tests/m4b.rs", fn = "m4_step_commit_writes_cold_once" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F3"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4a.rs", fn = "m4_s9_2_ratchet_16" },
+  { file = "conformance/tests/m4a.rs", fn = "m4_send_never_switches" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F4"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m4_halt_survives_reboot" },
+  { file = "conformance/tests/m4b.rs", fn = "m4_halting_frame_not_delivered_after_reboot" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F5"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m4_retention_across_epochs" },
+  { file = "conformance/tests/m4b.rs", fn = "m4_retention_ends_at_64_or_next_step" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F6"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m4_rk_erased_in_step_commit" },
+]
+
+[[finding]]
+id = "M4-F7"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m3_resync_sealed_under_named_epoch" },
+  { file = "conformance/tests/m4b.rs", fn = "m4_rsk_erased_with_chain" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F8"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4a.rs", fn = "m4_limit_forces_proposal" },
+  { file = "conformance/tests/m4a.rs", fn = "m4_absorb_oldest_only_when_confirmed" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F9"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4a.rs", fn = "m4_no_overflow_on_epoch_u32_max" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F10"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4a.rs", fn = "m4_epoch_limit_no_proposal" },
+  { file = "conformance/tests/m4a.rs", fn = "m4_epoch_limit_proposal_halts" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F11"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4a.rs", fn = "m4_r04_emits_show_error" },
+  { file = "conformance/tests/m4a.rs", fn = "m4_limit_turn_rng_failed_sends_nothing" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M4-F12"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "minor"
+status = "deferred-harden-later"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md#2026-11-30 item 5 and 2026-12-02 item 3 (harden later)"
+check = "harden-later list (docs/RESUME.md \"Harden later\")"
+note = "transient stack copies of secrets: the heap scans (m2_heap_scan.rs) cover the heap only; same class as W-4 and N-5"
+
+[[finding]]
+id = "M4-F13"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_m2.rs", fn = "e9_unknown_tag_frame_changes_no_state" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke; grouped with M2-F2 in revision7_rulings.md"
+
+[[finding]]
+id = "M4-F14"
+source = "stages/03_verify/output/m4_ratchet_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m4b.rs", fn = "m4_body_limit_is_uniform" },
+]
+note = "rebuilt: the code under review was replaced by the Phase 1 rebuild; the test is the rebuild's unit for the behaviour the finding broke"
+
+[[finding]]
+id = "M5-F1"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_epochs.rs", fn = "m5c1a_roles_alternate_over_four_epochs" },
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_inconsistent_record_fails_load_s02" },
+]
+note = "closed by C1a; table in docs/spec-drafts/v0.4/pq-rekey-c1a.md section 14"
+
+[[finding]]
+id = "M5-F2"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_chunks.rs", fn = "m5c1a_any_single_lost_chunk_is_recovered" },
+  { file = "crates/cairn-core/tests/m5c1a_chunks.rs", fn = "m5c1a_emission_order_data_then_parity_then_wrap" },
+]
+note = "closed by C1a (pq-rekey-c1a.md section 14)"
+
+[[finding]]
+id = "M5-F3"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_chunks_of_other_epochs_are_b01_and_never_pushed" },
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_own_kind_echoed_back_is_b01" },
+]
+note = "closed by C1a (pq-rekey-c1a.md section 14)"
+
+[[finding]]
+id = "M5-F4"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_stale_or_foreign_ack_does_not_confirm" },
+]
+note = "closed by C1a (pq-rekey-c1a.md section 14)"
+
+[[finding]]
+id = "M5-F5"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_power.rs", fn = "m5c1a_lost_conf_is_resent_byte_identically_and_the_epoch_completes" },
+  { file = "crates/cairn-core/tests/m5c1a_epochs.rs", fn = "m5c1a_eager_absorption_completes_by_abs" },
+]
+note = "closed by C1a (pq-rekey-c1a.md section 14)"
+
+[[finding]]
+id = "M5-F6"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_first_ct_chunk_of_any_index_stops_ek_emission" },
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_chunk_header_rows_c01_to_c06_change_nothing" },
+]
+
+[[finding]]
+id = "M5-F7"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_epoch_limit_halts_b05_before_keygen" },
+]
+
+[[finding]]
+id = "M5-F8"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/findings_m5_f8.rs", fn = "m5f8_a_failed_draw_at_slot_shows_an_error_and_the_next_slot_encapsulates" },
+  { file = "crates/cairn-core/tests/findings_m5_f8.rs", fn = "m5f8_the_encapsulation_retry_survives_a_reboot" },
+]
+written_by = "findings-map"
+note = "closed by C1a (pq-rekey-c1a.md section 14) with no test; test written by the findings map, killed two mutants of rekey/machine.rs (halt on a failed draw; no ShowError); not shown red against the pre-fix braid.rs (different interface)"
+
+[[finding]]
+id = "M5-F9"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_queue.rs", fn = "m5c1a_second_key_is_never_queued" },
+  { file = "crates/cairn-core/tests/m5c1a_queue.rs", fn = "m5c1a_due_waits_while_a_key_is_queued" },
+]
+
+[[finding]]
+id = "M5-F10"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_chunks.rs", fn = "m5c1a_payload_rule_on_every_profile" },
+]
+
+[[finding]]
+id = "M5-F11"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_secrets.rs", fn = "m5c1a_b_init_is_not_in_any_record" },
+]
+
+[[finding]]
+id = "M5-F12"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_chunks_of_other_epochs_are_b01_and_never_pushed" },
+  { file = "crates/cairn-core/tests/m5c1a_chunks.rs", fn = "m5c1a_duplicate_chunk_is_accepted_without_effect" },
+]
+
+[[finding]]
+id = "M5-F13"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_forged_conf_halts_b06_and_erases_secrets" },
+  { file = "crates/cairn-core/tests/m5c1a_power.rs", fn = "m5c1a_halt_survives_reboot_with_its_first_id" },
+]
+
+[[finding]]
+id = "M5-F14"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5_wire.rs", fn = "w1_the_cold_record_is_version_3_and_holds_the_c1a_record" },
+  { file = "crates/cairn-core/tests/m5c1a_power.rs", fn = "m5c1a_power_cut_before_each_commit_of_i" },
+]
+
+[[finding]]
+id = "M5-F15"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "process"
+check = "replaced by the C1a oracle suites (crates/cairn-core/tests/m5c1a_*.rs, 79 tests)"
+
+[[finding]]
+id = "M5-F16"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_chunks.rs", fn = "m5c1a_allowance_stops_emission_and_refill_restarts_it" },
+  { file = "crates/cairn-core/tests/m5_wire.rs", fn = "w3_node_ticks_drive_an_epoch_after_200_user_frames" },
+]
+
+[[finding]]
+id = "M5-F17"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "minor"
+status = "fixed"
+kind = "script"
+tests = [
+  { file = "docs/spec/refs/mlkembraid.sha256", query = "mlkembraid" },
+]
+note = "the file now exists; this entry fails if it is removed"
+
+[[finding]]
+id = "M5-F18"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "braid.rs and braid_machine.rs deleted in the rebuild (plan section 1.9)"
+
+[[finding]]
+id = "M5-F19"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "lossless_epoch deleted with braid_machine.rs (plan, retired tests 1.9)"
+
+[[finding]]
+id = "M5-F20"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_chunk_header_rows_c01_to_c06_change_nothing" },
+  { file = "crates/cairn-core/tests/m5c1a_routing.rs", fn = "m5c1a_wrong_object_len_k_or_kind_is_c06" },
+]
+
+[[finding]]
+id = "M5-F21"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m5c1a_secrets.rs", fn = "m5c1a_encapsulation_randomness_and_ek_are_not_stored" },
+  { file = "crates/cairn-core/tests/m5c1a_secrets.rs", fn = "m5c1a_halt_record_holds_nothing_secret" },
+]
+
+[[finding]]
+id = "M5-F22"
+source = "stages/03_verify/output/m5_braid_review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "README rewritten with M5-WIRE"
+
+[[finding]]
+id = "M7FR-1"
+source = "stages/03_verify/output/m7_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m7_fix_review.rs", fn = "a_kept_promotion_is_not_shown_for_the_session_that_replaces_it" },
+  { file = "crates/cairn-core/tests/m7_fix_review.rs", fn = "a_kept_result_paired_waits_while_a_pairing_runs" },
+  { file = "crates/cairn-core/tests/m7_fix_review.rs", fn = "a_result_paired_owed_when_a_pairing_saves_is_dropped" },
+]
+
+[[finding]]
+id = "M7FR-2"
+source = "stages/03_verify/output/m7_fix_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7fr2_applied_step_frees_no_new_chain_key" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7fr2_applied_step_frees_no_new_resync_key" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7fr2_combine_frees_no_component_secret" },
+]
+
+[[finding]]
+id = "M7FR-3"
+source = "stages/03_verify/output/m7_fix_review.md"
+severity = "minor"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "disposition not traced by the map author"
+
+[[finding]]
+id = "M7FR-4"
+source = "stages/03_verify/output/m7_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "README sentence rewritten (2cc13d8)"
+
+[[finding]]
+id = "M7-F1"
+source = "stages/03_verify/output/m7_node_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m4b_growing_the_chain_list_leaves_no_rsk" },
+  { file = "crates/cairn-accept/tests/c7_delivers.rs", fn = "seed_4008_delivers_under_strict" },
+  { file = "crates/cairn-accept/tests/checker_sensitivity.rs", fn = "a_dead_direction_is_a_violation" },
+]
+
+[[finding]]
+id = "M7R-1"
+source = "stages/03_verify/output/m7_node_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m7_fix_review.rs", fn = "a_kept_promotion_sends_result_paired_once" },
+  { file = "crates/cairn-core/tests/m7_fix_review.rs", fn = "a_result_paired_owed_when_a_pairing_saves_is_dropped" },
+  { file = "crates/cairn-core/tests/m7_review.rs", fn = "a_late_promotion_is_shown_once_and_after_its_commit" },
+]
+
+[[finding]]
+id = "M7R-2"
+source = "stages/03_verify/output/m7_node_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m7_review.rs", fn = "a_held_boot_resync_of_a_halted_session_is_not_sent" },
+]
+
+[[finding]]
+id = "M7R-3"
+source = "stages/03_verify/output/m7_node_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m7_review.rs", fn = "a_repeated_refusal_in_tick_is_shown_once" },
+  { file = "crates/cairn-core/tests/m7_review.rs", fn = "a_resync_commit_refused_in_tick_is_shown" },
+  { file = "crates/cairn-core/tests/m7_slice_review.rs", fn = "a_refusal_in_tick_is_shown_again_after_a_poll_of_the_row_succeeds" },
+]
+
+[[finding]]
+id = "M7R-4"
+source = "stages/03_verify/output/m7_node_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m4b_growing_the_chain_list_leaves_no_rsk" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7_installed_session_keeps_no_stale_secret" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7_loaded_rows_keep_no_secret_of_each_other" },
+]
+
+[[finding]]
+id = "M7R-5"
+source = "stages/03_verify/output/m7_node_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7fr2_combine_frees_no_rk_c_at_a_ratchet_step" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7fr2_combine_frees_no_component_secret" },
+  { file = "conformance/tests/m2_heap_scan.rs", fn = "m7fr2_applied_step_frees_no_new_chain_key" },
+]
+
+[[finding]]
+id = "M7R-6"
+source = "stages/03_verify/output/m7_node_review.md"
+severity = "unrated"
+status = "open"
+kind = "process"
+check = "ruling question for the owner (M7-F1)"
+note = "owner"
+
+[[finding]]
+id = "M7S-1"
+source = "stages/03_verify/output/m7_slice_review.md"
+severity = "medium"
+status = "fixed"
+kind = "script"
+tests = [
+  { file = "stages/02_build/loop/c7/checklist.json", query = "\"status\": \"done\"" },
+]
+note = "C7 units marked done so make conformance-done runs them (2acfad6); conformance-done is not in make verify"
+
+[[finding]]
+id = "M7S-2"
+source = "stages/03_verify/output/m7_slice_review.md"
+severity = "medium"
+status = "fixed"
+kind = "script"
+tests = [
+  { file = "Makefile", query = "cargo test --manifest-path conformance/Cargo.toml --locked --release --test m2_heap_scan" },
+]
+note = "78e867a"
+
+[[finding]]
+id = "M7S-3"
+source = "stages/03_verify/output/m7_slice_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/c7_followups.rs", fn = "an_equal_report_moves_no_a_and_rule_g_still_acts" },
+  { file = "crates/cairn-core/tests/c7_followups.rs", fn = "an_older_epoch_report_below_a_still_fires_rule_g" },
+]
+
+[[finding]]
+id = "M7S-4"
+source = "stages/03_verify/output/m7_slice_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/c7_followups.rs", fn = "a_fresh_resync_above_b_with_an_older_report_does_not_fire_rule_g" },
+]
+
+[[finding]]
+id = "M7S-5"
+source = "stages/03_verify/output/m7_slice_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m7_fix_review.rs", fn = "a_result_paired_owed_when_a_pairing_saves_is_dropped" },
+  { file = "crates/cairn-core/tests/m7_slice_review.rs", fn = "a_refusal_in_tick_is_shown_again_after_a_poll_of_the_row_succeeds" },
+]
+
+[[finding]]
+id = "M7S-6"
+source = "stages/03_verify/output/m7_slice_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "status pages corrected (28a161a)"
+
+[[finding]]
+id = "F1"
+source = "stages/03_verify/output/model_findings.md"
+severity = "unrated"
+status = "fixed"
+kind = "proverif"
+tests = [
+  { file = "model/pairing_p2c.pv", query = "QUERY P2c" },
+  { file = "model/pairing_p2c.pv", query = "QUERY X_P2c_plain" },
+]
+note = "statement corrected in revision 5; the model query P2c and its control X_P2c_plain hold the corrected statement (make model, not in verify)"
+
+[[finding]]
+id = "I-1"
+source = "stages/03_verify/output/o6l_review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "informational"
+
+[[finding]]
+id = "O6L-1"
+source = "stages/03_verify/output/o6l_review.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "docs corrected in 9bb7806"
+
+[[finding]]
+id = "O6L-2"
+source = "stages/03_verify/output/o6l_review.md"
+severity = "nit"
+status = "fixed"
+kind = "process"
+check = "docs corrected in 9bb7806"
+
+[[finding]]
+id = "O6L-3"
+source = "stages/03_verify/output/o6l_review.md"
+severity = "nit"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_owed_bound.rs", fn = "o6l3_full_list_holds_exactly_the_bound" },
+  { file = "crates/cairn-core/tests/inb_discard_owed_bound.rs", fn = "o6l3_no_wedge_after_the_list_is_shown" },
+  { file = "crates/cairn-core/tests/inb_discard_owed_bound.rs", fn = "o6l3_promotion_refused_at_a_full_list_changes_nothing" },
+]
+
+[[finding]]
+id = "O6L-4"
+source = "stages/03_verify/output/o6l_review.md"
+severity = "nit"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_owed_bound.rs", fn = "o6l4_poisoned_replacing_install_still_shows" },
+]
+
+[[finding]]
+id = "I-1"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-primitives/tests/kat.rs", fn = "hkdf_sha256_rfc5869" },
+  { file = "crates/cairn-primitives/tests/negative.rs", fn = "hkdf_split_and_one_shot_agree" },
+]
+
+[[finding]]
+id = "I-2"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "fixed"
+kind = "script"
+tests = [
+  { file = "Makefile", query = "cargo deny --locked --all-features check" },
+]
+note = "the gate line itself; a removal of --all-features fails this map"
+
+[[finding]]
+id = "I-3"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "fixed"
+kind = "script"
+tests = [
+  { file = "Makefile", query = "cargo build --workspace --exclude cairn-sim" },
+]
+
+[[finding]]
+id = "I-4"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "fixed"
+kind = "process"
+check = "documents corrected at the time; no automated check of prose"
+
+[[finding]]
+id = "I-5"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "open"
+kind = "process"
+check = "none"
+note = "simulator and airtime profile gap; no disposition found by the map author"
+
+[[finding]]
+id = "I-6"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "fixed"
+kind = "process"
+check = "documented in the status pages; build of suite 1 for the node is a later unit"
+
+[[finding]]
+id = "I-7"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_check_protected.py", fn = "test_appended_byte_is_changed" },
+  { file = "scripts/tests/test_check_protected.py", fn = "test_deleted_file_is_missing" },
+]
+
+[[finding]]
+id = "I-8"
+source = "stages/03_verify/output/phase0_final_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_check_spec.py", fn = "test_message_frame_total_must_be_21" },
+  { file = "scripts/tests/test_check_spec.py", fn = "test_message_frame_table_must_exist" },
+]
+
+[[finding]]
+id = "O6-R3-1"
+source = "stages/03_verify/output/r3r5_o6r3_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_owed_list.rs", fn = "o6l_owing_row_superseded_again_still_shows" },
+]
+
+[[finding]]
+id = "O6-R3-2"
+source = "stages/03_verify/output/r3r5_o6r3_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/inb_discard_owed_list.rs", fn = "o6l_owing_row_removed_on_poisoned_store_still_shows" },
+]
+
+[[finding]]
+id = "O6-R3-3"
+source = "stages/03_verify/output/r3r5_o6r3_review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "OPEN in docs/status.md \"Open findings\""
+
+[[finding]]
+id = "R3R5-1"
+source = "stages/03_verify/output/r3r5_o6r3_review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "DR-5 records no disposition"
+
+[[finding]]
+id = "R3R5-2"
+source = "stages/03_verify/output/r3r5_o6r3_review.md"
+severity = "nit"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "DR-5 records no disposition"
+
+[[finding]]
+id = "M3R-1"
+source = "stages/03_verify/output/rebuild_m3_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_rule_f_reply_stale_report_is_fresh" },
+]
+
+[[finding]]
+id = "M3R-2"
+source = "stages/03_verify/output/rebuild_m3_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_rule_g_acts_once_in_its_block" },
+]
+
+[[finding]]
+id = "M3R-3"
+source = "stages/03_verify/output/rebuild_m3_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_capped_load_leaves_retransmission_to_poll" },
+]
+
+[[finding]]
+id = "M3R-4"
+source = "stages/03_verify/output/rebuild_m3_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_unknown_frame_does_not_rebuild_the_window" },
+]
+
+[[finding]]
+id = "M3R-5"
+source = "stages/03_verify/output/rebuild_m3_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/m3.rs", fn = "m3_failed_legacy_capped_resync_is_never_retransmitted" },
+]
+
+[[finding]]
+id = "M3R-6"
+source = "stages/03_verify/output/rebuild_m3_review.md"
+severity = "minor"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "the review marks it open"
+
+[[finding]]
+id = "M3R-7"
+source = "stages/03_verify/output/rebuild_m3_review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "recorded in the review; conformance-done alone would not see X06 and X13"
+
+[[finding]]
+id = "M4bR-1"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "important"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "the review marks it open; the real code is clean, two mutants survive every suite"
+
+[[finding]]
+id = "M4bR-2"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_halt_on_the_legacy_receive_path_is_stored" },
+]
+
+[[finding]]
+id = "M4bR-3"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_switch_to_an_epoch_that_was_not_proposed_is_refused" },
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_proposal_for_an_epoch_already_held_is_refused" },
+]
+
+[[finding]]
+id = "M4bR-4"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_refused_acceptance_keeps_the_boot_resync_owed" },
+  { file = "crates/cairn-core/tests/m7_review.rs", fn = "a_refused_hello_is_sealed_anew_and_opens" },
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_refused_step_leaves_no_cold_write_owed" },
+]
+
+[[finding]]
+id = "M4bR-5"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "an_advance_by_two_epochs_retains_the_chain_between" },
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_late_retained_message_keeps_the_kept_resync_of_the_current_chain" },
+]
+
+[[finding]]
+id = "M4bR-6"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "the_lowest_counter_is_tried_first_among_five_message_entries" },
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "the_lowest_block_is_tried_first_among_resync_entries" },
+]
+
+[[finding]]
+id = "M4bR-7"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_drop_in_the_look_ahead_block_of_an_ahead_chain_keeps_the_chain_usable" },
+  { file = "crates/cairn-core/tests/m4b_review.rs", fn = "a_legacy_proposal_is_durable_in_both_records" },
+]
+note = "matched by test name to O72 and O24; not confirmed against the fix commit"
+
+[[finding]]
+id = "M4bR-8"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "note"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/03_verify/output/rebuild_m4b_review.md"
+check = "a note; the review records it and it makes the gate stricter"
+
+[[finding]]
+id = "M4bR-9"
+source = "stages/03_verify/output/rebuild_m4b_review.md"
+severity = "note"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/03_verify/output/rebuild_m4b_review.md"
+check = "a note on evidence, recorded"
+
+[[finding]]
+id = "B1"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B2"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B3"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B4"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B5"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B6"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B7"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B8"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "B9"
+source = "stages/03_verify/output/rebuild_plan_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "plan revised (docs/superpowers/plans/2026-11-21-cairn-phase1-rebuild.md); rebuild_plan_rereview.md"
+
+[[finding]]
+id = "MR-1"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "MR-2"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "MR-3"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "MR-4"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "MR-5"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "MR-6"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "MR-7"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "MR-8"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "missing ruling added to stages/00_design/output/revision7_rulings.md; revision7_rulings_rereview.md"
+
+[[finding]]
+id = "OQ-1"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-2"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-3"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-4"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-5"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-6"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-7"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-8"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-9"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "OQ-10"
+source = "stages/03_verify/output/revision7_rulings_review.md"
+severity = "unrated"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/revision7_rulings.md"
+check = "open question answered by the revision 7 rulings or left to the owner there; not a defect report"
+
+[[finding]]
+id = "C1"
+source = "stages/03_verify/output/runner_deep_review.md"
+severity = "critical"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_unit_that_breaks_a_done_unit_is_left" },
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_final_oracle_reruns_done_units_on_kept" },
+]
+
+[[finding]]
+id = "I1"
+source = "stages/03_verify/output/runner_deep_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_extern_crate_std_in_any_spelling_is_refused" },
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_inner_attribute_anywhere_in_a_changed_file_is_refused" },
+]
+
+[[finding]]
+id = "I2"
+source = "stages/03_verify/output/runner_deep_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_same_failure_with_a_varying_scratch_path_stops_after_three" },
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_first_error_line_rule" },
+]
+
+[[finding]]
+id = "I3"
+source = "stages/03_verify/output/runner_deep_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_run_refuses_after_a_security_stop_even_with_reset_stops" },
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_prepare_and_judge_refuse_and_reset_stops_clears_only_counters" },
+]
+
+[[finding]]
+id = "I4"
+source = "stages/03_verify/output/runner_deep_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_each_input_change_is_a_security_stop" },
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_command_line_entry_requires_and_checks_the_pin" },
+]
+
+[[finding]]
+id = "I5"
+source = "stages/03_verify/output/runner_deep_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_a_surviving_worker_cannot_poison_the_next_clone" },
+  { file = "scripts/tests/test_loop_runner_hardening.py", fn = "test_each_iteration_has_its_own_clone_path" },
+]
+
+[[finding]]
+id = "I6"
+source = "stages/03_verify/output/runner_deep_review.md"
+severity = "important"
+status = "fixed"
+kind = "process"
+check = "oracle-author rule in the build-loop plan (review of oracles by a non-implementer); not a runner check"
+
+[[finding]]
+id = "S1B-1"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/s1u1_review_probes.rs", fn = "review_uncaught_f1_and_f3_seeds" },
+]
+
+[[finding]]
+id = "S1B-2"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/s1u1_review_probes.rs", fn = "review_in_doubt_cells_are_undelivered_messages" },
+]
+note = "review_plan_audit_no_never_accepted_cell_at_the_end is #[ignore]d and not named"
+
+[[finding]]
+id = "S1B-3"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "draft 4.6 and MB8 corrected (24c9cc4)"
+
+[[finding]]
+id = "S1B-4"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "end audit changed in 00cb3e8; no test found by the map author"
+note = "fixed but untested (low)"
+
+[[finding]]
+id = "S1B-5"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/internet_audit.rs", fn = "f1_is_caught_on_seed_900115_where_the_old_audit_missed_it" },
+  { file = "crates/cairn-accept/tests/internet_audit.rs", fn = "g1_skipping_a_frame_cut_at_index_two_or_later_fails_the_cell" },
+  { file = "crates/cairn-accept/tests/internet_audit.rs", fn = "the_audit_rule_sorts_each_held_cell" },
+]
+
+[[finding]]
+id = "S1B-6"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/internet_audit.rs", fn = "g2_a_client_that_never_keeps_its_deleted_set_fails_the_cell" },
+  { file = "crates/cairn-accept/tests/internet_audit.rs", fn = "the_audit_rule_sorts_each_held_cell" },
+  { file = "crates/cairn-accept/tests/internet_audit.rs", fn = "the_honest_run_reaches_the_reput_excuse_and_the_first_reoffer_rule" },
+]
+
+[[finding]]
+id = "S1B-7"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/s1u1_fixes.rs", fn = "a_lost_request_is_logged_within_the_bound" },
+  { file = "crates/cairn-relay/tests/s1u1_fixes.rs", fn = "the_in_process_link_keeps_only_the_last_exchanges" },
+]
+
+[[finding]]
+id = "S1B-8"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/s1u1_fixes.rs", fn = "create_still_finds_each_queue_by_its_receive_verifier" },
+]
+
+[[finding]]
+id = "S1B-9"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md"
+check = "accepted (decisions.md, S1B-9 and S1B-11)"
+
+[[finding]]
+id = "S1B-10"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-mailbox/tests/s1u1_fixes.rs", fn = "the_shared_frame_bounds_are_the_codecs_bounds" },
+]
+
+[[finding]]
+id = "S1B-11"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md"
+check = "accepted (decisions.md, S1B-9 and S1B-11)"
+
+[[finding]]
+id = "S1B-12"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/s1u1_review_probes.rs", fn = "review_uncaught_f1_and_f3_seeds" },
+]
+
+[[finding]]
+id = "S1B-13"
+source = "stages/03_verify/output/s1_build_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-accept/tests/s1b13_refusal.rs", fn = "s1b13_reversed_page_is_refused_and_acted_on_by_nothing" },
+]
+
+[[finding]]
+id = "S1D-1"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "high"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1.rs", fn = "s1_cell_of_one_queue_opens_whatever_announced_it" },
+]
+
+[[finding]]
+id = "S1D-2"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "high"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-3"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "high"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-4"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-5"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-6"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-7"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/c9.rs", fn = "c9_accept_commits_before_the_core_is_asked" },
+]
+
+[[finding]]
+id = "S1D-8"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-9"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-10"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1.rs", fn = "s1_relay_create_c3_repeat_after_a_policy_change_is_created" },
+]
+
+[[finding]]
+id = "S1D-11"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-12"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-13"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-14"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-15"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-16"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-17"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1-u4.rs", fn = "s1u4_q11_no_pin_sends_nothing" },
+]
+
+[[finding]]
+id = "S1D-18"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-19"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-20"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "medium"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-21"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-22"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-23"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-24"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-25"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-26"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-27"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-28"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-29"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1-u4.rs", fn = "s1u4_client_draws_three_times_and_a_refused_draw_sends_nothing" },
+]
+
+[[finding]]
+id = "S1D-30"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1.rs", fn = "s1_relay_delete_needs_the_matching_seq_and_digest" },
+]
+
+[[finding]]
+id = "S1D-31"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-32"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-33"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-34"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-35"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-36"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1D-37"
+source = "stages/03_verify/output/s1_draft_review.md"
+severity = "low"
+status = "fixed"
+kind = "process"
+check = "design finding; disposition table in stages/00_design/output/s1_internet_slice_design.md (\"done\")"
+
+[[finding]]
+id = "S1A-1"
+source = "stages/03_verify/output/s1a_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/inb.rs", fn = "inb_destroy_io_releases_after_reboot" },
+  { file = "crates/cairn-core/tests/s1a_review_probes.rs", fn = "p2_destroy_failure_is_not_accepted" },
+]
+note = "p3_destroy_failure_delivers_once_across_reboot is #[ignore]d and not named"
+
+[[finding]]
+id = "S1A-2"
+source = "stages/03_verify/output/s1a_review.md"
+severity = "medium"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/src/node/carrier.rs", fn = "after_error_maps_every_stage_of_the_receipt_commit" },
+  { file = "crates/cairn-core/src/session/receive.rs", fn = "a_fresh_staged_receipt_has_tried_no_commit" },
+]
+
+[[finding]]
+id = "S1A-3"
+source = "stages/03_verify/output/s1a_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/s1a_gap_tests.rs", fn = "a_cut_after_the_data_rk_receipt_commit_is_accepted" },
+  { file = "crates/cairn-core/tests/s1a_gap_tests.rs", fn = "a_cut_after_the_halting_receipt_commit_is_accepted" },
+  { file = "crates/cairn-core/tests/s1a_gap_tests.rs", fn = "a_cut_after_the_promoting_receipt_commit_is_accepted" },
+]
+
+[[finding]]
+id = "S1A-4"
+source = "stages/03_verify/output/s1a_review.md"
+severity = "low"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/node.rs", fn = "promotion_is_idempotent_when_the_table_commit_is_lost" },
+]
+
+[[finding]]
+id = "F1"
+source = "stages/03_verify/output/spec_r6_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "specification revision 6 (docs/spec/cairn-wire-v0.3.md); spec_r6_review.md re-review (fix round 1) PASS"
+
+[[finding]]
+id = "F2"
+source = "stages/03_verify/output/spec_r6_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "specification revision 6 (docs/spec/cairn-wire-v0.3.md); spec_r6_review.md re-review (fix round 1) PASS"
+
+[[finding]]
+id = "F3"
+source = "stages/03_verify/output/spec_r6_review.md"
+severity = "unrated"
+status = "fixed"
+kind = "process"
+check = "specification revision 6 (docs/spec/cairn-wire-v0.3.md); spec_r6_review.md re-review (fix round 1) PASS"
+
+[[finding]]
+id = "U7F-1"
+source = "stages/03_verify/output/u7_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s3_a_deleted_sessions_damaged_slot_is_destroyed_at_the_first_boot" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s3_a_persistent_misread_destroys_the_slot_and_the_session_is_lost" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s3_a_session_whose_key_is_gone_and_no_slot_is_invalid_is_lost" },
+]
+
+[[finding]]
+id = "U7F-2"
+source = "stages/03_verify/output/u7_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s3_a_deleted_sessions_damaged_slot_is_destroyed_at_the_first_boot" },
+]
+
+[[finding]]
+id = "U7F-3"
+source = "stages/03_verify/output/u7_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7f3_a_failed_second_read_of_the_ring_stops_the_node" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7f3_another_version_below_a_highest_key_without_a_record_is_unavailable" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7f3_no_room_after_a_read_error_destroys_nothing_to_make_room" },
+]
+
+[[finding]]
+id = "U7F-4"
+source = "stages/03_verify/output/u7_fix_review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "informational"
+
+[[finding]]
+id = "U7F-5"
+source = "stages/03_verify/output/u7_fix_review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "informational"
+
+[[finding]]
+id = "U7F-6"
+source = "stages/03_verify/output/u7_fix_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7f6_a_misread_during_a_delete_keeps_session_0" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7f6_a_misread_during_the_p15_cleanup_keeps_session_0" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7f6_probe_e_a_misread_during_a_create_at_a_freed_index_keeps_session_0" },
+]
+
+[[finding]]
+id = "U7F-7"
+source = "stages/03_verify/output/u7_fix_review.md"
+severity = "info"
+status = "open"
+kind = "process"
+check = "none: open"
+note = "informational"
+
+[[finding]]
+id = "U7-S1"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "important"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s1_a_global_record_of_an_unknown_inner_version_is_unavailable_and_not_formatted" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s1_a_hot_record_of_an_unknown_inner_version_is_unavailable" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s1_another_version_at_the_highest_generation_is_unavailable_and_kept" },
+]
+
+[[finding]]
+id = "U7-S2"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "important"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md"
+check = "decisions.md U7-S2: no code; pq-claims P7 and the threat model corrected to state the rollback reach"
+
+[[finding]]
+id = "U7-S3"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s3_a_session_whose_key_is_gone_and_no_slot_is_invalid_is_lost" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s3_a_deleted_sessions_damaged_slot_is_destroyed_at_the_first_boot" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s3_a_persistent_misread_destroys_the_slot_and_the_session_is_lost" },
+]
+
+[[finding]]
+id = "U7-S4"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s4_a_cold_counter_with_no_next_value_is_reported_at_every_boot" },
+]
+
+[[finding]]
+id = "U7-S5"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s5_a_ring_still_full_after_the_unlisted_slots_fails_the_boot" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s5_an_unlisted_slot_does_not_block_a_session_boot_commit" },
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s5_an_unlisted_slot_does_not_block_the_global_boot_commit" },
+]
+
+[[finding]]
+id = "U7-S6"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "minor"
+status = "ruled-not-a-defect"
+kind = "process"
+ruling = "stages/00_design/output/decisions.md"
+check = "decisions.md U7-S2 and U7-S6 (524bc32): documented, no code"
+
+[[finding]]
+id = "U7-S7"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_fixes.rs", fn = "u7_s7_two_openings_under_one_key_lose_the_session_and_destroy_nothing" },
+]
+
+[[finding]]
+id = "U7-S8"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-store/tests/u7_power.rs", fn = "u7_s8_a_power_loss_at_every_mutation_of_the_p15_cleanup" },
+  { file = "crates/cairn-store/tests/u7_power.rs", fn = "u7_s8_a_second_power_loss_in_the_recovery_boot_of_each_replacing_call" },
+  { file = "crates/cairn-store/tests/u7_power.rs", fn = "u7_s8_an_oversized_record_poisons_and_the_reboot_loads_the_last_generation" },
+]
+
+[[finding]]
+id = "U7-S9"
+source = "stages/03_verify/output/u7_store_review.md"
+severity = "minor"
+status = "fixed"
+kind = "process"
+check = "crate README corrected with the U7 fixes"
