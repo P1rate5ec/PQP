@@ -1,4 +1,4 @@
-.PHONY: verify findings build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
+.PHONY: verify findings claims claims-long build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -50,12 +50,25 @@ verify:
 	python3.11 scripts/check_spec.py docs/spec
 	python3.11 scripts/check_protected.py --require-core protected.sha256
 	$(MAKE) --no-print-directory findings
+	$(MAKE) --no-print-directory claims
 
 # Every review finding mapped to the check that would catch it coming back
 # (conformance/findings.toml; unit "A: every finding a test", 2026-12-11).
 # Runs in about two seconds, so `verify` calls it.
 findings:
 	python3.11 scripts/check_findings.py
+
+# Every status line of the README's status section and of docs/status.md
+# mapped to the command that checks it or the file that records it
+# (docs/claims.toml; unit "harness: no page may say more than a passing
+# command", 2026-12-11). The cheap set runs in about a second, so `verify`
+# calls it; `make claims-long` also runs the expensive commands (model, cargo).
+# A probe on a git ref this clone lacks prints SKIP; a skip is not a pass.
+claims:
+	python3.11 scripts/check_claims.py
+
+claims-long:
+	python3.11 scripts/check_claims.py --long
 
 # Xtensa build check (plan unit P3-FLASH, 2026-11-30). Not part of `verify`:
 # it needs the Espressif toolchain (`espup install --targets esp32s3`, the
