@@ -87,7 +87,7 @@ MUT_link = -p cairn-mailbox -p cairn-relay --test-package cairn-mailbox,cairn-re
 T_link =
 MUT_ratchet = -p cairn-core -F '^crates/cairn-core/src/(ratchet|session)/'
 T_ratchet = lib node_ratchet m4b_session m4b_review kept_derivations m2_send_and_state rule_b \
-	s1a_gap_tests review_m2
+	s1a_gap_tests review_m2 mutants_ratchet
 mut_targets = $(foreach t,$(T_$(1)),$(if $(filter lib,$(t)),-C --lib,-C --test=$(t)))
 
 .PHONY: mutants
