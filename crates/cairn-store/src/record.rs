@@ -457,4 +457,12 @@ mod mutant_tests {
         assert_eq!(back.entries[5], Some(([9u8; 32], SessionStatus::Lost)));
         assert_eq!(back.entries[0], t.entries[0]);
     }
+
+    #[test]
+    fn an_empty_hot_envelope_decodes() {
+        let buf = encode_hot(RecordSlot::B, 4, &key(), &[]).unwrap();
+        let parts = decode_hot(buf.as_slice()).expect("prefix only, hot_len 0");
+        assert_eq!(parts.cold_generation, 4);
+        assert!(parts.hot.as_slice().is_empty());
+    }
 }
