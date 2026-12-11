@@ -401,4 +401,48 @@ mod mutant_tests {
         assert_eq!(frame_header(&frame[..RECORD_HEADER_LEN]), Some((5, 7)));
         assert_eq!(frame_header(&frame[..RECORD_HEADER_LEN - 1]), None);
     }
+
+    fn table(settings: usize, duplicate: bool) -> SessionTable {
+        let mut entries = [None; MAX_SESSIONS];
+        entries[0] = Some(([1u8; 32], SessionStatus::Paired));
+        if duplicate {
+            entries[1] = Some(([1u8; 32], SessionStatus::Paired));
+        }
+        SessionTable {
+            entries,
+            settings: alloc::vec![0u8; settings],
+        }
+    }
+
+    #[test]
+    fn global_lengths_up_to_u16_max_encode() {
+        let max = u16::MAX as usize;
+        assert!(encode_global(&table(max, false), &alloc::vec![0u8; max]).is_ok());
+    }
+
+    #[test]
+    fn global_length_checks_come_before_the_fingerprint_check() {
+        let over = u16::MAX as usize + 1;
+        let bad = table(over, true);
+        assert_eq!(encode_global(&bad, &[]).err(), Some(StoreError::Parse));
+        let bad = table(0, true);
+        let secret = alloc::vec![0u8; over];
+        assert_eq!(encode_global(&bad, &secret).err(), Some(StoreError::Parse));
+        assert_eq!(
+            encode_global(&bad, &[]).err(),
+            Some(StoreError::SessionExists)
+        );
+    }
+
+    #[test]
+    fn a_global_record_short_of_the_settings_length_is_parse() {
+        let full = encode_global(&table(0, false), &[]).unwrap();
+        let need = 1 + MAX_SESSIONS * TABLE_ENTRY + 2;
+        for cut in 1..=4 {
+            assert_eq!(
+                decode_global(&full[..need - cut]).err(),
+                Some(StoreError::Parse)
+            );
+        }
+    }
 }
