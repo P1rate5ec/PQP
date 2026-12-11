@@ -75,4 +75,49 @@ example (spec:933) and the allowance overshoot statement (spec:924).
   information about the Rust used was the list of directory names that
   contain a `tests/vectors/` directory (from `find`), not their contents.
 - Later changes to `refmodel.py`, if any, are listed below with the reason,
-  so that what was fixed after seeing the Rust stays visible.
+  so that what was fixed after seeing the Rust stays visible. None so far:
+  `refmodel.py` is unchanged since that commit.
+
+## Differential test against the Rust
+
+`python3.11 scripts/refmodel_diff.py --n N` writes N seeded inputs per kind,
+runs the ignored Rust emitter `crates/cairn-core/tests/refmodel_emit.rs`
+(release build) on them, and compares every output with this model. Object
+bytes are not passed: both sides derive them from the input seed with
+SHA-256 in counter mode. Key and nonce of an entry are compared without
+exposing them: the Rust seals one plaintext under its own entry and under an
+entry built from the model's 48 bytes (`Entry::from_bytes`); AES-256-GCM-SIV
+is deterministic, so equal frames mean equal key and nonce.
+
+| Kind | Rust under test | Model | Compared |
+|---|---|---|---|
+| hdr | `cairn_chunk::Reassembler::push`, fresh | `parse_chunk_plaintext`, `ModelReassembler` | reject (any C-01..C-04 = `BadHeader`) or accept; object when k = 1 |
+| chunker | `cairn_chunk::Chunker::new`, `chunk_at`, `Reassembler` | `data_chunks`, `model_chunk` | errors, k, all data chunks; all 255 - k parity chunks on every 50th input; any k distinct chunks rebuild the object; k - 1 distinct chunks plus repeats never complete |
+| stream | `Reassembler` with `max_objects` 1 to 3, `discard` | `ModelReassembler` | every push and discard result: C-05, C-07, duplicates, completed-id memory of 16, rebuilt objects |
+| frame | `open_frame` with no candidates | `parse_frame` | M-01, M-02, else M-03 |
+| plain | `Plain::parse`, `Plain::encode` | `validate_plaintext` | M-06 or the decoded fields and the re-encoding |
+| chain | `SendChain::new`, `next_entry` (1 to 100 entries) | `next_block_key`, `message_entry` | every tag; key and nonce of the last entry |
+| resync | `resync_entry` | `resync_entry` | tag; key and nonce |
+| profiles | `MESHTASTIC`, `MESHCORE`, `RETICULUM`, `FAST_LINK`, `rekey::params_for` | `PROFILES`, `epoch_chunk_counts`, `allowances` | max frame, P, 20% and 40% allowances; C1a 20% allowances with the draft's object lengths (`pq-rekey-c1a.md:29-30`) |
+| budget_py | (no Rust) `scripts/r7_budget.py`, `scripts/m5c1a_budget.py` | `budget`, `allowances` | K_A, K_B from 1 to 12 at q = 0.8, 0.6, 0.5, 0.9 |
+
+The harness was checked against planted faults in the model (wrong label,
+payload maximum, flags set, completed memory of 15, cap row, k maximum,
+frame overhead, field polynomial 0x12b): each one produced disagreements.
+
+## What the comparison settled
+
+- **A1.** On every parity comparison (20,000 inputs at 1,000,000, every
+  k from 1 to 64) the Rust parity chunks (`reed-solomon-erasure` 6.0.0,
+  `galois_8`) equal the model's (GF(2^8) with 0x11d, Lagrange evaluation at
+  x = index). The specification still does not name the code, so a third
+  implementation could not know it from the text; recommended for v0.4.
+- **A2.** The generic reassembler folds C-01 to C-04 into one `BadHeader`;
+  the order is fixed for the rekey path by ruling R7-18 (cited in
+  `crates/cairn-core/src/braid/transport.rs`), outside this model.
+- **A3.** `scripts/r7_budget.py` breaks a remaining tie by the larger
+  product; the C1a draft (`pq-rekey-c1a.md:243`) gives the larger allowance to
+  the ek receiver. Every Rust and script value lies in the model's tie set.
+- **A4, A5.** The Rust makes the same choices as the model: k larger than
+  needed is accepted; a completed id answers duplicate before any
+  consistency check; a held object answers C-05 before a repeated index.
