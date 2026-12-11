@@ -107,8 +107,8 @@ frame overhead, field polynomial 0x12b): each one produced disagreements.
 
 ## What the comparison settled
 
-- **A1.** On every parity comparison (20,000 inputs at 1,000,000, every
-  k from 1 to 64) the Rust parity chunks (`reed-solomon-erasure` 6.0.0,
+- **A1.** On every parity comparison (18,364 valid inputs of the 1,000,000
+  run, covering every k from 1 to 64) the Rust parity chunks (`reed-solomon-erasure` 6.0.0,
   `galois_8`) equal the model's (GF(2^8) with 0x11d, Lagrange evaluation at
   x = index). The specification still does not name the code, so a third
   implementation could not know it from the text; recommended for v0.4.
@@ -121,3 +121,23 @@ frame overhead, field polynomial 0x12b): each one produced disagreements.
 - **A4, A5.** The Rust makes the same choices as the model: k larger than
   needed is accepted; a completed id answers duplicate before any
   consistency check; a held object answers C-05 before a repeated index.
+
+## Run of 2026-12-11 (seed 1, commit 785dc60 plus this README)
+
+`python3.11 scripts/refmodel_diff.py --n 1000000 --parity-every 50 --budget-max-k 12`
+
+| Kind | Inputs | Disagreements | Wall time |
+|---|---|---|---|
+| profiles | 4 | 0 | 0.5 s |
+| budget_py | 576 | 0 | 51 s |
+| hdr | 1,000,000 | 0 | 19 s |
+| frame | 1,000,000 | 0 | 11 s |
+| plain | 1,000,000 | 0 | 21 s |
+| resync | 1,000,000 | 0 | 23 s |
+| chain | 1,000,000 (each 1 to 100 entries) | 0 | 553 s |
+| stream | 1,000,000 | 0 | 1,303 s |
+| chunker | 1,000,000 (80,109 invalid parameter sets; parity on 18,364) | 0 | 1,328 s |
+
+No disagreement, so no Rust bug, model bug or spec ambiguity was found by
+comparison; the ambiguities above were found by reading the specification.
+Agreement means the two readings coincide on these inputs, nothing more.
