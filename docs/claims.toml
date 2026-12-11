@@ -1,0 +1,1575 @@
+# Every factual claim about state in the README's status section and in
+# docs/status.md, with the command that checks it or the file that records it.
+# Checked by `python3.11 scripts/check_claims.py` (`make claims`; `--long` also
+# runs the expensive commands). AI-written (Claude, unit "harness: no page may
+# say more than a passing command", 2026-12-11), no human review.
+#
+# kind = "command": the command must exit 0 (`cost = "long"`: only with --long).
+# kind = "record": the file (or git:<sha> commit message) that records it.
+# kind = "negative": a "never done" or "do not use" line; it stays as it is.
+# A line of a covered region with no entry fails the check. Granularity: every
+# status line has at least one entry; long table rows have one entry per
+# checkable claim picked from them, not one per sentence.
+
+[coverage]
+files = ["README.md", "docs/status.md"]
+
+[coverage."README.md"]
+start = "> **Status on"
+end = "## What makes the design different"
+
+
+[[claim]]
+id = "README-001"
+file = "README.md"
+line = 8
+quote = "research code. Do not use this to protect anything."
+claim = "Research code; do not use it to protect anything (disclaimer, kept)."
+kind = "negative"
+
+[[claim]]
+id = "README-002"
+file = "README.md"
+line = 10
+quote = "**Exists, on `main`:**"
+claim = "The listed parts exist on main."
+kind = "command"
+command = "probe in-ref main docs/spec/cairn-wire-v0.3.md stages/00_design/output/threat_model.md model/README.md crates/cairn-airtime crates/cairn-sim crates/cairn-chunk crates/cairn-primitives crates/cairn-store crates/cairn-core crates/cairn-registry crates/cairn-wallet-link crates/cairn-accept registry"
+
+[[claim]]
+id = "README-003"
+file = "README.md"
+line = 11
+quote = "**Failed review on 2026-11-21:**"
+claim = "The five Phase 1 units failed review on 2026-11-21."
+kind = "record"
+record = "stages/03_verify/output/m3_resync_review.md"
+record_quote = "FAIL"
+
+[[claim]]
+id = "README-004"
+file = "README.md"
+line = 11
+quote = "The ML-KEM Braid (M5) is not rebuilt, so nothing heals against a quantum attacker."
+claim = "On main (which this block describes) the M5 wiring is absent."
+kind = "command"
+command = "probe not-ancestor 8400d66 main"
+
+[[claim]]
+id = "README-005"
+file = "README.md"
+line = 12
+quote = "**Parked on 2026-11-24:**"
+claim = "Feature work parked on 2026-11-24 by owner instruction."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "## 2026-11-24: Owner instruction, freeze of feature work, and its scope"
+
+[[claim]]
+id = "README-006"
+file = "README.md"
+line = 13
+quote = "**Not built:** the 10,000-per-cell acceptance run"
+claim = "On main: no 10k run, no §16 vectors, no held-out suite."
+kind = "command"
+command = "probe not-in-ref main conformance/protocol-vectors crates/cairn-accept/heldout_seeds.txt"
+
+[[claim]]
+id = "README-007"
+file = "README.md"
+line = 14
+quote = "**Never done:** a run on a radio"
+claim = "No radio run, no human cryptographer review, no audit."
+kind = "negative"
+
+[[claim]]
+id = "README-008"
+file = "README.md"
+line = 16
+quote = "`main` was last changed on 2026-11-25 (commit `8662305`"
+claim = "main is at 8662305."
+kind = "command"
+command = "probe ref-at main 8662305"
+
+[[claim]]
+id = "README-009"
+file = "README.md"
+line = 16
+quote = "Receipt-durable delivery is built and merged into `P=QP` on 2026-11-29, off by default."
+claim = "Inbox merged into P=QP 2026-11-29."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "the inbox work merged into `P=QP`"
+
+[[claim]]
+id = "README-010"
+file = "README.md"
+line = 20
+quote = "It is now on GitHub and contained in `P=QP`"
+claim = "pqp/s0-close is contained in P=QP."
+kind = "command"
+command = "probe ancestor 3a2ed99 P=QP"
+
+[[claim]]
+id = "README-011"
+file = "README.md"
+line = 20
+quote = "and so are `pqp/m5-wire` (the C1a re-key wired into the node)"
+claim = "m5-wire is contained in P=QP."
+kind = "command"
+command = "probe ancestor 8400d66 P=QP"
+
+[[claim]]
+id = "README-012"
+file = "README.md"
+line = 20
+quote = "`pqp/btc-b1` and the internet base of 2026-12-02 (`pqp/s1-net-fix`"
+claim = "btc-b1 (caf9a4a) and s1-net-fix (be214d9) are in P=QP."
+kind = "command"
+command = "probe ancestor be214d9 P=QP && probe ancestor caf9a4a P=QP"
+
+[[claim]]
+id = "README-013"
+file = "README.md"
+line = 20
+quote = "`P=QP` on GitHub is at `f5d501e`."
+claim = "P=QP is at f5d501e (origin, 2026-12-11)."
+kind = "command"
+command = "probe ref-at P=QP f5d501e"
+
+[[claim]]
+id = "README-014"
+file = "README.md"
+line = 20
+quote = "This tree (branch `claude/project-thread-d8gyhl`) adds the HSR-1 fix at the pairing wiring (`9932a07`)"
+claim = "9932a07 is in this tree."
+kind = "command"
+command = "probe ancestor 9932a07"
+
+[[claim]]
+id = "README-015"
+file = "README.md"
+line = 20
+quote = "these are not in `P=QP` yet."
+claim = "9932a07 is not in P=QP."
+kind = "command"
+command = "probe not-ancestor 9932a07 P=QP"
+
+[[claim]]
+id = "README-016"
+file = "README.md"
+line = 20
+quote = "`main` is still `8662305` and holds none of the `P=QP` work."
+claim = "main at 8662305 and lacks P=QP's tip."
+kind = "command"
+command = "probe ref-at main 8662305 && probe not-ancestor f5d501e main"
+
+[[claim]]
+id = "README-017"
+file = "README.md"
+line = 20
+quote = "**That council is not a human cryptographer and its answers are AI rulings, not a review.**"
+claim = "The council is AI, not a human review."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "No human cryptographer."
+
+[[claim]]
+id = "README-018"
+file = "README.md"
+line = 20
+quote = "by an AI review (G3-AI, [decisions.md]"
+claim = "Owner replaced G3 by G3-AI on 2026-12-02; it has not run."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "G3-AI replaces the human cryptographer"
+
+[[claim]]
+id = "README-019"
+file = "README.md"
+line = 22
+quote = "No row has been reviewed by a human cryptographer."
+claim = "No human cryptographer review."
+kind = "negative"
+
+[[claim]]
+id = "README-020"
+file = "README.md"
+line = 26
+quote = "Frozen: its hash is pinned in [protected.sha256]"
+claim = "The spec hash is pinned and matches."
+kind = "command"
+command = "python3.11 scripts/check_protected.py --require-core protected.sha256"
+
+[[claim]]
+id = "README-021"
+file = "README.md"
+line = 26
+quote = "The owner is recorded as not yet having read or ratified revision 6"
+claim = "Owner has not read/ratified revision 6."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "the owner has not read or approved revision 6"
+
+[[claim]]
+id = "README-022"
+file = "README.md"
+line = 27
+quote = "| Threat model ([threat_model.md]"
+claim = "Threat model on main."
+kind = "command"
+command = "probe in-ref main stages/00_design/output/threat_model.md"
+
+[[claim]]
+id = "README-023"
+file = "README.md"
+line = 28
+quote = "Results match the expected files under ProVerif 2.05."
+claim = "make model matches its expected file."
+kind = "command"
+command = "make model"
+cost = "long"
+
+[[claim]]
+id = "README-024"
+file = "README.md"
+line = 29
+quote = "| Airtime calculator ([cairn-airtime]"
+claim = "cairn-airtime on main."
+kind = "command"
+command = "probe in-ref main crates/cairn-airtime/Cargo.toml"
+
+[[claim]]
+id = "README-025"
+file = "README.md"
+line = 30
+quote = "| Channel simulator ([cairn-sim]"
+claim = "cairn-sim on main."
+kind = "command"
+command = "probe in-ref main crates/cairn-sim/Cargo.toml"
+
+[[claim]]
+id = "README-026"
+file = "README.md"
+line = 31
+quote = "| Chunker ([cairn-chunk]"
+claim = "cairn-chunk on main."
+kind = "command"
+command = "probe in-ref main crates/cairn-chunk/Cargo.toml"
+
+[[claim]]
+id = "README-027"
+file = "README.md"
+line = 32
+quote = "Known-answer tests pass. The libraries underneath are unaudited."
+claim = "Primitive KATs pass."
+kind = "command"
+command = "cargo test -j 2 -p cairn-primitives --locked -- --test-threads=2"
+cost = "long"
+
+[[claim]]
+id = "README-028"
+file = "README.md"
+line = 33
+quote = "First review **FAIL**: 1 critical finding ([verdict](stages/03_verify/output/m1_store_review.md))"
+claim = "Store first review FAIL; fresh review PASS WITH FIXES."
+kind = "record"
+record = "stages/03_verify/output/u7_store_review.md"
+record_quote = "PASS WITH FIXES"
+
+[[claim]]
+id = "README-029"
+file = "README.md"
+line = 33
+quote = "(`pqp/u7-fixes-impl`, merged into `P=QP` with pull request 47)"
+claim = "U7 fixes merged (7c3a6cb) and reviewed PASS WITH FIXES."
+kind = "command"
+command = "probe ancestor 7c3a6cb P=QP && probe contains stages/03_verify/output/u7_fix_review.md 'PASS WITH FIXES: 0 critical, 0 important, 3 minor'"
+
+[[claim]]
+id = "README-030"
+file = "README.md"
+line = 34
+quote = "First review **FAIL**: no critical finding, 7 important"
+claim = "Message chain FAIL then fixes PASS WITH FIXES."
+kind = "record"
+record = "stages/03_verify/output/m2_fix_review.md"
+record_quote = "PASS WITH FIXES"
+
+[[claim]]
+id = "README-031"
+file = "README.md"
+line = 35
+quote = "First code **FAIL**: 6 critical findings"
+claim = "Resync rebuilt, reviewed PASS WITH FIXES."
+kind = "record"
+record = "stages/03_verify/output/rebuild_m3_review.md"
+record_quote = "PASS WITH FIXES"
+
+[[claim]]
+id = "README-032"
+file = "README.md"
+line = 35
+quote = "built (now in `P=QP`, pull request 50) against"
+claim = "R7-C7 is in the tree: seed 4008 delivers under strict."
+kind = "command"
+command = "probe test crates/cairn-accept/tests/c7_delivers.rs seed_4008_delivers_under_strict && probe ancestor 3c00981 P=QP"
+
+[[claim]]
+id = "README-033"
+file = "README.md"
+line = 36
+quote = "First code **FAIL**: 3 critical findings"
+claim = "Ratchet rebuilt; M7 slice review PASS WITH FIXES."
+kind = "record"
+record = "stages/03_verify/output/m7_slice_review.md"
+record_quote = "PASS WITH FIXES"
+
+[[claim]]
+id = "README-034"
+file = "README.md"
+line = 37
+quote = "merged into `P=QP` by pull request 56 on 2026-11-28; not on `main`."
+claim = "C8 merged into P=QP (a8f190a), not on main."
+kind = "command"
+command = "probe ancestor a8f190a P=QP && probe not-ancestor a8f190a main"
+
+[[claim]]
+id = "README-035"
+file = "README.md"
+line = 37
+quote = "A separate AI session reviewed the merged slice afterwards: PASS WITH FIXES"
+claim = "C8 slice review PASS WITH FIXES."
+kind = "record"
+record = "stages/03_verify/output/c8_build_review.md"
+record_quote = "Verdict: PASS WITH FIXES"
+
+[[claim]]
+id = "README-036"
+file = "README.md"
+line = 38
+quote = "the build (`pqp/m5-build`) and its wiring into the node (`pqp/m5-wire`) are in `P=QP`"
+claim = "m5-build and m5-wire in P=QP."
+kind = "command"
+command = "probe ancestor 1e0a7c9 P=QP && probe ancestor 8400d66 P=QP"
+
+[[claim]]
+id = "README-037"
+file = "README.md"
+line = 38
+quote = "a delta review by one AI session of the same model family: APPROVED WITH FIXES"
+claim = "M5-WIRE delta review APPROVED WITH FIXES; gates on a7e8a39 per log."
+kind = "record"
+record = "stages/03_verify/output/2026-12-02-m5wire-review.md"
+record_quote = "APPROVED WITH FIXES"
+
+[[claim]]
+id = "README-038"
+file = "README.md"
+line = 38
+quote = "The wired candidate `a7e8a39` passed `make verify`"
+claim = "Gates 0 on a7e8a39 (agent's runs)."
+kind = "record"
+record = "docs/sessions/2026-12-02-fable-eval-triage.md"
+record_quote = "**`pqp/s0-m5` `a7e8a39` green on three gates:**"
+
+[[claim]]
+id = "README-039"
+file = "README.md"
+line = 38
+quote = "**FAIL**: 5 critical findings. [Verdict](stages/03_verify/output/m5_braid_review.md)"
+claim = "Published Braid code FAIL."
+kind = "record"
+record = "stages/03_verify/output/m5_braid_review.md"
+record_quote = "FAIL"
+
+[[claim]]
+id = "README-040"
+file = "README.md"
+line = 39
+quote = "On `main` (pull request 23)."
+claim = "Pairing/node on main."
+kind = "command"
+command = "probe in-ref main crates/cairn-core/src/node"
+
+[[claim]]
+id = "README-041"
+file = "README.md"
+line = 40
+quote = "the `verify` job of the latest CI run on `P=QP` (2026-12-03, run 47023748222) failed at"
+claim = "CI red at the pairing wiring heap scan on x86_64 (fixing commit records it; run checked with gh on 2026-12-11)."
+kind = "record"
+record = "git:9932a07"
+record_quote = "red since 2026-12-03 at"
+
+[[claim]]
+id = "README-042"
+file = "README.md"
+line = 40
+quote = "Fixed at the pairing wiring by `9932a07`, in this tree and not yet in `P=QP`"
+claim = "Fix in tree, not in P=QP; the guard test exists."
+kind = "command"
+command = "probe ancestor 9932a07 && probe not-ancestor 9932a07 P=QP && probe test conformance-pairing/tests/pairing_heap_scan.rs wiring_outputs_keep_no_stale_stack_at_any_offset"
+
+[[claim]]
+id = "README-043"
+file = "README.md"
+line = 40
+quote = "the pairing heap scan 7 of 7 in three build modes on x86_64"
+claim = "Pairing heap scan passes (the fixing session's figure)."
+kind = "command"
+command = "cargo test -j 2 --manifest-path conformance-pairing/Cargo.toml --locked --test pairing_heap_scan -- --test-threads=2"
+cost = "long"
+
+[[claim]]
+id = "README-044"
+file = "README.md"
+line = 40
+quote = "Measured on 2026-11-29 with five planted-stack units in three build modes and **not reproduced**"
+claim = "aarch64 measurement: not reproduced."
+kind = "record"
+record = "stages/03_verify/output/l3_output_push_measure.md"
+record_quote = "**Not reproduced** for all five units, in all three modes."
+
+[[claim]]
+id = "README-045"
+file = "README.md"
+line = 41
+quote = "**Update 2026-11-30: fixed by D, on `pqp/s0-close`"
+claim = "D is in P=QP and exit 3 retired."
+kind = "command"
+command = "probe ancestor 912c8cc P=QP && probe contains crates/cairn-accept/src/bin/accept.rs 'The outcome exit 3,'"
+
+[[claim]]
+id = "README-046"
+file = "README.md"
+line = 41
+quote = "`make accept-10k` exited 0 (10,000 conversations in each of four lossy cells"
+claim = "accept-10k 0 on a7e8a39."
+kind = "record"
+record = "docs/sessions/2026-12-02-fable-eval-triage.md"
+record_quote = "accept-10k 0 (1,070 s)"
+
+[[claim]]
+id = "README-047"
+file = "README.md"
+line = 42
+quote = "`make accept`, `make accept-heldout` and `make accept-10k` each exited 0"
+claim = "accept and heldout 0 on a7e8a39."
+kind = "record"
+record = "docs/sessions/2026-12-02-fable-eval-triage.md"
+record_quote = "`make accept` 0 (245 s), `make accept-heldout` 0 (59 s) on `a7e8a39`"
+
+[[claim]]
+id = "README-048"
+file = "README.md"
+line = 42
+quote = "`make planted-faults` has not been run to the end."
+claim = "planted-faults deferred."
+kind = "record"
+record = "docs/sessions/2026-12-02-fable-eval-triage.md"
+record_quote = "planted-faults is deferred"
+
+[[claim]]
+id = "README-049"
+file = "README.md"
+line = 42
+quote = "in `P=QP` (pull request 50); there the `overtaken` classification is removed"
+claim = "overtaken class removed."
+kind = "command"
+command = "probe contains crates/cairn-accept/src/bin/accept.rs 'removed the\\n//! `overtaken` class'"
+
+[[claim]]
+id = "README-050"
+file = "README.md"
+line = 43
+quote = "Merged into `P=QP` (pull request 53)."
+claim = "Outbox in P=QP (1c686f1); build review PASS WITH FIXES."
+kind = "command"
+command = "probe ancestor 1c686f1 P=QP && probe contains stages/03_verify/output/c9_build_review.md 'PASS WITH FIXES'"
+
+[[claim]]
+id = "README-051"
+file = "README.md"
+line = 44
+quote = "Merged into `P=QP` by pull request 62 on 2026-11-28 (review: pull request 63); not on `main`."
+claim = "Receive disposition reviewed PASS WITH FIXES, not on main."
+kind = "command"
+command = "probe contains stages/03_verify/output/s1a_review.md 'PASS WITH FIXES' && probe not-in-ref main crates/cairn-mailbox"
+
+[[claim]]
+id = "README-052"
+file = "README.md"
+line = 45
+quote = "**Update 2026-12-02 (in `P=QP`):** a link handshake (oracle S1-U4, 44 units)"
+claim = "Link and loopback transport in P=QP, LOOPBACK constant."
+kind = "command"
+command = "probe ancestor be214d9 P=QP && probe contains crates/cairn-relay/src/net.rs 'pub const LOOPBACK: Ipv4Addr = Ipv4Addr::LOCALHOST'"
+
+[[claim]]
+id = "README-053"
+file = "README.md"
+line = 45
+quote = "Merged into `P=QP` by pull request 64 on 2026-11-28; not on `main`."
+claim = "Mailbox build review PASS WITH FIXES."
+kind = "record"
+record = "stages/03_verify/output/s1_build_review.md"
+record_quote = "PASS WITH FIXES"
+
+[[claim]]
+id = "README-054"
+file = "README.md"
+line = 46
+quote = "and any network transport beyond 127.0.0.1 (a loopback TCP transport exists since 2026-12-02"
+claim = "net.rs exists; s1_exit test exists."
+kind = "command"
+command = "probe exists crates/cairn-relay/src/net.rs"
+
+[[claim]]
+id = "README-055"
+file = "README.md"
+line = 47
+quote = "**Built, off by default (owner item O-1 is unanswered); not switched on anywhere.**"
+claim = "Inbox build review PASS WITH FINDINGS."
+kind = "record"
+record = "stages/03_verify/output/inbox_build_review.md"
+record_quote = "PASS WITH FINDINGS"
+
+[[claim]]
+id = "README-056"
+file = "README.md"
+line = 48
+quote = "Written independently in `python3.11` with `cryptography` 44.0.0"
+claim = "§16 vectors in tree; heldout exit 0 on a7e8a39."
+kind = "command"
+command = "probe exists conformance/protocol-vectors/gen_vectors.py crates/cairn-accept/heldout_seeds.txt"
+
+[[claim]]
+id = "README-057"
+file = "README.md"
+line = 49
+quote = "**Not wired into the node** (plan unit P2-SESSION)."
+claim = "Contacts crate exists, not used by cairn-core."
+kind = "command"
+command = "probe exists crates/cairn-contacts/Cargo.toml && probe absent crates/cairn-core/Cargo.toml 'cairn-contacts'"
+
+[[claim]]
+id = "README-058"
+file = "README.md"
+line = 50
+quote = "B0 (`pqp/btc-b0`) and B1 (`pqp/btc-b1`) are in `P=QP`"
+claim = "B0 and B1 in P=QP; signature check commit in tree."
+kind = "command"
+command = "probe ancestor caf9a4a P=QP && probe ancestor 0d6e570"
+
+[[claim]]
+id = "README-059"
+file = "README.md"
+line = 50
+quote = "No daemon, no network, no real funds."
+claim = "Regtest only, no real funds."
+kind = "negative"
+
+[[claim]]
+id = "README-060"
+file = "README.md"
+line = 51
+quote = "A [proposal](docs/spec/proposals/v0.4-simplification.md), not adopted"
+claim = "v0.4 proposal file exists."
+kind = "command"
+command = "probe exists docs/spec/proposals/v0.4-simplification.md"
+
+[[claim]]
+id = "README-061"
+file = "README.md"
+line = 52
+quote = "Pairing app: a host-only core"
+claim = "pairing-app and flash crates exist."
+kind = "command"
+command = "probe exists crates/cairn-pairing-app/Cargo.toml crates/cairn-flash/Cargo.toml"
+
+[[claim]]
+id = "README-062"
+file = "README.md"
+line = 53
+quote = "| A run on a radio | n/a | n/a | n/a | n/a | Never done. |"
+claim = "No radio run."
+kind = "negative"
+
+[[claim]]
+id = "README-063"
+file = "README.md"
+line = 54
+quote = "| Review by a human cryptographer; audit |"
+claim = "No human review, no audit."
+kind = "negative"
+
+[[claim]]
+id = "README-064"
+file = "README.md"
+line = 58
+quote = "Work on these stopped on 2026-11-24"
+claim = "Parked 2026-11-24."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "## 2026-11-24: Owner instruction, freeze of feature work, and its scope"
+
+[[claim]]
+id = "README-065"
+file = "README.md"
+line = 62
+quote = "**The contract checks no signature and accepts entries from anyone**"
+claim = "Registry unaudited, never deployed."
+kind = "negative"
+
+[[claim]]
+id = "README-066"
+file = "README.md"
+line = 63
+quote = "**No human cryptographer review (G3), unaudited (G5), test keys and regtest only, not for real funds.**"
+claim = "Wallet link not for funds."
+kind = "negative"
+
+[[claim]]
+id = "README-067"
+file = "README.md"
+line = 64
+quote = "the owner's note O1 allows loopback sockets only"
+claim = "O1 loopback-only decision."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "Note O1 (loopback sockets)"
+
+[[claim]]
+id = "README-068"
+file = "README.md"
+line = 66
+quote = "What the five reviews found to hold:"
+claim = "Review findings summary."
+kind = "record"
+record = "docs/sessions/2026-11-21-maintainer-takeover.md"
+
+[[claim]]
+id = "README-069"
+file = "README.md"
+line = 68
+quote = "What they found wrong, in short:"
+claim = "Review findings summary."
+kind = "record"
+record = "docs/sessions/2026-11-21-maintainer-takeover.md"
+
+[[claim]]
+id = "README-070"
+file = "README.md"
+line = 70
+quote = "Where the code is: the rows that say \"On `main`\" are on `main` (`8662305`"
+claim = "main at 8662305; P=QP work not on main."
+kind = "command"
+command = "probe ref-at main 8662305 && probe not-ancestor 8b21cfa main"
+
+[[claim]]
+id = "README-071"
+file = "README.md"
+line = 72
+quote = "exit 3 was retired the same day with fix D, and a cell now exits only 0 or 1 (2 for a usage error)"
+claim = "accept exits 0/1/2."
+kind = "command"
+command = "probe contains crates/cairn-accept/src/bin/accept.rs 'exits 0 when clean and 1 for any violation'"
+
+[[claim]]
+id = "README-072"
+file = "README.md"
+line = 72
+quote = "passed `accept-smoke` and failed `verify` at the pairing heap scan on x86_64 (HSR-1 row)"
+claim = "CI state on P=QP (gh run 47023748222, checked 2026-12-11)."
+kind = "record"
+record = "git:9932a07"
+record_quote = "wiring_outputs_keep_no_stale_stack_at_any_offset"
+
+[[claim]]
+id = "STATUS-073"
+file = "docs/status.md"
+line = 3
+quote = "Updated 2026-11-30 (evening, speedrun; s"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-074"
+file = "docs/status.md"
+line = 5
+quote = "*Note of 2026-12-11 (claims check; AI-wr"
+claim = "P=QP contains s0-close, m5-wire, btc-b1 and s1-net-fix; main at 8662305."
+kind = "command"
+command = "probe ancestor 3a2ed99 P=QP && probe ancestor 8400d66 P=QP && probe ancestor caf9a4a P=QP && probe ancestor be214d9 P=QP && probe ref-at main 8662305"
+
+[[claim]]
+id = "STATUS-075"
+file = "docs/status.md"
+line = 7
+quote = "The statement of where the work stands i"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "README.md"
+
+[[claim]]
+id = "STATUS-076"
+file = "docs/status.md"
+line = 9
+quote = "Every \"checked\" below means checked by a"
+claim = "No human review / no audit / no radio run."
+kind = "negative"
+
+[[claim]]
+id = "STATUS-077"
+file = "docs/status.md"
+line = 11
+quote = "Commit ids are those of the public histo"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/history-rewrite-2026-11-21.md"
+
+[[claim]]
+id = "STATUS-078"
+file = "docs/status.md"
+line = 15
+quote = "AI-written, no human review, no security"
+claim = "No human review / no audit / no radio run."
+kind = "negative"
+
+[[claim]]
+id = "STATUS-079"
+file = "docs/status.md"
+line = 17
+quote = "Owner's rulings of the day: D adopted; a"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-080"
+file = "docs/status.md"
+line = 21
+quote = "| Lost boot RESYNC | S0 | Fixed by D (`9"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-081"
+file = "docs/status.md"
+line = 22
+quote = "| M-08 (a stopped store was silent) | S0"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-082"
+file = "docs/status.md"
+line = 23
+quote = "| Stage 0 exit tools | S0 | `make accept"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-083"
+file = "docs/status.md"
+line = 24
+quote = "| HSR-1 | S0 / `P=QP` | Write-up branch "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-084"
+file = "docs/status.md"
+line = 25
+quote = "| Stage 1 rest (mailbox, relay) | S0 | C"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-085"
+file = "docs/status.md"
+line = 26
+quote = "| Contacts (Phase 2) | S0 | Draft §17, `"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-086"
+file = "docs/status.md"
+line = 27
+quote = "| Offline bitcoin B0 | S0 | `cairn-btc`,"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-087"
+file = "docs/status.md"
+line = 28
+quote = "| ML-KEM Braid replacement (M5) | branch"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-088"
+file = "docs/status.md"
+line = 29
+quote = "| Phase 3 flash store | branch | `pqp/p3"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-089"
+file = "docs/status.md"
+line = 31
+quote = "The rows \"Open findings\" below for the l"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-30-speedrun.md"
+
+[[claim]]
+id = "STATUS-090"
+file = "docs/status.md"
+line = 33
+quote = "Never done: a radio run, a review by a h"
+claim = "No human review / no audit / no radio run."
+kind = "negative"
+
+[[claim]]
+id = "STATUS-091"
+file = "docs/status.md"
+line = 37
+quote = "Merged on 2026-11-18 (merge commit `258c"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/superpowers/plans/2026-11-17-cairn-phase0-foundations.md"
+
+[[claim]]
+id = "STATUS-092"
+file = "docs/status.md"
+line = 41
+quote = "| 1 Repository, workspace, gate command "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/phase0_verdict.md"
+
+[[claim]]
+id = "STATUS-093"
+file = "docs/status.md"
+line = 42
+quote = "| 2a Specification lint (`scripts/check_"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "scripts/check_spec.py"
+
+[[claim]]
+id = "STATUS-094"
+file = "docs/status.md"
+line = 43
+quote = "| 2b Threat model and wire specification"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/phase0_verdict.md"
+
+[[claim]]
+id = "STATUS-095"
+file = "docs/status.md"
+line = 44
+quote = "| 3 Symbolic model (ProVerif 2.05) | Com"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "model/README.md"
+
+[[claim]]
+id = "STATUS-096"
+file = "docs/status.md"
+line = 45
+quote = "| 4 `cairn-airtime`, 5 `cairn-sim`, 6 `c"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/phase0_verdict.md"
+
+[[claim]]
+id = "STATUS-097"
+file = "docs/status.md"
+line = 46
+quote = "| Whole-branch check | `stages/03_verify"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/phase0_final_review.md"
+
+[[claim]]
+id = "STATUS-098"
+file = "docs/status.md"
+line = 47
+quote = "| Exit check | `stages/03_verify/output/"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/phase0_verdict.md"
+
+[[claim]]
+id = "STATUS-099"
+file = "docs/status.md"
+line = 51
+quote = "Plan: `docs/superpowers/plans/2026-11-18"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/superpowers/plans/2026-11-18-cairn-phase1-protocol-core.md"
+
+[[claim]]
+id = "STATUS-100"
+file = "docs/status.md"
+line = 57
+quote = "| 1 Specification revision 6 | Complete."
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/spec_r6_review.md"
+
+[[claim]]
+id = "STATUS-101"
+file = "docs/status.md"
+line = 58
+quote = "| 2 Protected files, loop runner, push g"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/runner_deep_review.md"
+
+[[claim]]
+id = "STATUS-102"
+file = "docs/status.md"
+line = 59
+quote = "| 3 Scripts and gate fixes | Complete: l"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "scripts/r7_budget.py"
+
+[[claim]]
+id = "STATUS-103"
+file = "docs/status.md"
+line = 60
+quote = "| 4 `cairn-airtime` and `cairn-sim` fixe"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/superpowers/plans/2026-11-18-cairn-phase1-protocol-core.md"
+
+[[claim]]
+id = "STATUS-104"
+file = "docs/status.md"
+line = 61
+quote = "| 5 `cairn-chunk` fixes | Complete: `Chu"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/superpowers/plans/2026-11-18-cairn-phase1-protocol-core.md"
+
+[[claim]]
+id = "STATUS-105"
+file = "docs/status.md"
+line = 62
+quote = "| 6 Primitives | Complete: SHA-256 and S"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/superpowers/plans/2026-11-18-cairn-phase1-protocol-core.md"
+
+[[claim]]
+id = "STATUS-106"
+file = "docs/status.md"
+line = 63
+quote = "| 7 Model follow-up (absorb queue, two B"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "model/healing_queue.pv"
+
+[[claim]]
+id = "STATUS-107"
+file = "docs/status.md"
+line = 64
+quote = "| 8 Conformance package | Complete: `con"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/superpowers/plans/2026-11-18-cairn-phase1-protocol-core.md"
+
+[[claim]]
+id = "STATUS-108"
+file = "docs/status.md"
+line = 68
+quote = "These five units were written by a Curso"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m1_store_review.md"
+
+[[claim]]
+id = "STATUS-109"
+file = "docs/status.md"
+line = 72
+quote = "| 9 State store, §8 (`crates/cairn-store"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m1_store_review.md"
+
+[[claim]]
+id = "STATUS-110"
+file = "docs/status.md"
+line = 73
+quote = "| 10 Message chain, §3, §4.2, §7.1 to §7"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m2_message_chain_review.md"
+
+[[claim]]
+id = "STATUS-111"
+file = "docs/status.md"
+line = 74
+quote = "| 11 Resync, §7.6 | FAIL: 6 critical, 9 "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m3_resync_review.md"
+
+[[claim]]
+id = "STATUS-112"
+file = "docs/status.md"
+line = 75
+quote = "| 12 Classical ratchet, §9 | FAIL: 3 cri"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m4_ratchet_review.md"
+
+[[claim]]
+id = "STATUS-113"
+file = "docs/status.md"
+line = 76
+quote = "| 13 ML-KEM Braid, §10 | FAIL: 5 critica"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m5_braid_review.md"
+
+[[claim]]
+id = "STATUS-114"
+file = "docs/status.md"
+line = 78
+quote = "One finding is against the specification"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m1_store_review.md"
+
+[[claim]]
+id = "STATUS-115"
+file = "docs/status.md"
+line = 80
+quote = "What happened since, and what happens ne"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m2_fix_review.md"
+
+[[claim]]
+id = "STATUS-116"
+file = "docs/status.md"
+line = 84
+quote = "Every item below was checked by a separa"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/revision7_rulings.md"
+
+[[claim]]
+id = "STATUS-117"
+file = "docs/status.md"
+line = 88
+quote = "| 17 (S0) and 22 | The store fixes and R"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/revision7_rulings.md"
+
+[[claim]]
+id = "STATUS-118"
+file = "docs/status.md"
+line = 89
+quote = "| 23 (S1) | Pairing (certificates and ha"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-accept/README.md"
+
+[[claim]]
+id = "STATUS-119"
+file = "docs/status.md"
+line = 90
+quote = "| 25 (S6) | The key registry: an EVM-gen"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "registry/README.md"
+
+[[claim]]
+id = "STATUS-120"
+file = "docs/status.md"
+line = 91
+quote = "| 26 and 27 (S7a) | The core of the wall"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-wallet-link/README.md"
+
+[[claim]]
+id = "STATUS-121"
+file = "docs/status.md"
+line = 92
+quote = "| 28 (F0) | The foundation of the Phase "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/revision7_rulings.md"
+
+[[claim]]
+id = "STATUS-122"
+file = "docs/status.md"
+line = 93
+quote = "| 30 | Faster CI (an optimised test prof"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/revision7_rulings.md"
+
+[[claim]]
+id = "STATUS-123"
+file = "docs/status.md"
+line = 94
+quote = "| 32 (M3 and M4a) | The resync rebuild ("
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/rebuild_m3_review.md"
+
+[[claim]]
+id = "STATUS-124"
+file = "docs/status.md"
+line = 95
+quote = "| 40 (M4b) | The classical ratchet conne"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/rebuild_m4b_review.md"
+
+[[claim]]
+id = "STATUS-125"
+file = "docs/status.md"
+line = 96
+quote = "| M7 slice, branch `m7/node-ratchet` | `"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m7_slice_review.md"
+
+[[claim]]
+id = "STATUS-126"
+file = "docs/status.md"
+line = 97
+quote = "| C7 build, branch `pqp/c7-build` | Ruli"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/revision7_rulings.md"
+
+[[claim]]
+id = "STATUS-127"
+file = "docs/status.md"
+line = 98
+quote = "| U4, branch `pqp/u4-capped-driver` | Te"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+
+[[claim]]
+id = "STATUS-128"
+file = "docs/status.md"
+line = 99
+quote = "| C9 build (U6), merged into `P=QP` by p"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-delivery/README.md"
+
+[[claim]]
+id = "STATUS-129"
+file = "docs/status.md"
+line = 100
+quote = "| C8 build (U5), merged into `P=QP` by p"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/revision7_rulings.md"
+
+[[claim]]
+id = "STATUS-130"
+file = "docs/status.md"
+line = 101
+quote = "| S1-U1a, pull requests 62 and 63, merge"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/s1a_review.md"
+
+[[claim]]
+id = "STATUS-131"
+file = "docs/status.md"
+line = 102
+quote = "| Tests for the review gaps, pull reques"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/review_gap_tests.md"
+
+[[claim]]
+id = "STATUS-132"
+file = "docs/status.md"
+line = 103
+quote = "| S1-U1, pull request 64, merged into `P"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/s1_build_review.md"
+
+[[claim]]
+id = "STATUS-133"
+file = "docs/status.md"
+line = 104
+quote = "| Receipt-durable delivery design, pull "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/inbox_design.md"
+
+[[claim]]
+id = "STATUS-134"
+file = "docs/status.md"
+line = 105
+quote = "| Receipt-durable delivery build (R7-C11"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/inbox_build_review.md"
+
+[[claim]]
+id = "STATUS-135"
+file = "docs/status.md"
+line = 110
+quote = "- The published ML-KEM Braid. Its replac"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/m7_slice_review.md"
+
+[[claim]]
+id = "STATUS-136"
+file = "docs/status.md"
+line = 111
+quote = "- An independent review of the round-3 C"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/roadmap.md"
+
+[[claim]]
+id = "STATUS-137"
+file = "docs/status.md"
+line = 112
+quote = "- The internet carrier (S5) beyond the i"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/roadmap.md"
+
+[[claim]]
+id = "STATUS-138"
+file = "docs/status.md"
+line = 113
+quote = "- The review packet for the human crypto"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/roadmap.md"
+
+[[claim]]
+id = "STATUS-139"
+file = "docs/status.md"
+line = 114
+quote = "- The wallet link's QR/UR and USB/BLE ad"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/roadmap.md"
+
+[[claim]]
+id = "STATUS-140"
+file = "docs/status.md"
+line = 115
+quote = "- On `main`: the 10,000-per-cell accepta"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-12-02-fable-eval-triage.md"
+
+[[claim]]
+id = "STATUS-141"
+file = "docs/status.md"
+line = 116
+quote = "- The Phase 1 whole-branch review. No hu"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/roadmap.md"
+
+[[claim]]
+id = "STATUS-142"
+file = "docs/status.md"
+line = 120
+quote = "With today's core, a power cut or a stor"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/spec-drafts/v0.4/inbox.md"
+
+[[claim]]
+id = "STATUS-143"
+file = "docs/status.md"
+line = 124
+quote = "`.github/workflows/verify.yml` runs `mak"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = ".github/workflows/verify.yml"
+
+[[claim]]
+id = "STATUS-144"
+file = "docs/status.md"
+line = 126
+quote = "The workflow file is on `main`, where it"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/sessions/2026-11-22-speedrun.md"
+
+[[claim]]
+id = "STATUS-145"
+file = "docs/status.md"
+line = 128
+quote = "Run locally on 2026-11-21 on the working"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = ".github/workflows/verify.yml"
+
+[[claim]]
+id = "STATUS-146"
+file = "docs/status.md"
+line = 132
+quote = "- Miri, on the pinned nightly `nightly-2"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/tests/store.rs"
+
+[[claim]]
+id = "STATUS-147"
+file = "docs/status.md"
+line = 133
+quote = "- Role-mixed pairing models (`make model"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "model/results_roles.txt"
+
+[[claim]]
+id = "STATUS-148"
+file = "docs/status.md"
+line = 134
+quote = "- Spikes: `spikes/incremental-mlkem/RESU"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "spikes/incremental-mlkem/RESULT.md"
+
+[[claim]]
+id = "STATUS-149"
+file = "docs/status.md"
+line = 138
+quote = "Rulings an AI session took on his behalf"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+
+[[claim]]
+id = "STATUS-150"
+file = "docs/status.md"
+line = 140
+quote = "Still his alone: reading and ratifying r"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+
+[[claim]]
+id = "STATUS-151"
+file = "docs/status.md"
+line = 144
+quote = "§8 fixes the record frame, the slot fram"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-152"
+file = "docs/status.md"
+line = 146
+quote = "1. Global-record plaintext: version byte"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-153"
+file = "docs/status.md"
+line = 147
+quote = "2. Hot-record plaintext: a 46-byte envel"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-154"
+file = "docs/status.md"
+line = 148
+quote = "3. Settings longer than 65535 bytes are "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-155"
+file = "docs/status.md"
+line = 149
+quote = "4. Two different valid keys for one gene"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-156"
+file = "docs/status.md"
+line = 150
+quote = "5. A global record that opens but does n"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-157"
+file = "docs/status.md"
+line = 151
+quote = "6. Power loss is always `Medium(PowerLos"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-158"
+file = "docs/status.md"
+line = 152
+quote = "7. The \"boot succeeds, no session lost\" "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-159"
+file = "docs/status.md"
+line = 153
+quote = "8. `commit.rs`, `boot.rs` and `mem.rs` a"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-store/README.md"
+
+[[claim]]
+id = "STATUS-160"
+file = "docs/status.md"
+line = 157
+quote = "Not built, and not in specification v0.3"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/spec-drafts/v0.4/internet-slice.md"
+
+[[claim]]
+id = "STATUS-161"
+file = "docs/status.md"
+line = 159
+quote = "Since 2026-11-28 (Stage 1 of the P=QP pl"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/spec-drafts/v0.4/internet-slice.md"
+
+[[claim]]
+id = "STATUS-162"
+file = "docs/status.md"
+line = 161
+quote = "What exists as code on `P=QP` (pull requ"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/spec-drafts/v0.4/internet-slice.md"
+
+[[claim]]
+id = "STATUS-163"
+file = "docs/status.md"
+line = 163
+quote = "Open: the fixes for the S1-U1 review's f"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "docs/spec-drafts/v0.4/internet-slice.md"
+
+[[claim]]
+id = "STATUS-164"
+file = "docs/status.md"
+line = 169
+quote = "| HSR-1: the heap-scan unit `m7_loaded_r"
+claim = "HSR-1 fix in tree, not in P=QP."
+kind = "command"
+command = "probe ancestor 9932a07 && probe not-ancestor 9932a07 P=QP"
+
+[[claim]]
+id = "STATUS-165"
+file = "docs/status.md"
+line = 170
+quote = "| A message is lost when power is cut in"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "conformance/findings.toml"
+
+[[claim]]
+id = "STATUS-166"
+file = "docs/status.md"
+line = 171
+quote = "| S1B-5 to S1B-13, the open findings of "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "crates/cairn-accept/tests/r67_planted_count.rs"
+
+[[claim]]
+id = "STATUS-167"
+file = "docs/status.md"
+line = 172
+quote = "| INB-O6 residuals O6-R3-1, O6-R3-2, O6-"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/o6l_review.md"
+
+[[claim]]
+id = "STATUS-168"
+file = "docs/status.md"
+line = 173
+quote = "| C8B-1 (the capability exchange over a "
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/u11_c8b1_measurement.md"
+
+[[claim]]
+id = "STATUS-169"
+file = "docs/status.md"
+line = 174
+quote = "| **A lost boot RESYNC can make direct s"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/00_design/output/lost_boot_resync_note.md"
+
+[[claim]]
+id = "STATUS-170"
+file = "docs/status.md"
+line = 175
+quote = "| The acceptance drain: it rebooted both"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "stages/03_verify/output/u11_drain_stall_trace.md"
+
+[[claim]]
+id = "STATUS-171"
+file = "docs/status.md"
+line = 179
+quote = "See \"Try it\" in the [README](../README.m"
+claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
+kind = "record"
+record = "README.md"
