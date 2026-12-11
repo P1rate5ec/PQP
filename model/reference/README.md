@@ -68,4 +68,11 @@ example (spec:933) and the allowance overshoot statement (spec:924).
 
 ## Provenance
 
-Recorded in the commit after the one that adds this file.
+- Model and self-tests as first written: commit
+  `74a5042423c22c7fc09a428fed2e11c700ee488e` on branch `work/refmodel`
+  (parent `f5d501e`). Up to and including that commit, no file under
+  `crates/` had been opened by the author in this session; the only
+  information about the Rust used was the list of directory names that
+  contain a `tests/vectors/` directory (from `find`), not their contents.
+- Later changes to `refmodel.py`, if any, are listed below with the reason,
+  so that what was fixed after seeing the Rust stays visible.
