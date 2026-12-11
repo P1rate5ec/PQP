@@ -50,3 +50,10 @@ lock (make executes recipe lines that mention `$(MAKE)` even under `-n`), and
 - `cargo clippy -p cairn-core --all-targets` alone (no workspace feature
   unification) fails with six dead-code errors in `node/rows.rs`; the
   workspace line of the gate does not. Not touched.
+
+## Gate after the work
+
+Under the lock: `cargo clippy --workspace --all-targets --locked -- -D warnings` exit 0;
+`cargo test --workspace --locked -- --test-threads=2` exit 0 (228 test binaries ok);
+`cargo test -p cairn-core --features pairing` on the four `mutants_*` targets exit 0.
+`cargo fmt --check` fails only on the base file `crates/cairn-core/tests/refmodel_emit.rs` (not touched).
