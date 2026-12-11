@@ -57,6 +57,50 @@ verify:
 findings:
 	python3.11 scripts/check_findings.py
 
+# Mutation tests on the decision paths (unit "B", 2026-12-11; AI-written, no
+# human review). Not part of `verify`: a full run takes hours. The files are
+# listed in .cargo/mutants.toml; each group below selects its files by name (-F) and runs
+# the test targets that exercise them, two jobs at a time. A shared machine
+# takes the lock per group: `flock /tmp/agent-gate.lock make mutants GROUP=rekey`.
+# GROUP=all runs every group in order of risk. Results: target/mutants/<group>/.
+# MUTANTS_ARGS=--iterate re-tests only the mutants not caught by the last run.
+MUTANTS_GROUPS = rekey frame store chunk resync link ratchet
+MUTANTS = CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only \
+	cargo mutants --jobs 2 --jobserver-tasks 2 --no-shuffle $(MUTANTS_ARGS)
+# Which mutants (-p, -F) and which test targets build and run (T_: `lib` is the
+# unit tests, other names are integration test files; empty means the
+# package's whole suite). Targets go to cargo as -C, so the build is narrowed
+# too, not only the run.
+MUT_rekey = -p cairn-core -F '^crates/cairn-core/src/rekey/'
+T_rekey = lib m5c1a_chunks m5c1a_ekcheck m5c1a_epochs m5c1a_kdf m5c1a_power m5c1a_queue \
+	m5c1a_routing m5c1a_secrets m5_wire findings_m5_f8 mutants_rekey
+MUT_frame = -p cairn-core -F '^crates/cairn-core/src/frame.rs'
+T_frame = lib decode_fuzz epoch0 m2_receive m4b_review protocol_vectors review_m2 review_m2_fix m2_send_and_state
+MUT_store = -p cairn-store -F '^crates/cairn-store/'
+T_store =
+MUT_chunk = -p cairn-chunk -F '^crates/cairn-chunk/'
+T_chunk =
+MUT_resync = -p cairn-core -F '^crates/cairn-core/src/resync'
+T_resync = lib rule_b u4_capped_driver m4b_session m4b_review m2_receive kept_derivations \
+	review_m2 review_m2_fix c7_followups protocol_vectors
+MUT_link = -p cairn-mailbox -p cairn-relay --test-package cairn-mailbox,cairn-relay -F '^crates/cairn-(mailbox|relay)/'
+T_link =
+MUT_ratchet = -p cairn-core -F '^crates/cairn-core/src/(ratchet|session)/'
+T_ratchet = lib node_ratchet m4b_session m4b_review kept_derivations m2_send_and_state rule_b \
+	s1a_gap_tests review_m2
+mut_targets = $(foreach t,$(T_$(1)),$(if $(filter lib,$(t)),-C --lib,-C --test=$(t)))
+
+.PHONY: mutants
+mutants:
+	@test -n "$(GROUP)" || { echo "mutants: set GROUP to one of: $(MUTANTS_GROUPS) all"; exit 1; }
+	@if [ "$(GROUP)" = all ]; then \
+		for g in $(MUTANTS_GROUPS); do $(MAKE) --no-print-directory mutants GROUP=$$g || exit 1; done; \
+	else \
+		mkdir -p target/mutants; $(MUTANTS) $(MUT_$(GROUP)) $(call mut_targets,$(GROUP)) \
+			-o target/mutants/$(GROUP) -- -- --test-threads=2; rc=$$?; \
+		case $$rc in 0|2|3) ;; *) exit $$rc;; esac; \
+	fi
+
 # Xtensa build check (plan unit P3-FLASH, 2026-11-30). Not part of `verify`:
 # it needs the Espressif toolchain (`espup install --targets esp32s3`, the
 # `esp` channel, Xtensa Rust 1.97.0.0, not the pinned 1.99.1) and builds core
