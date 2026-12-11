@@ -1,0 +1,1 @@
+AI-written, no human review. Raw output of accept_scale, 2026-12-11, on commit c89f76762d7f437b9a66678052a3d709fa4a31ec (the A03/A16 runs: that tree with the fault applied by scripts/planted_faults.py's FAULTS text). The main run's pq violations are liveness checks (NeverStepped, no C1a epoch). No safety violation in any cell.

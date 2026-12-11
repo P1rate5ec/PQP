@@ -1,0 +1,122 @@
+accept-scale: 25000 conversations per cell, base seed 2460268591249883226 (fresh from /dev/urandom), 2 jobs; cell k runs seeds base + k*2^40 onwards. AI-written harness, no human review.
+Reasons: carrier = lost on the carrier, no frame reached the peer (spec v0.3 7.6 claim (1)); cut = handed over in a call cut by a power loss at its receipt commit (7.4 step 7); not-serving = handed only to a peer node down or not serving the session (7.4 step 3); unread = reached the serving peer, never read (U11 violation); unclassified = no reason found (fails the run).
+cell                 convs       sent  delivered |   carrier      cut not-serving  unread unclassified |     K-09   at-cap send-err |  violating      CPU s conv/CPUs
+loss0                25000    1778255    1750440 |         0    27815           0       0            0 |    63727        0    28721 |          0     1320.5     18.93
+loss20i              25000    1763238    1442491 |    297276    23471           0       0            0 |   259859        0    30194 |          0     1285.6     19.45
+loss20b              25000    1726780    1449727 |    254516    22537           0       0            0 |   319131        0    29892 |          0     1288.0     19.41
+loss40i              25000    1619720    1118622 |    482567    18531           0       0            0 |   541427        0    29306 |          0     1238.3     20.19
+loss40b              25000    1597323    1129742 |    449891    17690           0       0            0 |   552499        0    29486 |          0     1253.2     19.95
+internet-basic       25000    1793719    1785229 |         0     8490           0       0            0 |    63852        0    28918 |          0     1421.3     17.59
+internet-tcp         25000    1788850    1780455 |         0     8395           0       0            0 |    63323        0    28601 |          0     2993.4      8.35
+pq                   25000   24564560   19661410 |   4887178    15972           0       0            0 |   561596        0    19783 |        102     4733.4      5.28
+  loss0: seeds 2460268591249883226..2460268591249908226, wall 665.1 s, 15533 long, 16619 stepped, 0 pq epochs; sent - delivered = 27815, sorted 27815
+  loss20i: seeds 2460269690761511002..2460269690761536002, wall 648.4 s, 14341 long, 15074 stepped, 0 pq epochs; sent - delivered = 320747, sorted 320747
+  loss20b: seeds 2460270790273138778..2460270790273163778, wall 648.8 s, 13659 long, 14282 stepped, 0 pq epochs; sent - delivered = 277053, sorted 277053
+  loss40i: seeds 2460271889784766554..2460271889784791554, wall 625.5 s, 11950 long, 12318 stepped, 0 pq epochs; sent - delivered = 501098, sorted 501098
+  loss40b: seeds 2460272989296394330..2460272989296419330, wall 632.0 s, 11697 long, 12054 stepped, 0 pq epochs; sent - delivered = 467581, sorted 467581
+  internet-basic: seeds 2460274088808022106..2460274088808047106, wall 717.2 s, 15602 long, 16756 stepped, 0 pq epochs; sent - delivered = 8490, sorted 8490
+  internet-tcp: seeds 2460275188319649882..2460275188319674882, wall 1609.1 s, 15486 long, 16613 stepped, 0 pq epochs; sent - delivered = 8395, sorted 8395
+  pq: seeds 2460276287831277658..2460276287831302658, wall 2385.5 s, 24936 long, 25000 stepped, 44853 pq epochs; sent - delivered = 4903150, sorted 4903150
+  VIOLATION cell pq seed 2460276287831277829: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831278094: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831278302: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831278374: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831278439: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831278504: [NeverStepped { epoch: 9 }]
+  VIOLATION cell pq seed 2460276287831279106: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831279199: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831279255: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831279506: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831279815: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831279827: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831279986: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831280485: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831280790: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831281471: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831281513: [NeverStepped { epoch: 10 }]
+  VIOLATION cell pq seed 2460276287831281819: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831281833: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831281943: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831282166: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831282190: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831282644: [NeverStepped { epoch: 14 }]
+  VIOLATION cell pq seed 2460276287831282885: [NeverStepped { epoch: 10 }]
+  VIOLATION cell pq seed 2460276287831283220: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831283984: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831283997: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831284510: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831284710: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831285157: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831285527: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831285542: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831285548: [NeverStepped { epoch: 14 }]
+  VIOLATION cell pq seed 2460276287831285736: [NeverStepped { epoch: 10 }]
+  VIOLATION cell pq seed 2460276287831285943: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831286011: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831286206: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831286488: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831286965: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831287010: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831287271: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831287675: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831287846: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831288042: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831288450: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831288676: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831288820: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831288955: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831289489: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831289682: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831289995: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831290097: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831290367: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831290423: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831291522: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831291732: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831292216: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831292719: [NeverStepped { epoch: 14 }]
+  VIOLATION cell pq seed 2460276287831293471: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831293881: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831293999: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831294153: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831294273: [NeverStepped { epoch: 6 }]
+  VIOLATION cell pq seed 2460276287831294276: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831294346: [NeverStepped { epoch: 11 }]
+  VIOLATION cell pq seed 2460276287831294439: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831294628: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831294663: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831294691: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831294974: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831295062: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831295133: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831295488: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831295845: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831296457: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831296586: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831297343: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831297346: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831297558: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831297796: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831297995: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831298322: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831298425: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831298524: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831298570: [NeverStepped { epoch: 14 }]
+  VIOLATION cell pq seed 2460276287831298646: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831298797: [NeverStepped { epoch: 14 }]
+  VIOLATION cell pq seed 2460276287831299035: [NeverStepped { epoch: 14 }]
+  VIOLATION cell pq seed 2460276287831299128: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831299227: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831299301: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831299361: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831299566: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831299650: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 2460276287831299973: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831300242: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831300807: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 2460276287831301352: [NeverStepped { epoch: 14 }]
+  VIOLATION cell pq seed 2460276287831301886: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831302114: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831302146: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 2460276287831302399: [] + long enough for a PQ epoch, none completed
+accept-scale: exit 1
