@@ -7,6 +7,11 @@ publish = false
 edition = "2021"
 license = "Apache-2.0 OR MIT"
 
+# Its own workspace: the root workspace does not list it, and cargo refuses a
+# package that sits under a workspace without being a member (found 2026-12-11,
+# the first time the targets were built).
+[workspace]
+
 [package.metadata]
 cargo-fuzz = true
 
@@ -15,6 +20,9 @@ libfuzzer-sys = "0.4"
 cairn-core = { path = "../crates/cairn-core" }
 cairn-store = { path = "../crates/cairn-store" }
 cairn-primitives = { path = "../crates/cairn-primitives" }
+cairn-chunk = { path = "../crates/cairn-chunk" }
+cairn-mailbox = { path = "../crates/cairn-mailbox" }
+cairn-relay = { path = "../crates/cairn-relay" }
 
 [[bin]]
 name = "frame_decode"
@@ -26,6 +34,27 @@ bench = false
 [[bin]]
 name = "store_decode"
 path = "fuzz_targets/store_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chunk_reassembler"
+path = "fuzz_targets/chunk_reassembler.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rekey_decode"
+path = "fuzz_targets/rekey_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relay_link"
+path = "fuzz_targets/relay_link.rs"
 test = false
 doc = false
 bench = false

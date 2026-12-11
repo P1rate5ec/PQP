@@ -11,3 +11,20 @@ cd9f7c9712450de0e3dcd38201556afce1a118f1:spikes/incremental-mlkem/Cargo.lock:gen
 # 2026-11-26: the same crate names in the dependency list of libcrux-ml-kem, in the
 # conformance-pairing package's lock file (line 677 is "libcrux-secrets").
 2c75a8880f3eec96008a9d3b373213f2c3342c18:conformance-pairing/Cargo.lock:generic-api-key:677
+# 2026-12-11: the same false positives as the entries above (the two libcrux crate names in
+# lock-file dependency lists, and the FrodoKEM `use` line), reported again under the commit ids
+# of the history as it stands in P1rate5ec/PQP. Read, judged not to be secrets.
+3ee751f579ce5bb4b12925a516cbab1a6b7dd90a:Cargo.lock:generic-api-key:779
+3ee751f579ce5bb4b12925a516cbab1a6b7dd90a:conformance/Cargo.lock:generic-api-key:655
+3ee751f579ce5bb4b12925a516cbab1a6b7dd90a:spikes/frodo-nostd/cand_crypto-pq/tests/kat_and_heap.rs:generic-api-key:3
+3ee751f579ce5bb4b12925a516cbab1a6b7dd90a:spikes/incremental-mlkem/Cargo.lock:generic-api-key:412
+7c63146cffd486d341473d838b66ed43598a1751:Cargo.lock:generic-api-key:778
+7c63146cffd486d341473d838b66ed43598a1751:conformance/Cargo.lock:generic-api-key:654
+7c63146cffd486d341473d838b66ed43598a1751:spikes/frodo-nostd/cand_crypto-pq/tests/kat_and_heap.rs:generic-api-key:3
+7c63146cffd486d341473d838b66ed43598a1751:spikes/incremental-mlkem/Cargo.lock:generic-api-key:412
+96be2595be9085d1ee1590ab6099b24cbae10b6f:Cargo.lock:generic-api-key:779
+96be2595be9085d1ee1590ab6099b24cbae10b6f:conformance/Cargo.lock:generic-api-key:655
+96be2595be9085d1ee1590ab6099b24cbae10b6f:spikes/frodo-nostd/cand_crypto-pq/tests/kat_and_heap.rs:generic-api-key:3
+96be2595be9085d1ee1590ab6099b24cbae10b6f:spikes/incremental-mlkem/Cargo.lock:generic-api-key:412
+a5f6c230d97b1a89225f1bdf37d096dac02eef51:spikes/frodo-nostd/cand_crypto-pq/tests/kat_and_heap.rs:generic-api-key:3
+a5f6c230d97b1a89225f1bdf37d096dac02eef51:spikes/incremental-mlkem/Cargo.lock:generic-api-key:412

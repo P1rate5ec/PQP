@@ -402,3 +402,31 @@ pub fn open_frame(
     let (index, ty, mut plain) = open_counted(candidates, frame, &mut || {})?;
     Ok((index, ty, core::mem::take(&mut *plain)))
 }
+
+/// Tests of the crate-private entry helpers (unit "B", 2026-12-11: they kill
+/// the mutants on `Entry::wipe` and `remove_wiped`). AI-written, no human review.
+#[cfg(test)]
+mod mutant_tests {
+    use super::*;
+
+    #[test]
+    fn move_out_leaves_a_wiped_entry_behind() {
+        let mut e = Entry::from_bytes(&[7u8; ENTRY_LEN], false);
+        let moved = e.move_out();
+        let mut left = [0xFFu8; ENTRY_LEN];
+        assert!(e.write_wire(&mut left));
+        assert_eq!(left, [0u8; ENTRY_LEN]);
+        let mut got = [0u8; ENTRY_LEN];
+        assert!(moved.write_wire(&mut got));
+        assert_eq!(got, [7u8; ENTRY_LEN]);
+    }
+
+    #[test]
+    fn remove_wiped_out_of_range_removes_nothing() {
+        let mut v = alloc::vec![1u8, 2, 3];
+        remove_wiped(&mut v, 3);
+        assert_eq!(v, [1, 2, 3]);
+        remove_wiped(&mut v, 0);
+        assert_eq!(v, [2, 3]);
+    }
+}

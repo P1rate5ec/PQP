@@ -1,0 +1,78 @@
+# IMPOSSIBLE
+
+Empirical log of ambitious tasks the agent tried and failed to pass under real verification. Re-run entries as checks, prompts, and models improve.
+
+AI-written (Claude, unit "harness: no page may say more than a passing command", 2026-12-11), no human review. Each entry is seeded from a file already in the repository, named under Context; nothing here is a security claim. "Failing check" is the check that did not pass, as the cited file records it; it was not re-run for this page unless the entry says so.
+
+Diagnosis is one of: **underspecified** (the target or the specification does not allow a pass as written), **missing-check** (no automated check could show a pass or a failure where it mattered), **model-ceiling** (the target was clear and checkable, and the agent did not reach it).
+
+---
+
+## M7-F1: deliver every message of seed 4008 under the frozen specification's window rule
+
+- **Date:** 2026-11-25 (found), ruled the same day.
+- **Status:** closed by changing the rule, not by passing it. Under the frozen v0.3 text the target cannot be met; ruling R7-C7 (adopted before any cryptographer's answer, reversible) changed the receiver window to w = max(b, r + 1), and the test `seed_4008_delivers_under_strict` pins delivery under that ruling (the test exists and is not ignored; not re-run for this page).
+- **Diagnosis:** underspecified. The frozen specification's line 604 makes a RESYNC that is overtaken by data of its own block unrecognisable; no implementation that follows line 604 delivers that conversation.
+- **Model / Harness:** Claude sessions (implementer, then an independent reviewer of the M7 slice); harness `make accept-smoke` (800 simulated conversations, `cairn-accept`).
+- **Goal:** every conversation of `make accept-smoke` delivers its probe; none is a violation.
+- **Prompt used:** the M7 slice brief (node on the classical ratchet, acceptance run must pass); the exact prompt text is not in the repository.
+- **Context:** `stages/03_verify/output/m7_node_review.md` ("M7-F1 is a limit of the frozen specification"); `stages/00_design/output/decisions.md`, "2026-11-25: the M7 review, and M7-F1", item 4 (measured: one relay that always swaps, no recovery in 12,000 rounds; costs delivery time, not safety); ruling R7-C7 in `stages/00_design/output/revision7_rulings.md`.
+- **Failing check:** `make accept-smoke`, seed 4008: 1 of 800 conversations failed the delivery probe.
+- **Next time try:** treat a single failing seed that survives two fixes as a possible specification limit early: swap the one change in both directions (as the reviewer did) before more implementation. Re-run: `cargo test -p cairn-accept --test c7_delivers` and `make accept-smoke`; if the frozen text is ever re-read without R7-C7, the seed fails again.
+
+---
+
+## Hot-record flash wear: a 5-year life on the target flash part
+
+- **Date:** 2026-12-02 (design round approved by the owner that day).
+- **Status:** open. Not met by the current design; the split proposed to meet it is not adopted (the council's first member advised against adopting it this round). Nothing adopted until the owner rules.
+- **Diagnosis:** underspecified. Specification §8 rewrites the whole hot record on every frame, so the wear target cannot be met by implementation alone; it needs a change to the store layout (a v0.4 decision).
+- **Model / Harness:** a Claude (Opus) design author, then an AI council (an Opus member; Kimi and Grok as cross-family members); harness: arithmetic in the design draft, no flash measured.
+- **Goal:** at least 5 years of flash life at 1,000 frames a day on a W25Q128JV Rev F (100K erase cycles, 4 KB sectors).
+- **Prompt used:** the owner's approval of a design round "on putting the message position on the air and on splitting the hot record for flash wear" (`stages/00_design/output/decisions.md`, "2026-12-02", item 4); the author's brief is not in the repository.
+- **Context:** `docs/sessions/2026-12-02-fable-eval-triage.md`: "Hot record: 10,394 B programmed per frame at worst; W25Q128JV Rev F (100K cycles, 4 KB sectors) gives 0.46 y at 1,000 frames/day, 10.9× short of 5 years; the split gives 7 to 14 y"; the Opus council member: "do NOT adopt the hot-record split this round", and "C6 slot rotation already gives 7.3 y with no crypto change". The draft itself (`docs/spec-drafts/v0.4/position-and-hot-record.md` on `pqp/design-position`, `ab91004`) is not in this tree or on `origin`, so those figures cannot be re-derived from the repository today.
+- **Failing check:** the design draft's wear arithmetic: 0.46 years against a 5-year target. There is no automated check; this is a missing-check as well.
+- **Next time try:** land the design draft on a tracked branch first; then turn the wear figure into a script that reads the store's write sizes from a measured run on the simulated NOR part (`crates/cairn-flash`) and fails under 5 years, so each layout option is judged by the same command.
+
+---
+
+## HSR-1: no stale secret bytes in freed heap after any `Output` push
+
+- **Date:** 2026-11-28 (found at boot), 2026-11-29 (other pushes measured on aarch64, not reproduced), 2026-12-03 (reproduced in CI on x86_64 Linux at the pairing wiring), 2026-12-11 (fixed at the pairing wiring, commit `9932a07`).
+- **Status:** open as a class. The boot instance (pull request 68) and the pairing-wiring instance (`9932a07`, not yet in `P=QP`) are fixed; the other `Output` pushes (`on_carrier`, `tick`, `send`, `install_scrubbed`) pass their guard units but are not shown free of it.
+- **Diagnosis:** missing-check. The defect shows only for some compiler frame layouts; the heap scan sees it on one host and build mode and not another, so a pass on one machine was not evidence (the aarch64 measurement passed 5 of 5 units in 3 modes while x86_64 failed one of them). The scan also cannot see a piece shorter than its 16-byte needle.
+- **Model / Harness:** Claude sessions (debugging, measurement, fix); harness: the heap-scan allocator of `conformance/tests/m2_heap_scan.rs` and `conformance-pairing/tests/pairing_heap_scan.rs`, run in the default, `--release` and `CARGO_INCREMENTAL=0` builds.
+- **Goal:** no freed heap block holds stack bytes that held a secret, at any `Output` push.
+- **Prompt used:** the L3 measurement brief ("measure the HSR-1 pattern at the other pushes"); its text is not in the repository beyond the measurement page.
+- **Context:** `stages/03_verify/output/heap_scan_rows_finding.md` (the boot case); `stages/03_verify/output/l3_output_push_measure.md` (aarch64, 2026-11-29: "Not reproduced" for all five units in all three modes); commit message of `9932a07` (x86_64: "The CI gate on P=QP has been red since 2026-12-03 at `wiring_outputs_keep_no_stale_stack_at_any_offset`"; CI run 47023748222 on `P=QP`, checked with `gh` on 2026-12-11, shows that unit failing); `stages/00_design/output/decisions.md`, "2026-11-29 (night): INB-R-1 / R68-1".
+- **Failing check:** `cargo test --manifest-path conformance-pairing/Cargo.toml --locked --test pairing_heap_scan` on x86_64 Linux before `9932a07` (`wiring_outputs_keep_no_stale_stack_at_any_offset`).
+- **Next time try:** run every heap-scan unit on both aarch64 and x86_64 in all three build modes before calling a stale-stack case "not reproduced"; prefer a construction that cannot leave stale bytes (an `Output` that zeroizes, or building every push over wiped stack as `rows.rs` now does) to measurement, and add a guard that fails if a push bypasses the scrub-then-build helpers.
+
+---
+
+## 1,000,000 simulated conversations per acceptance cell
+
+- **Date:** 2026-12-11.
+- **Status:** OPEN.
+- **Diagnosis:** compute ceiling (none of the three labels fits exactly; closest is model-ceiling in the sense that the goal and check are clear and the run did not reach them). The harness is not the cost: a perf profile puts about 70% of a lossy conversation's CPU in pairing (FrodoKEM-1344 key generation and SHAKE) and under 2% in harness code.
+- **Model / Harness:** Claude Opus 5.5 (unit C); `make accept-scale N=25000 JOBS=2` on a 4-core Linux machine.
+- **Goal:** 1,000,000 conversations in each cell (loss0, loss20i, loss20b, loss40i, loss40b, internet-basic, internet-tcp, pq), fresh seeds, 0 violations, every non-delivery sorted to a spec reason; planted faults A03 and A16 caught.
+- **Prompt used:**
+  > Make the acceptance run 1,000,000 conversations per cell across every carrier profile and loss model, fresh seeds, zero safety violations, every non-delivery classified; profile and speed up the harness only; prove the ceiling if it does not fit.
+- **Context:** commit `c89f767` (branch `work/scale`, merged into `claude/project-thread-d8gyhl`); raw output `stages/03_verify/output/2026-12-11-accept-scale/`.
+- **Failing check:** throughput, measured: about 19 to 20 conversations per CPU second in the lossy cells, 17.6 internet-basic, 8.35 internet-tcp, 5.28 pq. 1,000,000 in every cell is about 630,000 CPU seconds (about 175 CPU hours). Reached: 25,000 per cell (200,000 conversations). Results at that size: 0 safety violations and 0 unclassified non-deliveries in every cell; **102 of 25,000 pq conversations fail a liveness check** (a long conversation with no completed C1a epoch, or `NeverStepped`), the same class also present in the clean 2,000-run used as the planted-fault baseline. Planted fault A16 is caught (ArrivedUnread lines appear that the clean run does not have); **A03 is not distinguishable from the clean run at 2,000 conversations** (identical violation lines), so at this size the scale run does not catch A03 (`make planted-faults`, the assertion-based classifier, was not re-run tonight).
+- **Next time try:** run the cells on more cores (the run is embarrassingly parallel: 175 CPU hours is about 3.5 hours on 50 cores); cache one pairing per seed class or add a cell that starts from a stored paired state, so the per-conversation cost is the messaging, not FrodoKEM key generation. Triage the pq liveness class first: it is a new finding at this scale (0.41%).
+
+---
+
+## Halve cairn-core with every gate unchanged (prompt D)
+
+- **Date:** 2026-12-11.
+- **Status:** OPEN, not attempted.
+- **Diagnosis:** missing-check. `cairn-core/src` is 18,208 lines (tests 25,764). The independent reference model (`model/reference/`) covers frames, the chunker, chain tags and resync entry derivation, not the session, ratchet, C1a re-key or node wiring, which hold most of the lines. Mutation testing tonight still left about 58 survivors on those paths. Deleting half of the code checked only by its own tests would trade a verified state for an unverified one overnight.
+- **Model / Harness:** lead session (Claude Opus 5.5); judged before any edit.
+- **Goal:** `git diff --stat` on crates/cairn-core shows at least 50% net deletion, with `make verify`, `make conformance-done`, `make accept-smoke` and the heap scans identical before and after, and mutation survivors not rising.
+- **Prompt used:** prompt D of the proposal "Be delusional, ambitious, superintelligent: applied to PQP" (2026-12-10).
+- **Context:** branch `claude/project-thread-d8gyhl`, after the merges of 2026-12-11.
+- **Failing check:** none run; the precondition (an oracle independent of the code for the parts to be cut) is missing.
+- **Next time try:** extend the reference model to the session layer (§7.3 to §7.7, §9) and the differential run to whole transcripts; kill the remaining survivors; then cut, one module at a time, with the differential run and the gates as the judge.

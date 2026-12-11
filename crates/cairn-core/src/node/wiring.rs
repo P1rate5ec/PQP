@@ -26,6 +26,7 @@ use cairn_primitives::{xwing, Entropy, SecretBytes};
 use cairn_store::{Medium, SecretSettings, SessionStatus, StoreError};
 use zeroize::Zeroize;
 
+use super::rows::{push_carrier, push_controller, push_link, push_shown};
 use super::{InstallStatus, Node, Output, Status};
 use crate::cert::{self, CARD_LEN, CERT_LEN, XWING_EK_LEN};
 use crate::controller::{ControllerMsg, PairResult, PairStart};
@@ -664,10 +665,11 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     ) {
         match effect {
             PairEffect::SendFlight(mut flight) => {
-                outputs.push(Output::PairingLink(link_record(&flight)));
+                let record = link_record(&flight);
                 flight.zeroize();
+                push_link(outputs, record);
             }
-            PairEffect::ToPhone(msg) => outputs.push(controller(&msg)),
+            PairEffect::ToPhone(msg) => push_controller(outputs, msg.encode()),
             PairEffect::SavePending(_) => {
                 // P-15: commit before flight 4. A failed create destroys
                 // what it wrote of the session (§8); the machine then
@@ -683,7 +685,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             PairEffect::SavePaired(_) => {
                 if !self.save(new.take(), InstallStatus::Paired, outputs) {
                     *saved = false;
-                    outputs.push(result(PairResult::Failed));
+                    push_controller(outputs, ControllerMsg::Result(PairResult::Failed).encode());
                 }
             }
             // Done in the same global commit as the save (I: the store's
@@ -699,18 +701,22 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             PairEffect::SendHello => {
                 if let Some((peer, frame)) = self.wiring.hello.take() {
                     if let Ok(record) = fast_link_record(&frame) {
-                        outputs.push(Output::PairingLink(record));
+                        push_link(outputs, record);
                     }
-                    outputs.push(Output::Carrier { peer, frame });
+                    push_carrier(outputs, peer, frame);
                 }
             }
             PairEffect::Reject => {}
-            PairEffect::Fail(failure) => outputs.push(status(match failure {
-                PairFailure::Row(id) => Status::PairingFailed(id),
-                PairFailure::Cancelled | PairFailure::Restarted | PairFailure::Internal => {
-                    Status::PairingStopped
-                }
-            })),
+            PairEffect::Fail(failure) => push_shown(
+                outputs,
+                None,
+                match failure {
+                    PairFailure::Row(id) => Status::PairingFailed(id),
+                    PairFailure::Cancelled | PairFailure::Restarted | PairFailure::Internal => {
+                        Status::PairingStopped
+                    }
+                },
+            ),
         }
     }
 
