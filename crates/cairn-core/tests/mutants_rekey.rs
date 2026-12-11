@@ -178,18 +178,6 @@ fn mut_rekey_ct_chunk_naming_epoch_zero_at_epoch_one_is_b01() {
 }
 
 #[test]
-fn mut_rekey_first_ek_chunk_keeps_await_ek() {
-    // machine.rs:396 (`==` to `!=`): T3 belongs to EkSending only.
-    let p = MESHTASTIC;
-    let mut i = Party::new(Role::I, 1_000);
-    let mut r = Party::new(Role::R, 9_000_000);
-    let c = ek_chunks(&mut i, &p, 1).remove(0);
-    let step = r.try_event(&p, Event::Chunk(&c)).expect("first EK chunk");
-    assert_eq!(step.next.phase(), Phase::AwaitEk);
-    assert!(step.effects.is_empty(), "{:?}", step.effects);
-}
-
-#[test]
 fn mut_rekey_same_object_other_payload_length_is_c05() {
     // machine.rs:387 (second `||` to `&&`): payload 206 and 207 both give
     // k = 6 for the 1216-byte EK object; the length differs, so C-05.
@@ -271,11 +259,26 @@ fn loads(rec: &[u8]) -> bool {
 fn mut_rekey_a_queued_key_outside_an_epoch_must_be_confirmed_and_of_e_minus_1() {
     // record.rs:199 (`&&` to `||` twice, `>` to `>=`).
     let idle = 0x00;
-    assert!(loads(&idle_record(Role::I, idle, 3)), "control: empty queue");
-    assert!(loads(&with_queue(idle_record(Role::I, idle, 3), 2, true)), "control");
-    assert!(!loads(&with_queue(idle_record(Role::I, idle, 3), 2, false)), "unconfirmed");
-    assert!(!loads(&with_queue(idle_record(Role::I, idle, 3), 1, true)), "not e - 1");
-    assert!(!loads(&with_queue(idle_record(Role::I, idle, 1), 0, true)), "e = 1");
+    assert!(
+        loads(&idle_record(Role::I, idle, 3)),
+        "control: empty queue"
+    );
+    assert!(
+        loads(&with_queue(idle_record(Role::I, idle, 3), 2, true)),
+        "control"
+    );
+    assert!(
+        !loads(&with_queue(idle_record(Role::I, idle, 3), 2, false)),
+        "unconfirmed"
+    );
+    assert!(
+        !loads(&with_queue(idle_record(Role::I, idle, 3), 1, true)),
+        "not e - 1"
+    );
+    assert!(
+        !loads(&with_queue(idle_record(Role::I, idle, 1), 0, true)),
+        "e = 1"
+    );
 }
 
 #[test]

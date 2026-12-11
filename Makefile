@@ -75,7 +75,7 @@ MUT_rekey = -p cairn-core -F '^crates/cairn-core/src/rekey/'
 T_rekey = lib m5c1a_chunks m5c1a_ekcheck m5c1a_epochs m5c1a_kdf m5c1a_power m5c1a_queue \
 	m5c1a_routing m5c1a_secrets m5_wire findings_m5_f8 mutants_rekey
 MUT_frame = -p cairn-core -F '^crates/cairn-core/src/frame.rs'
-T_frame = lib decode_fuzz epoch0 m2_receive m4b_review protocol_vectors review_m2 review_m2_fix m2_send_and_state
+T_frame = lib decode_fuzz epoch0 m2_receive m4b_review protocol_vectors review_m2 review_m2_fix m2_send_and_state mutants_frame
 MUT_store = -p cairn-store -F '^crates/cairn-store/'
 T_store =
 MUT_chunk = -p cairn-chunk -F '^crates/cairn-chunk/'

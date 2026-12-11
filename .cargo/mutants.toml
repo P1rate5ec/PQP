@@ -27,6 +27,8 @@ examine_globs = [
   "crates/cairn-core/src/resync/receiver.rs",
   # Relay link records: length header, nonce, AAD, seal/open, counter, close.
   "crates/cairn-mailbox/src/link.rs",
+  # Relay side of the link: KEY_REQUEST, HELLO, record open and answer (LinkServer).
+  "crates/cairn-relay/src/server.rs",
   # Relay side of the link: frame read/write and the per-connection loop.
   "crates/cairn-relay/src/net.rs",
   # Ratchet step: absorb queue, propose, accept, the epoch relation.
