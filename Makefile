@@ -1,4 +1,4 @@
-.PHONY: verify findings build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k planted-faults planted-faults-check model-contacts
+.PHONY: verify findings build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k accept-scale planted-faults planted-faults-check model-contacts
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -225,6 +225,22 @@ accept-10k:
 	done; \
 	echo "accept-10k: exit $$status (a cell passes only at exit 0)"; \
 	exit $$status
+
+# accept-scale (AI-written, no human review): N conversations in every cell
+# (loss0, loss20i, loss20b, loss40i, loss40b, internet-basic, internet-tcp,
+# pq; `capped` on request), JOBS worker threads per cell, a fresh base seed
+# from /dev/urandom unless SEED is given (printed either way). One table:
+# delivered, every non-delivery by reason with its spec line, refused sends,
+# violations, CPU seconds. Exit 0 only with no violation and nothing
+# unclassified. Long runs go under the machine lock, e.g.
+#   flock /tmp/agent-gate.lock make accept-scale N=20000
+N ?= 1000
+JOBS ?= 2
+SEED ?=
+CELLS ?=
+accept-scale:
+	@echo "accept-scale: commit $$(git rev-parse HEAD)"
+	cargo run --release -p cairn-accept --bin accept_scale --locked -- --conversations $(N) --jobs $(JOBS) $(if $(SEED),--base-seed $(SEED)) $(if $(CELLS),--cells $(CELLS))
 
 # The planted-fault run (plan U11): faults A01 to A28 of the M7 reviews, each
 # applied in turn to a copy of the committed tree; the gate (accept-smoke, the
