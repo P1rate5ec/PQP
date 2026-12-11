@@ -67,7 +67,7 @@ findings:
 MUTANTS_GROUPS = rekey frame store chunk resync link ratchet
 MUTANTS = CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only \
 	cargo mutants --jobs 2 --jobserver-tasks 2 --no-shuffle $(MUTANTS_ARGS)
-# Which mutants (-p, -F) and which test targets build and run (T_: `lib` is the
+# Which mutants (-p, -F; the store's tests need its test-util feature) and which test targets build and run (T_: `lib` is the
 # unit tests, other names are integration test files; empty means the
 # package's whole suite). Targets go to cargo as -C, so the build is narrowed
 # too, not only the run.
@@ -76,13 +76,13 @@ T_rekey = lib m5c1a_chunks m5c1a_ekcheck m5c1a_epochs m5c1a_kdf m5c1a_power m5c1
 	m5c1a_routing m5c1a_secrets m5_wire findings_m5_f8 mutants_rekey
 MUT_frame = -p cairn-core -F '^crates/cairn-core/src/frame.rs'
 T_frame = lib decode_fuzz epoch0 m2_receive m4b_review protocol_vectors review_m2 review_m2_fix m2_send_and_state mutants_frame
-MUT_store = -p cairn-store -F '^crates/cairn-store/'
+MUT_store = -p cairn-store --features test-util -F '^crates/cairn-store/'
 T_store =
 MUT_chunk = -p cairn-chunk -F '^crates/cairn-chunk/'
 T_chunk =
 MUT_resync = -p cairn-core -F '^crates/cairn-core/src/resync'
 T_resync = lib rule_b u4_capped_driver m4b_session m4b_review m2_receive kept_derivations \
-	review_m2 review_m2_fix c7_followups protocol_vectors
+	review_m2 review_m2_fix c7_followups protocol_vectors mutants_resync
 MUT_link = -p cairn-mailbox -p cairn-relay --test-package cairn-mailbox,cairn-relay -F '^crates/cairn-(mailbox|relay)/'
 T_link =
 MUT_ratchet = -p cairn-core -F '^crates/cairn-core/src/(ratchet|session)/'
