@@ -445,4 +445,16 @@ mod mutant_tests {
             );
         }
     }
+
+    #[test]
+    fn a_global_record_without_secret_settings_and_a_lost_row_decode() {
+        let mut t = table(0, false);
+        t.entries[5] = Some(([9u8; 32], SessionStatus::Lost));
+        let full = encode_global(&t, &[]).unwrap();
+        let need = 1 + MAX_SESSIONS * TABLE_ENTRY + 2;
+        assert_eq!(full.len(), need + 2);
+        let (back, _) = decode_global(&full[..need]).expect("written before secret settings");
+        assert_eq!(back.entries[5], Some(([9u8; 32], SessionStatus::Lost)));
+        assert_eq!(back.entries[0], t.entries[0]);
+    }
 }
