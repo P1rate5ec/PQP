@@ -24,13 +24,19 @@ fn every_sim_non_delivery_has_a_reason() {
         for seed in 0..12u64 {
             let seed = 9_100_000 + u64::from(loss_pct) * 1000 + seed;
             let outcome = run(&generate(seed, Cell { loss_pct, bursty }), false);
-            sorted(&outcome, &format!("seed {seed} loss {loss_pct} bursty {bursty}"));
+            sorted(
+                &outcome,
+                &format!("seed {seed} loss {loss_pct} bursty {bursty}"),
+            );
             lost += outcome.stats.not_delivered.lost_on_carrier;
             cut += outcome.stats.not_delivered.cut_at_receipt;
         }
     }
     // The lossy cells lose frames on the carrier: the reason is reached.
-    assert!(lost > 0, "no message lost on the carrier in 60 lossy conversations");
+    assert!(
+        lost > 0,
+        "no message lost on the carrier in 60 lossy conversations"
+    );
     let _ = cut;
 }
 
@@ -59,5 +65,8 @@ fn every_mailbox_non_delivery_has_a_reason() {
         cut += outcome.stats.not_delivered.cut_at_receipt;
     }
     // The mailbox cell's power cuts lose some messages at their receipt.
-    assert!(cut > 0, "no message lost at a receipt commit in 40 mailbox conversations");
+    assert!(
+        cut > 0,
+        "no message lost at a receipt commit in 40 mailbox conversations"
+    );
 }

@@ -132,6 +132,59 @@ pub struct Stats {
     /// the peer, a RESYNC frame its sender had put on the channel earlier had
     /// not yet been handed to the peer, and was handed to it later.
     pub arrived_unread_overtaken: usize,
+    /// accept-scale: every message `send` accepted that the peer never
+    /// delivered, sorted by reason ([`NotDelivered`]). Host-side bookkeeping
+    /// only: no verdict reads it.
+    pub not_delivered: NotDelivered,
+}
+
+/// accept-scale (AI-written, no human review): why each message `send`
+/// accepted (`Stats::sent`) was never delivered to the peer's application.
+/// Each such message is in exactly one field; `sent - delivered` equals the
+/// sum when every one was sorted. Reads what the driver already follows and
+/// changes no verdict.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NotDelivered {
+    /// Sim carrier: no frame of it was ever handed to the peer node (channel
+    /// loss, a `Step::Outage`, a drain fault). Spec v0.3 §7.6, claim (1):
+    /// loss delays or loses traffic; nothing retransmits a message frame.
+    pub lost_on_carrier: u64,
+    /// A frame of it was handed to the peer in a call that ended in a store
+    /// failure (an injected power cut in its receipt's commit): on the sim
+    /// carrier as `Stats::arrived_unread` excludes it; on the mailbox carrier
+    /// a held cell of class `HeldClass::LostAtCommit`. Spec v0.3 §7.4 step 7
+    /// (commit before deliver; a cut may lose the body, never deliver twice).
+    pub cut_at_receipt: u64,
+    /// Sim carrier: handed over only while the peer node was down or did not
+    /// serve the session: spec v0.3 §7.4 step 3 (no held tag, M-03).
+    pub peer_not_serving: u64,
+    /// Sim carrier: arrived while the peer served the session and was never
+    /// read: `Stats::arrived_unread`, a violation (U11-STRICT).
+    pub arrived_unread: u64,
+    /// No reason found: counted so a scale run shows it; never silently
+    /// excused (the scale table prints it beside the violations).
+    pub unclassified: u64,
+}
+
+impl NotDelivered {
+    /// Every message counted, in all fields.
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.lost_on_carrier
+            + self.cut_at_receipt
+            + self.peer_not_serving
+            + self.arrived_unread
+            + self.unclassified
+    }
+
+    /// Field-wise sum.
+    pub fn add(&mut self, other: &NotDelivered) {
+        self.lost_on_carrier += other.lost_on_carrier;
+        self.cut_at_receipt += other.cut_at_receipt;
+        self.peer_not_serving += other.peer_not_serving;
+        self.arrived_unread += other.arrived_unread;
+        self.unclassified += other.unclassified;
+    }
 }
 
 /// How long the conversations of a cell waited, in node time, for the probe
@@ -187,6 +240,12 @@ struct Tracked {
     /// store failure, or while that node did not serve the session: never
     /// counted.
     excluded: bool,
+    /// accept-scale: of `excluded`, handed over in a call that ended in a
+    /// store failure.
+    cut: bool,
+    /// accept-scale: of `excluded`, handed over while the peer node was down
+    /// or did not serve the session.
+    not_serving: bool,
     /// How many RESYNC frames its sender had put on the channel when this
     /// message's frame went on it: the sender's RESYNCs `0..resync_before`
     /// were transmitted earlier.
@@ -435,6 +494,21 @@ struct Driver {
     /// the message. No run is known to show it.
     resyncs: [Vec<bool>; 2],
     resync_frames: std::collections::HashMap<Vec<u8>, (usize, usize)>,
+    /// accept-scale, mailbox carrier: every message `send` accepted (sender,
+    /// body), the SHA-256 of each of its message frames, and the SHA-256 of
+    /// every held frame the end audit sorted `HeldClass::LostAtCommit`.
+    mb_tracked: Vec<(u8, Vec<u8>)>,
+    mb_tracked_frames: std::collections::HashMap<[u8; 32], usize>,
+    lost_at_commit: std::collections::HashSet<[u8; 32]>,
+}
+
+/// A DATA, DATA_RK or CHUNK frame: one that carries an application message.
+fn is_message_frame(frame: &[u8]) -> bool {
+    frame
+        .first()
+        .copied()
+        .and_then(FrameType::from_code)
+        .is_some_and(|kind| matches!(kind, FrameType::Data | FrameType::DataRk | FrameType::Chunk))
 }
 
 fn channels(seed: u64, loss: LossModel, dup_ppm: u32, max_reorder: usize) -> [Channel; 2] {
@@ -603,6 +677,7 @@ impl Driver {
         let Some(node) = self.nodes[side].as_mut() else {
             if let Some((index, _)) = arriving {
                 self.tracked[index].excluded = true;
+                self.tracked[index].not_serving = true;
             }
             return Ok(());
         };
@@ -649,6 +724,8 @@ impl Driver {
         if let (Op::Send(body), Ok(outputs)) = (&op, &result) {
             if !self.mailbox_mode {
                 self.track(side, body, outputs);
+            } else {
+                self.track_mailbox(side, body, outputs);
             }
         }
         if let Some((index, serving)) = arriving {
@@ -663,6 +740,11 @@ impl Driver {
                 self.tracked[index].arrived = true;
             } else {
                 self.tracked[index].excluded = true;
+                if store_failed {
+                    self.tracked[index].cut = true;
+                } else {
+                    self.tracked[index].not_serving = true;
+                }
             }
         }
         if let (Op::Send(_), Err(CoreError::Capability(CapsFailure::K09))) = (&op, &result) {
@@ -688,6 +770,8 @@ impl Driver {
             body: body.to_vec(),
             arrived: false,
             excluded: false,
+            cut: false,
+            not_serving: false,
             resync_before: 0,
             overtook: Vec::new(),
         });
@@ -705,6 +789,75 @@ impl Driver {
                 }
             }
         }
+    }
+
+    /// accept-scale, mailbox carrier: follow a message `send` accepted by the
+    /// SHA-256 of each of its message frames. Kept apart from `tracked`,
+    /// which the never-read count reads on the sim carrier only.
+    fn track_mailbox(&mut self, side: usize, body: &[u8], outputs: &[Output]) {
+        let index = self.mb_tracked.len();
+        self.mb_tracked.push((side as u8, body.to_vec()));
+        for output in outputs {
+            if let Output::Carrier { frame, .. } = output {
+                if is_message_frame(frame) {
+                    self.mb_tracked_frames
+                        .insert(cairn_primitives::hash::sha256(&[frame]), index);
+                }
+            }
+        }
+    }
+
+    /// accept-scale: every message `send` accepted that the peer never
+    /// delivered, by reason ([`NotDelivered`]). Read at the end of the run;
+    /// changes nothing.
+    fn not_delivered(&self) -> NotDelivered {
+        let delivered: std::collections::HashSet<(u8, &[u8])> = self
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Delivered { to, body } => Some((*to, body.as_slice())),
+                _ => None,
+            })
+            .collect();
+        let mut out = NotDelivered::default();
+        let followed = if self.mailbox_mode {
+            let cut: std::collections::HashSet<usize> = self
+                .lost_at_commit
+                .iter()
+                .filter_map(|digest| self.mb_tracked_frames.get(digest).copied())
+                .collect();
+            for (index, (from, body)) in self.mb_tracked.iter().enumerate() {
+                if delivered.contains(&(1 - (from & 1), body.as_slice())) {
+                    continue;
+                }
+                if cut.contains(&index) {
+                    out.cut_at_receipt += 1;
+                } else {
+                    out.unclassified += 1;
+                }
+            }
+            self.mb_tracked.len() as u64
+        } else {
+            for message in &self.tracked {
+                let from = message.from & 1;
+                if delivered.contains(&(1 - from, message.body.as_slice())) {
+                    continue;
+                }
+                if message.cut {
+                    out.cut_at_receipt += 1;
+                } else if message.not_serving {
+                    out.peer_not_serving += 1;
+                } else if message.arrived {
+                    out.arrived_unread += 1;
+                } else {
+                    out.lost_on_carrier += 1;
+                }
+            }
+            self.tracked.len() as u64
+        };
+        // Every accepted send must be followed; any gap is shown, not hidden.
+        out.unclassified += self.stats.sent.abs_diff(followed);
+        out
     }
 
     /// `Stats::arrived_unread` by sending side and class (dead direction,
@@ -1399,6 +1552,12 @@ impl Driver {
         for cell in &held {
             let key = (cell.queue, cell.seq);
             let class = classify(cell, last.get(&key).copied());
+            if class == HeldClass::LostAtCommit {
+                if let Some(frame) = cell.frame.as_ref() {
+                    self.lost_at_commit
+                        .insert(cairn_primitives::hash::sha256(&[frame]));
+                }
+            }
             let event = match class {
                 HeldClass::NeverDeleted => Event::MailboxNeverDeleted { queue: cell.queue },
                 HeldClass::NotReoffered => Event::MailboxNotReoffered { queue: cell.queue },
@@ -1834,6 +1993,9 @@ fn run_on(
         tracked_frames: std::collections::HashMap::new(),
         resyncs: [Vec::new(), Vec::new()],
         resync_frames: std::collections::HashMap::new(),
+        mb_tracked: Vec::new(),
+        mb_tracked_frames: std::collections::HashMap::new(),
+        lost_at_commit: std::collections::HashSet::new(),
     };
     if carrier != Carrier::Sim {
         let made = if carrier == Carrier::MailboxTcp {
@@ -1903,6 +2065,7 @@ fn run_on(
     driver.stats.arrived_unread = by[0][0] + by[0][1] + by[1][0] + by[1][1];
     driver.stats.arrived_unread_overtaken = by[0][1] + by[1][1];
     violations.extend(arrived_unread_violations(by));
+    driver.stats.not_delivered = driver.not_delivered();
     Outcome {
         events: driver.events,
         violations,
