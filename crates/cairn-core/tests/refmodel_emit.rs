@@ -68,7 +68,9 @@ fn chunk_err(e: ChunkError) -> &'static str {
 fn push_result(r: Result<Option<(u16, Vec<u8>)>, ChunkError>) -> Value {
     match r {
         Ok(None) => json!({"r": "none"}),
-        Ok(Some((id, obj))) => json!({"r": "done", "id": id, "sha": hex(&sha256(&[&obj])), "len": obj.len()}),
+        Ok(Some((id, obj))) => {
+            json!({"r": "done", "id": id, "sha": hex(&sha256(&[&obj])), "len": obj.len()})
+        }
         Err(e) => json!({"r": chunk_err(e)}),
     }
 }
@@ -109,7 +111,9 @@ fn run_chunker(v: &Value) -> Value {
         let mut ra = Reassembler::new(2);
         let mut results = Vec::new();
         for idx in v[name].as_array().expect(name) {
-            let c = ch.chunk_at(idx.as_u64().expect("idx") as u8).expect("chunk");
+            let c = ch
+                .chunk_at(idx.as_u64().expect("idx") as u8)
+                .expect("chunk");
             results.push(push_result(ra.push(&c)));
         }
         out[name] = json!(results);
@@ -158,7 +162,9 @@ fn run_plain(v: &Value) -> Value {
                     ratchet_pk,
                     absorb,
                     body,
-                } => json!({"ratchet_pk": hex(ratchet_pk), "absorb": u8::from(*absorb), "body": hex(body)}),
+                } => {
+                    json!({"ratchet_pk": hex(ratchet_pk), "absorb": u8::from(*absorb), "body": hex(body)})
+                }
                 Plain::Chunk { chunk } => json!({"chunk": hex(chunk)}),
                 Plain::Ack { object_id } => json!({"object_id": object_id}),
                 Plain::Resync(f) => json!({"epoch": f.epoch, "block": f.block,
@@ -187,8 +193,10 @@ fn run_chain(v: &Value) -> Value {
     let mut out = json!({"tags": tags});
     if let Some(m) = v.get("model_entry") {
         let bytes: [u8; 48] = unhex(m.as_str().expect("hex")).try_into().expect("48");
-        let mine = seal_frame(last.expect("n >= 1"), &Plain::Data { body: body.clone() }).expect("seal");
-        let theirs = seal_frame(Entry::from_bytes(&bytes, false), &Plain::Data { body }).expect("seal");
+        let mine =
+            seal_frame(last.expect("n >= 1"), &Plain::Data { body: body.clone() }).expect("seal");
+        let theirs =
+            seal_frame(Entry::from_bytes(&bytes, false), &Plain::Data { body }).expect("seal");
         out["same_seal"] = json!(mine == theirs);
     }
     out
