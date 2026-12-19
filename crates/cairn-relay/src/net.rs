@@ -257,12 +257,13 @@ impl TcpTransport {
         OwnedLink::open(stream, Some(&pin), &relay_ek, &mut *self.draw)
     }
 
-    fn try_exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, LinkError> {
+    fn try_exchange(&mut self, request: &[u8], max_answer: usize) -> Result<Vec<u8>, LinkError> {
         let mut link = match self.link.take() {
             Some(link) if !link.is_closed() => link,
             _ => self.open()?,
         };
-        let answer = link.request_expecting(request, max_answer_len(request))?;
+        let bound = max_answer.min(max_answer_len(request));
+        let answer = link.request_expecting(request, bound)?;
         self.link = Some(link);
         Ok(answer)
     }
@@ -272,7 +273,16 @@ impl Transport for TcpTransport {
     /// Any IO error, timeout, closed socket, link failure or bad length is
     /// `Lost`; only an authenticated answer is returned.
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
-        match self.try_exchange(request) {
+        self.exchange_within(request, usize::MAX)
+    }
+
+    /// As `exchange`, the answer also bounded by the caller (F-1).
+    fn exchange_within(
+        &mut self,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, TransportError> {
+        match self.try_exchange(request, max_answer) {
             Ok(answer) => {
                 self.last_error = None;
                 Ok(answer)

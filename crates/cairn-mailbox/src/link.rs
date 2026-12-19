@@ -303,6 +303,28 @@ pub fn open_record(key: &SecretBytes<32>, counter: u64, body: &[u8]) -> Option<V
     aead::open(key, &nonce(counter), &aad(body.len()), &body[1..]).ok()
 }
 
+/// As [`open_record`], inside `body`: the plaintext is returned in the
+/// allocation the body was read into, so opening a record makes no second
+/// copy of it (fix-round review F-1). On `None` the body is wiped.
+#[must_use]
+pub fn open_record_in_place(
+    key: &SecretBytes<32>,
+    counter: u64,
+    mut body: Vec<u8>,
+) -> Option<Vec<u8>> {
+    let len = body.len();
+    if len < RECORD_OVERHEAD || len > STREAM_MAX || body.first() != Some(&MSG_RECORD) {
+        body.zeroize();
+        return None;
+    }
+    // Drop the msg byte in place (a move within the buffer, no allocation):
+    // what is left is `ciphertext || tag`.
+    body.copy_within(1.., 0);
+    body.truncate(len - 1);
+    aead::open_in_place(key, &nonce(counter), &aad(len), &mut body).ok()?;
+    Some(body)
+}
+
 /// The KEY stream message for `relay_ek` (draft 5.2, Frame: KEY).
 #[must_use]
 pub fn key_message(relay_ek: &[u8; PK_LEN]) -> Vec<u8> {
@@ -421,7 +443,9 @@ const READ_PIECE: usize = 1024;
 /// answer of at most `max_cells` cells of the largest `cell_len` for FETCH,
 /// within the record limit; CREATED (49 bytes, the longest other answer) for
 /// any other request. The client refuses a longer claimed length on the
-/// header alone (review N-2).
+/// header alone (review N-2). A caller that knows the queue's `cell_len`
+/// gives the smaller bound of its own queue through
+/// [`Transport::exchange_within`] (fix-round review F-1).
 #[must_use]
 pub fn max_answer_len(request: &[u8]) -> usize {
     let most = STREAM_MAX - RECORD_OVERHEAD;
@@ -432,8 +456,7 @@ pub fn max_answer_len(request: &[u8]) -> usize {
                 .copied()
                 .unwrap_or(wire::MAX_PAGE)
                 .min(wire::MAX_PAGE);
-            let largest = wire::SEQ_LEN + usize::from(u16::MAX);
-            (wire::CELLS_FIXED_LEN + usize::from(max_cells) * largest).min(most)
+            wire::cells_answer_len(max_cells, u16::MAX).min(most)
         }
         _ => wire::CREATED_LEN,
     }
@@ -579,7 +602,9 @@ impl LinkState {
             return Err(LinkError::L03);
         }
         let body = read_body(stream, len)?;
-        let plaintext = open_record(keys.r2c(), self.recv, &body).ok_or(LinkError::L03)?;
+        // Opened where it was read: no second copy of the answer (F-1).
+        let plaintext =
+            open_record_in_place(keys.r2c(), self.recv, body).ok_or(LinkError::L03)?;
         self.recv += 1;
         Ok(plaintext)
     }
@@ -669,6 +694,14 @@ impl Transport for SecureLink<'_> {
         self.request_expecting(request, max_answer_len(request))
             .map_err(|_| TransportError::Lost)
     }
+    fn exchange_within(
+        &mut self,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.request_expecting(request, max_answer.min(max_answer_len(request)))
+            .map_err(|_| TransportError::Lost)
+    }
 }
 
 impl<T: ByteStream + ?Sized> ByteStream for Box<T> {
@@ -737,6 +770,14 @@ impl<S: ByteStream> OwnedLink<S> {
 impl<S: ByteStream> Transport for OwnedLink<S> {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
         self.request_expecting(request, max_answer_len(request))
+            .map_err(|_| TransportError::Lost)
+    }
+    fn exchange_within(
+        &mut self,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.request_expecting(request, max_answer.min(max_answer_len(request)))
             .map_err(|_| TransportError::Lost)
     }
 }

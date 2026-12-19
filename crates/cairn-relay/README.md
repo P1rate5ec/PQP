@@ -171,11 +171,10 @@ stop signal for the demo server other than killing it.
   copy-on-write or journal store is for a real deployment.
 - **The `Budget` defaults** (4096 queues, 256 MiB) are placeholders, not sized
   for any host.
-- **The link's AEAD open allocates** its plaintext (`cairn_primitives::aead::open`,
-  through the library's `decrypt`), on the client and the relay; a failed
-  allocation there aborts, unlike the read of a record's body, which uses
-  `try_reserve` (N-2). Bounded by the record limit; changing it means an
-  in-place open in `cairn-primitives`.
+- **The relay's AEAD open allocates** its plaintext (`cairn_primitives::aead::open`,
+  through the library's `decrypt`); a failed allocation there aborts. Host
+  only, bounded by the record limit. The client (the node side) opens in place
+  since fix-round review F-1 (`aead::open_in_place`).
 
 ## Dependencies (one line each)
 

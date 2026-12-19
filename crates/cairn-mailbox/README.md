@@ -122,9 +122,12 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   Cairn holds is wiped when dropped, and the SHA-256, SHA3-256, SHAKE256 and
   HMAC states are wiped by their libraries; stack copies, the library's own
   HKDF PRK copy and X-Wing's internal key-expansion arrays are not.
-- **The AEAD open allocates** its plaintext; in `no_std` with `alloc` a failed
-  allocation there aborts (R9), unlike the read of a record's body (N-2).
-  Bounded by the record limit; deferred (`cairn-relay` README, "Harden later").
+- **The client opens a record in place** (fix-round review F-1): the body is
+  read with `try_reserve` (N-2) and `aead::open_in_place` decrypts it in that
+  same allocation, so no second copy is made. A FETCH answer is bounded by the
+  queue's own `cell_len` (`Transport::exchange_within`,
+  `wire::cells_answer_len`), not by the largest `cell_len`. A `Transport` that
+  does not override `exchange_within` ignores the bound.
 - **Control messages are not sent through the session**: `send_control`, type
   0x02 and feature bit 0 (draft 1.1, 1.2) are not in the core, so the layer
   builds and accepts control messages but the caller carries them. No resend

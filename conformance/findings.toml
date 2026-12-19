@@ -525,28 +525,37 @@ check = "wording only: the mailbox README names the caller's promises (decisions
 id = "W-1"
 source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "review of 2026-12-02; no fix found"
+status = "fixed"
+kind = "test"
+fix = "23727ca"
+tests = [
+  { file = "crates/cairn-core/tests/review_w1.rs", fn = "w1_a_tick_that_halts_b05_at_due_is_shown_stored_and_mirrored" },
+  { file = "crates/cairn-core/tests/review_w1.rs", fn = "w1_a_tick_that_halts_b03_at_encapsulation_is_shown_stored_and_mirrored" },
+]
 
 [[finding]]
 id = "W-2"
 source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "test gap; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_w2.rs", fn = "w2_no_chunk_after_a_reboot_until_the_boot_statement_is_acknowledged" },
+  { file = "crates/cairn-core/tests/review_w2.rs", fn = "w2_no_ack_after_a_reboot_until_the_boot_statement_is_acknowledged" },
+  { file = "crates/cairn-core/tests/review_w2.rs", fn = "w2_no_chunk_while_the_send_gate_is_closed" },
+]
 
 [[finding]]
 id = "W-3"
 source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "test gap; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_w3.rs", fn = "w3_a_refused_rekey_commit_leaves_ram_equal_to_the_store" },
+  { file = "crates/cairn-core/tests/review_w3.rs", fn = "w3_a_b02_halt_by_a_frame_stores_the_halted_rekey_record" },
+  { file = "crates/cairn-core/tests/review_w3.rs", fn = "w3_a_b04_halt_by_a_frame_stores_the_halted_rekey_record" },
+]
 
 [[finding]]
 id = "W-4"
@@ -724,10 +733,15 @@ note = "a note for the draft"
 id = "F-1"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "medium; READMEs disclose the AEAD half as harden later; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1u4_fix.rs", fn = "f1_client_refuses_a_fetch_header_above_the_queues_own_bound" },
+  { file = "crates/cairn-mailbox/tests/review_f1.rs", fn = "f1_the_client_bounds_a_fetch_by_its_queues_cell_len" },
+  { file = "crates/cairn-mailbox/tests/review_f1.rs", fn = "f1_a_record_is_opened_in_the_buffer_it_was_read_into" },
+  { file = "crates/cairn-primitives/tests/review_f1_aead.rs", fn = "f1_open_in_place_releases_nothing_on_failure" },
+]
+note = "client side; the relay (host only) still opens with an allocating copy (cairn-relay README, Harden later)"
 
 [[finding]]
 id = "F-2"

@@ -327,6 +327,16 @@ pub struct ChaosLink<'a> {
 
 impl Transport for ChaosLink<'_> {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
+        self.exchange_within(request, usize::MAX)
+    }
+
+    /// The caller's bound on the answer goes on to the transport under
+    /// test (fix-round review F-1).
+    fn exchange_within(
+        &mut self,
+        request: &[u8],
+        max_answer: usize,
+    ) -> Result<Vec<u8>, TransportError> {
         let op = request.first().copied();
         if op == Some(wire::OP_PUT) && self.state.duplicate_puts && self.state.coin(DUP_PUT_ONE_IN)
         {
@@ -335,7 +345,7 @@ impl Transport for ChaosLink<'_> {
             self.state.duplicated += 1;
             return Ok(first);
         }
-        let answer = self.inner.exchange(request)?;
+        let answer = self.inner.exchange_within(request, max_answer)?;
         if op == Some(wire::OP_FETCH) && self.state.reorder_pages {
             return Ok(self.state.change_page(answer, self.cell_len));
         }
