@@ -83,9 +83,13 @@ fn boot(start: u128) -> N {
     let geometry = geometry();
     let nor = SimNor::new(geometry.blocks_needed(), geometry.erase_size);
     let medium = FlashMedium::new(nor, geometry).expect("geometry fits");
-    N::boot(medium, SeqEntropy { next: start }, NodeConfig::new(MESHTASTIC))
-        .expect("boot")
-        .0
+    N::boot(
+        medium,
+        SeqEntropy { next: start },
+        NodeConfig::new(MESHTASTIC),
+    )
+    .expect("boot")
+    .0
 }
 
 fn frames(outputs: &[Output]) -> Vec<Vec<u8>> {

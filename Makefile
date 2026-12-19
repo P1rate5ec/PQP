@@ -1,4 +1,4 @@
-.PHONY: verify findings claims claims-long build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k accept-scale planted-faults planted-faults-check model-contacts
+.PHONY: verify findings claims claims-long build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k accept-scale planted-faults planted-faults-check model-contacts wear
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -113,6 +113,16 @@ claims:
 
 claims-long:
 	python3.11 scripts/check_claims.py --long
+
+# Flash wear (IMPOSSIBLE.md, "Hot-record flash wear"; AI-written, no human
+# review). Not part of `verify`: it fails today, on purpose. Runs the workload
+# test crates/cairn-flash/tests/wear.rs on the simulated NOR part, reads the
+# bytes programmed and the sectors erased per frame, and prints the years of
+# life of the most erased sector at 1,000 frames a day. Exit 0 at 5 years or
+# more, 1 under it, 2 when the run gave no figure. A layout option is judged
+# by this command. The figure of record: stages/03_verify/output/flash_wear.md.
+wear:
+	python3.11 scripts/flash_wear.py
 
 # Xtensa build check (plan unit P3-FLASH, 2026-11-30). Not part of `verify`:
 # it needs the Espressif toolchain (`espup install --targets esp32s3`, the
