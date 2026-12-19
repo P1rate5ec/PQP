@@ -44,6 +44,11 @@ pub const ACK_LEN: usize = 2 + MAC_LEN;
 /// Draft §6 "Frame: rekey cold record", fixed part before the phase body.
 pub const COLD_HEADER_LEN: usize = 154;
 
+/// T13: every this many DUE periods without an epoch advance, the machine
+/// emits [`Effect::HealingStalled`] (council page §4: a proposal "to be sized
+/// against the R7 budget", not a derived value).
+pub const STALL_PERIODS: u16 = 3;
+
 /// Object kind in the identifier (draft §3). Kinds 2 and 3 are C-06.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -144,6 +149,17 @@ pub enum Event<'a> {
     Propose,
     /// This party accepted a peer proposal with `absorb = 0x01` (T8, T9).
     PeerAbsorb,
+    /// T13 (council round 2; AI-written, no human review): `periods` whole
+    /// DUE periods ([`STALL_PERIODS`] of them make a stall; one period is
+    /// 200 user-body frames) have passed since this party's epoch last
+    /// advanced, and `seen` is the count the caller reported last (zero
+    /// after a boot or an epoch advance). The caller keeps the count: the
+    /// session commits it with every user frame, so the §6 record is
+    /// unchanged.
+    Overdue {
+        periods: u16,
+        seen: u16,
+    },
 }
 
 /// What the caller does after committing `Step::next`.
@@ -167,6 +183,12 @@ pub enum Effect {
     ShowError,
     /// The machine halted with this id.
     Halt(Fail),
+    /// T13: no rekey epoch has completed for a further [`STALL_PERIODS`]
+    /// DUE periods. A diagnostic and nothing else: no halt, no draw, no
+    /// frame, no stored byte. It is not authenticated and names no cause (a
+    /// dropped CHUNK, a stripped absorb flag, a peer without the rekey and a
+    /// quiet peer all look the same).
+    HealingStalled,
 }
 
 /// A key popped from the queue for the classical step (draft §4, §9).

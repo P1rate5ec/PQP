@@ -150,6 +150,10 @@ pub struct Session {
     /// M5-WIRE: when the last rekey chunk left (pacing, §12 `chunk_gap_ms`).
     /// RAM only.
     last_chunk_ms: Option<u64>,
+    /// Draft C1a §8 T13: the DUE periods already reported to the rekey
+    /// (`Event::Overdue`'s `seen`). RAM only: zero after a boot, so a
+    /// stall that outlasts a reboot is shown again.
+    stall_seen: u16,
 }
 
 /// What one session did with a frame whose trials the node shares.
@@ -210,6 +214,7 @@ impl Session {
             inbox: inbox::Inbox::default(),
             heal_requested: false,
             last_chunk_ms: None,
+            stall_seen: 0,
         };
         session.ensure_window();
         session

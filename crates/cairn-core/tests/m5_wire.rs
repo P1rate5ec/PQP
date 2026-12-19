@@ -641,3 +641,180 @@ fn w5_power_loss_at_every_commit_boundary_of_one_epoch() {
         }
     }
 }
+
+// ---- W6: "healing stalled" is shown (council round 2, 2026-12-19) -------------
+// AI-written, no human review. Draft §8 T13, §17 K7.
+
+fn stalled_shown(outputs: &[Output], peer: u8) -> usize {
+    ns::statuses(outputs)
+        .iter()
+        .filter(|s| **s == (Some(ns::fp(peer)), Status::HealingStalled))
+        .count()
+}
+
+/// What node `from` output goes to the other node (unless `lost`), and the
+/// answers go back, until nothing moves. Every output is kept in `seen`.
+fn settle(
+    nodes: &mut [&mut ns::N; 2],
+    from: usize,
+    out: Vec<Output>,
+    lost: &dyn Fn(&[u8]) -> bool,
+    seen: &mut [Vec<Output>; 2],
+) {
+    let mut queue: Vec<(usize, Vec<u8>)> =
+        ns::frames(&out).into_iter().map(|f| (from, f)).collect();
+    seen[from].extend(out);
+    while !queue.is_empty() {
+        let (from, frame) = queue.remove(0);
+        if lost(&frame) {
+            continue;
+        }
+        let out = nodes[1 - from].on_carrier(&frame);
+        queue.extend(ns::frames(&out).into_iter().map(|f| (1 - from, f)));
+        seen[1 - from].extend(out);
+    }
+}
+
+/// An outsider drops every CHUNK frame (type byte 0x03, in clear). I sends
+/// user messages; its epoch starts at 200 and never completes. The node shows
+/// `Status::HealingStalled` for the peer at the 600th and the 1,200th user
+/// frame and at no other time; nothing halts, nothing is lost, every message
+/// is still delivered. R sent no user frame, so R shows nothing (K7: the
+/// count is of this party's own user frames).
+#[test]
+fn w6_dropped_chunks_show_healing_stalled_every_600_user_frames() {
+    let (mut i, mut r) = ns::pair();
+    let chunk = |f: &[u8]| f.first() == Some(&0x03);
+    let mut seen: [Vec<Output>; 2] = [Vec::new(), Vec::new()];
+    let mut now = 10_000u64;
+    let mut at = Vec::new();
+    for n in 1..=1_200u32 {
+        let out = i.send(&ns::fp(2), &n.to_be_bytes()).unwrap();
+        settle(&mut [&mut i, &mut r], 0, out, &chunk, &mut seen);
+        now += 1_000;
+        let out = i.tick(now);
+        settle(&mut [&mut i, &mut r], 0, out, &chunk, &mut seen);
+        let out = r.tick(now);
+        settle(&mut [&mut i, &mut r], 1, out, &chunk, &mut seen);
+        if stalled_shown(&seen[0], 2) > at.len() {
+            at.push(n);
+        }
+    }
+    assert_eq!(at, vec![600, 1_200], "user frames at which I showed it");
+    assert_eq!(
+        stalled_shown(&seen[1], 1),
+        0,
+        "R sent nothing and shows nothing"
+    );
+    assert_eq!(
+        rekey_of(&i, 2),
+        (Phase::EkSending, 1),
+        "no halt, no advance"
+    );
+    assert_eq!(rekey_of(&r, 1), (Phase::AwaitEk, 1));
+    assert!(!failed(&seen[0]) && !failed(&seen[1]));
+    assert_eq!(bodies(&seen[1]).len(), 1_200, "every message was delivered");
+}
+
+/// The count survives a power cut (it is the stored user-frame count), and a
+/// boot past the threshold shows the status again once.
+#[test]
+fn w6_healing_stalled_is_shown_again_after_a_reboot() {
+    let (mut i, mut r) = ns::pair();
+    let chunk = |f: &[u8]| f.first() == Some(&0x03);
+    let mut seen: [Vec<Output>; 2] = [Vec::new(), Vec::new()];
+    let mut now = 10_000u64;
+    for n in 1..=650u32 {
+        let out = i.send(&ns::fp(2), &n.to_be_bytes()).unwrap();
+        settle(&mut [&mut i, &mut r], 0, out, &chunk, &mut seen);
+        now += 1_000;
+        let out = i.tick(now);
+        settle(&mut [&mut i, &mut r], 0, out, &chunk, &mut seen);
+    }
+    assert_eq!(stalled_shown(&seen[0], 2), 1);
+    let (mut i, boot) = ns::reboot(i, 77_000);
+    let mut after: [Vec<Output>; 2] = [Vec::new(), Vec::new()];
+    settle(&mut [&mut i, &mut r], 0, boot, &chunk, &mut after);
+    for _ in 0..5 {
+        now += 1_000;
+        let out = i.tick(now);
+        settle(&mut [&mut i, &mut r], 0, out, &chunk, &mut after);
+        let out = r.tick(now);
+        settle(&mut [&mut i, &mut r], 1, out, &chunk, &mut after);
+    }
+    assert_eq!(stalled_shown(&after[0], 2), 1, "once after the boot");
+}
+
+/// The false-alarm check at the node: an honest lossless run with user
+/// traffic both ways never shows the status, while epochs complete.
+#[test]
+fn w6_honest_traffic_never_shows_healing_stalled() {
+    let (mut i, mut r) = ns::pair();
+    let none = |_: &[u8]| false;
+    let mut seen: [Vec<Output>; 2] = [Vec::new(), Vec::new()];
+    let mut now = 10_000u64;
+    for n in 1..=900u32 {
+        let out = i.send(&ns::fp(2), &n.to_be_bytes()).unwrap();
+        settle(&mut [&mut i, &mut r], 0, out, &none, &mut seen);
+        let out = r.send(&ns::fp(1), &n.to_be_bytes()).unwrap();
+        settle(&mut [&mut i, &mut r], 1, out, &none, &mut seen);
+        now += 1_000;
+        let out = i.tick(now);
+        settle(&mut [&mut i, &mut r], 0, out, &none, &mut seen);
+        let out = r.tick(now);
+        settle(&mut [&mut i, &mut r], 1, out, &none, &mut seen);
+    }
+    assert_eq!(stalled_shown(&seen[0], 2), 0);
+    assert_eq!(stalled_shown(&seen[1], 1), 0);
+    assert!(rekey_of(&i, 2).1 >= 4, "epochs ran: {:?}", rekey_of(&i, 2));
+    assert!(rekey_of(&r, 1).1 >= 4, "epochs ran: {:?}", rekey_of(&r, 1));
+    assert!(!failed(&seen[0]) && !failed(&seen[1]));
+}
+
+// ---- W7: council finding 1, pinned as a limit (2026-12-19) --------------------
+// AI-written, no human review. Draft §15: not fixed, stated.
+
+/// The limit of draft §15 (council finding 1), pinned so that "healing
+/// completed" is not read as more: after rekey epoch 1 completes, I proposes
+/// the absorbing classical step (its key leaves the queue, T10), but while no
+/// frame of R reaches it I keeps sealing under the old sending chain (v0.3
+/// §9.1 "Repetition"). The first frame of R under the new epoch moves it.
+/// Changing this needs a change to the frozen §9.1 and model queries first.
+#[test]
+fn w7_proposer_keeps_the_old_sending_chain_until_the_peer_answers_as_draft_15_says() {
+    let (mut i, mut r) = (Side::new(Role::I), Side::new(Role::R));
+    i.session.request_healing();
+    let mut now = 0u64;
+    for _ in 0..200 {
+        now += 1_000;
+        let out = i.poll(now);
+        carry(&mut i, &mut r, out);
+        let out = r.poll(now);
+        carry(&mut r, &mut i, out);
+        if i.rekey() == (Phase::AwaitEk, 2) && r.rekey() == (Phase::Idle, 2) {
+            break;
+        }
+    }
+    assert_eq!(i.session.view().queue_len, 1, "I holds K_pq(1), confirmed");
+    let cs = i.session.view().cs;
+    // The peer-to-proposer direction is dropped: R's answers are not carried.
+    let mut withheld = Vec::new();
+    for n in 0..20u8 {
+        for frame in i.send(&[7, n]) {
+            if let Ok(released) = r.recv(&frame) {
+                withheld.extend(released.frames);
+            }
+        }
+        assert_eq!(i.session.view().cs, cs, "frame {n}: still the old chain");
+    }
+    assert_eq!(
+        i.session.view().queue_len,
+        0,
+        "the key left I's queue (T10)"
+    );
+    assert!(!i.session.view().halted && !r.session.view().halted);
+    // One frame of R under the new epoch moves I's sending chain.
+    let frames = r.send(&[8]);
+    carry(&mut r, &mut i, frames);
+    assert!(i.session.view().cs > cs, "I switched once R was heard");
+}

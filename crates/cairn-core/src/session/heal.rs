@@ -360,6 +360,28 @@ impl Session {
         Ok(sent || changed)
     }
 
+    /// Draft §8 T13 (council round 2; AI-written, no human review):
+    /// `periods` whole DUE periods of this party's user frames have passed
+    /// since its epoch last advanced (the stored count is reset by
+    /// `apply_rekey_step`). The rekey decides; a stall becomes a notice.
+    /// Nothing is drawn, sealed or committed, and a refusal shows nothing.
+    fn note_overdue<E: Entropy>(&mut self, periods: u16, released: &mut Released) {
+        let seen = core::mem::replace(&mut self.stall_seen, periods);
+        if periods == seen {
+            return;
+        }
+        let event = Event::Overdue { periods, seen };
+        if let Ok(Some(step)) = self.rekey_event::<E>(event, None) {
+            if step
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::HealingStalled))
+            {
+                released.notices.push(Notice::HealingStalled);
+            }
+        }
+    }
+
     /// `poll`'s rekey work (M5-WIRE): DUE, then REFILL, then one SLOT at the
     /// profile's chunk pace (§12 `chunk_gap_ms`) while a message-chain frame
     /// may be sealed.
@@ -381,6 +403,7 @@ impl Session {
             return Ok(released);
         };
         let counts = self.state.hot.counters.braid;
+        self.note_overdue::<E>(counts.user_frames / CADENCE, &mut released);
         if phase == Phase::Idle && (self.heal_requested || counts.user_frames >= CADENCE) {
             let moved = self.drive_rekey::<M, E>(
                 store,

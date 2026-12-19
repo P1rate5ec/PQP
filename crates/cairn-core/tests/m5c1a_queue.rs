@@ -125,9 +125,18 @@ fn m5c1a_propose_never_absorbs_an_unconfirmed_key() {
 /// v0.3's silent divergence: a chain-key holder rewrites I's absorbing
 /// proposal to absorb = 0x00, so I pops K(1) and R does not. With capacity one
 /// R can then start nothing, and R's own absorbing proposal meets I's empty
-/// queue: a halt (R-02), not two sessions on different keys.
+/// queue: a halt (R-02) in the rekey machine.
+///
+/// Renamed on 2026-12-19 from
+/// `m5c1a_forged_absorb_flag_ends_in_r02_not_silent_divergence` (council
+/// round 2, R2-3; assertions unchanged): this R-02 is a backstop of the
+/// machine, not detection in the session. The stripped flag already split
+/// the classical step, so R's later proposal reaches I only if it still
+/// crosses the split chains, and an attacker who rewrites every proposal
+/// meets no halt (draft §17 K3). What then speaks is T13
+/// (`m5c1a_suppressed_absorption_raises_healing_stalled`).
 #[test]
-fn m5c1a_forged_absorb_flag_ends_in_r02_not_silent_divergence() {
+fn m5c1a_forged_absorb_flag_r02_is_a_machine_backstop_not_detection() {
     let mut sim = both_confirmed_not_absorbed();
     let p = sim.p;
     sim.i.event(&p, Event::Propose).unwrap(); // I pops K(1); R never sees absorb = 1
