@@ -89,6 +89,7 @@ pub(super) fn on_event<E: Entropy>(
         Event::Ack(a) => on_ack(st, a),
         Event::Propose => on_propose(st),
         Event::PeerAbsorb => on_peer_absorb(st),
+        Event::Overdue { periods, seen } => on_overdue(st, periods, seen),
     }
 }
 
@@ -252,6 +253,19 @@ fn encapsulate<E: Entropy>(
             Effect::SendChunk(chunk0),
         ],
     )
+}
+
+// ---- T13 --------------------------------------------------------------------
+
+/// T13: one `HealingStalled` when a multiple of `STALL_PERIODS` lies in
+/// `(seen, periods]`; the state is unchanged either way.
+fn on_overdue(st: &Rekey, periods: u16, seen: u16) -> Result<Step, RekeyError> {
+    let mark = |n: u16| n / super::STALL_PERIODS;
+    if mark(periods) > mark(seen) {
+        same(st, vec![Effect::HealingStalled])
+    } else {
+        same(st, vec![])
+    }
 }
 
 // ---- T11 --------------------------------------------------------------------

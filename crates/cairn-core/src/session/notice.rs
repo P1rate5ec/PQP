@@ -63,6 +63,11 @@ pub enum Notice {
     ShowError(ShowError),
     /// §7.4 step 7: the caller commits the global table (Section 6, Q-5).
     PromoteToPaired,
+    /// Draft C1a §8 T13 (council round 2; AI-written, no human review): no
+    /// rekey epoch completed for a further 600 user-body frames this party
+    /// sent. From `poll` only; never with a halt. Not authenticated and
+    /// names no cause.
+    HealingStalled,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

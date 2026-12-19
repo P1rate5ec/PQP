@@ -263,6 +263,12 @@ pub enum Status {
     /// `stages/00_design/output/decisions.md` (the list of owed discards is
     /// RAM, so a reboot before an owed discard is shown loses it).
     InboxDiscarded,
+    /// Draft C1a §8 T13, §17 K7 (council round 2; AI-written, no human
+    /// review): post-quantum healing with this peer has not completed an
+    /// epoch for a further 600 user messages sent to it. The session keeps
+    /// working. Not authenticated: its text must not blame the peer or name
+    /// an attack (a quiet peer and a lossy path look the same).
+    HealingStalled,
 }
 
 /// The status a new session is saved with (§6.4: R Pending, I Paired).

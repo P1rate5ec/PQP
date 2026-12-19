@@ -701,8 +701,16 @@ fn w6_dropped_chunks_show_healing_stalled_every_600_user_frames() {
         }
     }
     assert_eq!(at, vec![600, 1_200], "user frames at which I showed it");
-    assert_eq!(stalled_shown(&seen[1], 1), 0, "R sent nothing and shows nothing");
-    assert_eq!(rekey_of(&i, 2), (Phase::EkSending, 1), "no halt, no advance");
+    assert_eq!(
+        stalled_shown(&seen[1], 1),
+        0,
+        "R sent nothing and shows nothing"
+    );
+    assert_eq!(
+        rekey_of(&i, 2),
+        (Phase::EkSending, 1),
+        "no halt, no advance"
+    );
     assert_eq!(rekey_of(&r, 1), (Phase::AwaitEk, 1));
     assert!(!failed(&seen[0]) && !failed(&seen[1]));
     assert_eq!(bodies(&seen[1]).len(), 1_200, "every message was delivered");
@@ -761,4 +769,52 @@ fn w6_honest_traffic_never_shows_healing_stalled() {
     assert!(rekey_of(&i, 2).1 >= 4, "epochs ran: {:?}", rekey_of(&i, 2));
     assert!(rekey_of(&r, 1).1 >= 4, "epochs ran: {:?}", rekey_of(&r, 1));
     assert!(!failed(&seen[0]) && !failed(&seen[1]));
+}
+
+// ---- W7: council finding 1, pinned as a limit (2026-12-19) --------------------
+// AI-written, no human review. Draft §15: not fixed, stated.
+
+/// The limit of draft §15 (council finding 1), pinned so that "healing
+/// completed" is not read as more: after rekey epoch 1 completes, I proposes
+/// the absorbing classical step (its key leaves the queue, T10), but while no
+/// frame of R reaches it I keeps sealing under the old sending chain (v0.3
+/// §9.1 "Repetition"). The first frame of R under the new epoch moves it.
+/// Changing this needs a change to the frozen §9.1 and model queries first.
+#[test]
+fn w7_proposer_keeps_the_old_sending_chain_until_the_peer_answers_as_draft_15_says() {
+    let (mut i, mut r) = (Side::new(Role::I), Side::new(Role::R));
+    i.session.request_healing();
+    let mut now = 0u64;
+    for _ in 0..200 {
+        now += 1_000;
+        let out = i.poll(now);
+        carry(&mut i, &mut r, out);
+        let out = r.poll(now);
+        carry(&mut r, &mut i, out);
+        if i.rekey() == (Phase::AwaitEk, 2) && r.rekey() == (Phase::Idle, 2) {
+            break;
+        }
+    }
+    assert_eq!(i.session.view().queue_len, 1, "I holds K_pq(1), confirmed");
+    let cs = i.session.view().cs;
+    // The peer-to-proposer direction is dropped: R's answers are not carried.
+    let mut withheld = Vec::new();
+    for n in 0..20u8 {
+        for frame in i.send(&[7, n]) {
+            if let Ok(released) = r.recv(&frame) {
+                withheld.extend(released.frames);
+            }
+        }
+        assert_eq!(i.session.view().cs, cs, "frame {n}: still the old chain");
+    }
+    assert_eq!(
+        i.session.view().queue_len,
+        0,
+        "the key left I's queue (T10)"
+    );
+    assert!(!i.session.view().halted && !r.session.view().halted);
+    // One frame of R under the new epoch moves I's sending chain.
+    let frames = r.send(&[8]);
+    carry(&mut r, &mut i, frames);
+    assert!(i.session.view().cs > cs, "I switched once R was heard");
 }

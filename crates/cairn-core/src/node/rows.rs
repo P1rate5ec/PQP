@@ -581,6 +581,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 self.rng_ok = false;
                 Status::RngError
             }
+            Notice::HealingStalled => Status::HealingStalled,
             Notice::PromoteToPaired => return,
         };
         push_shown(outputs, Some(peer), status);

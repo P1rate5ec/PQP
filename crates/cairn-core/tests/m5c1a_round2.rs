@@ -102,7 +102,7 @@ fn m5c1a_overdue_rule_every_third_period_in_every_phase() {
         (6, 5, true),
         (7, 2, true), // a caller that skipped periods 3 to 6 hears once
         (3, 0, true),
-        (2, 5, false), // the count went back: an epoch completed
+        (2, 5, false),                  // the count went back: an epoch completed
         (u16::MAX, u16::MAX - 1, true), // 65,535 = 3 * 21,845
     ];
     let mut seen_phases = Vec::new();
