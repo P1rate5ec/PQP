@@ -759,14 +759,14 @@ fn controller_refusal_outputs_keep_no_stale_stack_at_any_offset() {
     );
 }
 
+/// A ceremony call whose freed blocks held the marker: shift, node, call,
+/// sizes during the call, sizes when its outputs dropped.
+type CeremonyHit = (usize, Role, &'static str, Vec<usize>, Vec<usize>);
+
 /// One whole ceremony in `mode`, as `run`, with the marker planted before
 /// every node call and each call's outputs dropped under the scan; then one
 /// tick of each node (the capability statement, mirrored on the link).
-fn planted_ceremony(
-    mode: Mode,
-    shift: usize,
-    found: &mut Vec<(usize, Role, &'static str, Vec<usize>, Vec<usize>)>,
-) {
+fn planted_ceremony(mode: Mode, shift: usize, found: &mut Vec<CeremonyHit>) {
     let os = match mode {
         Mode::Optical => OS,
         Mode::Sas => [0; 32],
