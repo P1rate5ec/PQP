@@ -50,10 +50,13 @@ part's life. 307 erases in 613 frames is 0.501 per frame: 199,674 frames,
   the 5-year target are copied from `IMPOSSIBLE.md` (the entry's Goal line)
   and `docs/sessions/2026-12-02-fable-eval-triage.md`, which quote the design
   draft `docs/spec-drafts/v0.4/position-and-hot-record.md` (`pqp/design-position`,
-  `ab91004`). **The draft is not in this repository, and no page in it cites
-  the datasheet by URL or hash, so the two part figures are not checked
-  against the datasheet here.** Landing the draft on a tracked branch is still
-  open.
+  `ab91004`). **The draft is not in this repository, and no page in the
+  repository cites the part's datasheet by URL or hash, so the two part
+  figures are not checked against the datasheet here.** The frozen proposal
+  `docs/spec/proposals/v0.4-simplification.md` (wear inputs) says the same:
+  sector size and endurance are "**not sourced**" and "must be read from the
+  part's datasheet". Landing the draft, and a datasheet citation with URL and
+  SHA-256, is still open (needs network access and a human source check).
 - The draft's own figure is 0.46 years, from "10,394 B programmed per frame
   at worst". That is worst-case arithmetic; this run is a lossless
   conversation with a hot record of about 3 KB, which fits one block. The two

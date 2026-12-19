@@ -24,9 +24,10 @@ wear") names a W25Q128JV Rev F with "100K erase cycles, 4 KB sectors", at
 1,000 frames a day for 5 years; docs/sessions/2026-12-02-fable-eval-triage.md
 quotes the same figures from the design draft
 (docs/spec-drafts/v0.4/position-and-hot-record.md on pqp/design-position,
-ab91004). That draft, and with it the datasheet citation, is not in this
-repository, so the two figures below are copied from those two tracked pages
-and not checked against the datasheet here. The draft's own result (0.46 y)
+ab91004). That draft is not in this repository and no tracked page cites
+the part's datasheet (docs/spec/proposals/v0.4-simplification.md says sector
+size and endurance are "not sourced"), so the two figures below are copied
+from those two tracked pages and not checked against the datasheet here. The draft's own result (0.46 y)
 came from its worst-case arithmetic, not from a run; this script's figure is
 of the measured workload and need not equal it.
 """
