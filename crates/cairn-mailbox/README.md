@@ -120,8 +120,8 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   once per relay" (L-01) and the idle close of draft 5.4 are the caller's.
 - **Wiping is best effort** (cross-family reviews, Kimi 1 and Grok 3): what
   Cairn holds is wiped when dropped, and the SHA-256, SHA3-256, SHAKE256 and
-  HMAC states are wiped by their libraries; stack copies, the library's own
-  HKDF PRK copy and X-Wing's internal key-expansion arrays are not.
+  HMAC states are wiped by their libraries; the PRK HKDF's Extract returns is
+  wiped by `cairn-primitives` (F-5); stack copies and X-Wing's internal key-expansion arrays are not.
 - **The client opens a record in place** (fix-round review F-1): the body is
   read with `try_reserve` (N-2) and `aead::open_in_place` decrypts it in that
   same allocation, so no second copy is made. A FETCH answer is bounded by the
