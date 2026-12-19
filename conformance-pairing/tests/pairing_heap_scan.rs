@@ -688,3 +688,187 @@ fn wiring_outputs_keep_no_stale_stack_at_any_offset() {
         "wiring outputs over planted stack (shift, during PAIR_START, dropping): {found:?}"
     );
 }
+
+// ---- Appended for HSR-1 as a class (run of 2026-12-19; AI-written, no human
+// review). The wiring pushes the PAIR_START unit above does not reach: the
+// refusals returned as `vec![..]`, KEY_REPORT, and every call of a whole
+// ceremony (SavePending, SavePaired, SendHello, the hello over the link, the
+// mirrored tick). The planted bytes are the non-secret marker of
+// `planted_secret`. No `unsafe` is added; the allocator above is reused.
+
+/// Plant at `shift`, run `call`, and report the sizes of freed blocks that
+/// held the marker during the call. The outputs are returned for routing.
+fn planted_call(shift: usize, call: impl FnOnce() -> Vec<Output>) -> (Vec<Output>, Vec<usize>) {
+    let secret = planted_secret();
+    freed_blocks_holding(&n16(&secret), || {
+        leave_on_stack_at(&secret, shift);
+        std::hint::black_box(call())
+    })
+}
+
+/// The sizes of freed blocks that held the marker while `outputs` dropped.
+fn planted_drop(outputs: Vec<Output>) -> Vec<usize> {
+    freed_blocks_holding(&n16(&planted_secret()), || drop(outputs)).1
+}
+
+/// Controller calls that end in a refusal or a report built without a
+/// pairing run: P-11 (bad message), PAIR_START with no role, PAIR_START on a
+/// device with no certificate (P-01), and KEY_REPORT.
+#[test]
+fn controller_refusal_outputs_keep_no_stale_stack_at_any_offset() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut found = Vec::new();
+    for shift in 0..32 {
+        let mut me = party(83, 530_000);
+        let (start, _) = me.phone.pair_start(Mode::Optical.byte(), &OS);
+        let mut note = |what: &'static str, (outputs, during): (Vec<Output>, Vec<usize>)| {
+            assert!(
+                is_wiring_output(&outputs),
+                "premise: {what} returns an output, shift {shift}: {outputs:?}"
+            );
+            let dropped = planted_drop(outputs);
+            if !during.is_empty() || !dropped.is_empty() {
+                found.push((shift, what, during, dropped));
+            }
+        };
+        let out = planted_call(shift, || me.node.on_controller(&[0xFF]));
+        note("bad controller message", out);
+        let out = planted_call(shift, || me.node.on_controller(&start));
+        note("PAIR_START without a role", out);
+        let out = planted_call(shift, || me.node.key_report().unwrap());
+        note("KEY_REPORT", out);
+        // A node with a key and no certificate: P-01.
+        let config = NodeConfig::new(MESHTASTIC);
+        let entropy = RecEntropy {
+            next: 540_000,
+            last: Rc::new(Cell::new([0; 32])),
+        };
+        let mut bare = ScanNode::boot(MemMedium::new(8, 32), entropy, config)
+            .unwrap()
+            .0;
+        bare.key_report().unwrap();
+        bare.set_pairing_role(Role::I);
+        let out = planted_call(shift, || bare.on_controller(&start));
+        note("PAIR_START without a certificate", out);
+    }
+    assert!(
+        found.is_empty(),
+        "controller outputs over planted stack (shift, call, during, dropping): {found:?}"
+    );
+}
+
+/// A ceremony call whose freed blocks held the marker: shift, node, call,
+/// sizes during the call, sizes when its outputs dropped.
+type CeremonyHit = (usize, Role, &'static str, Vec<usize>, Vec<usize>);
+
+/// One whole ceremony in `mode`, as `run`, with the marker planted before
+/// every node call and each call's outputs dropped under the scan; then one
+/// tick of each node (the capability statement, mirrored on the link).
+fn planted_ceremony(mode: Mode, shift: usize, found: &mut Vec<CeremonyHit>) {
+    let os = match mode {
+        Mode::Optical => OS,
+        Mode::Sas => [0; 32],
+    };
+    let mut i = party(11, 10_000);
+    let mut r = party(22, 20_000);
+    i.node.set_pairing_role(Role::I);
+    r.node.set_pairing_role(Role::R);
+    let mut wire = Wire::default();
+    let mut queue = Queue::new();
+    let (start_r, _) = r.phone.pair_start(mode.byte(), &os);
+    let (start_i, _) = i.phone.pair_start(mode.byte(), &os);
+    queue.push_back((Role::R, false, start_r));
+    queue.push_back((Role::I, false, start_i));
+    let mut confirmed = false;
+    let mut kinds = [false; 4];
+    loop {
+        while let Some((to, link, bytes)) = queue.pop_front() {
+            let me = match to {
+                Role::I => &mut i,
+                Role::R => &mut r,
+            };
+            let (what, (out, during)) = if link {
+                (
+                    "pairing link",
+                    planted_call(shift, || me.node.on_pairing_link(&bytes)),
+                )
+            } else {
+                (
+                    "controller",
+                    planted_call(shift, || me.node.on_controller(&bytes)),
+                )
+            };
+            for output in &out {
+                match output {
+                    Output::PairingLink(_) => kinds[0] = true,
+                    Output::Controller(_) => kinds[1] = true,
+                    Output::Status { .. } => kinds[2] = true,
+                    Output::Carrier { .. } => kinds[3] = true,
+                    _ => {}
+                }
+            }
+            route(to, &out, me, &mut queue, &mut wire);
+            let dropped = planted_drop(out);
+            if !during.is_empty() || !dropped.is_empty() {
+                found.push((shift, to, what, during, dropped));
+            }
+        }
+        if mode == Mode::Sas && !confirmed {
+            if let (Some(a), Some(b)) = (i.sas, r.sas) {
+                confirmed = true;
+                queue.push_back((Role::R, false, r.phone.user_verdict(u8::from(a == b))));
+                queue.push_back((Role::I, false, i.phone.user_verdict(u8::from(a == b))));
+                continue;
+            }
+        }
+        break;
+    }
+    assert_eq!(
+        (statuses(&i), statuses(&r)),
+        (vec![SessionStatus::Paired], vec![SessionStatus::Paired]),
+        "premise: the ceremony paired both, shift {shift}"
+    );
+    assert_eq!(
+        kinds, [true; 4],
+        "premise: the ceremony output a link record, a controller message, a status and a carrier frame"
+    );
+    for (who, me) in [(Role::I, &mut i), (Role::R, &mut r)] {
+        let (out, during) = planted_call(shift, || me.node.tick(1));
+        let dropped = planted_drop(out);
+        if !during.is_empty() || !dropped.is_empty() {
+            found.push((shift, who, "tick", during, dropped));
+        }
+    }
+}
+
+#[test]
+fn optical_ceremony_outputs_keep_no_stale_stack_at_any_offset() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut found = Vec::new();
+    for shift in 0..32 {
+        planted_ceremony(Mode::Optical, shift, &mut found);
+    }
+    assert!(
+        found.is_empty(),
+        "ceremony outputs over planted stack (shift, node, call, during, dropping): {found:?}"
+    );
+}
+
+#[test]
+fn sas_ceremony_outputs_keep_no_stale_stack_at_any_offset() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut found = Vec::new();
+    for shift in 0..32 {
+        planted_ceremony(Mode::Sas, shift, &mut found);
+    }
+    assert!(
+        found.is_empty(),
+        "ceremony outputs over planted stack (shift, node, call, during, dropping): {found:?}"
+    );
+}
