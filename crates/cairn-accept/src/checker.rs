@@ -138,8 +138,9 @@ pub enum Violation {
     SessionHalted {
         node: u8,
     },
-    /// The turn holder of `epoch` sealed more frames under it than the cadence
-    /// allows before a proposal, its probe (the last of them) reached the
+    /// The turn holder of `epoch` had sealed more frames under it than the
+    /// cadence allows before a proposal when it sealed its probe (the probe
+    /// counted, frames sealed after it not: PQ-LIVE), the probe reached the
     /// peer, and the peer is still not past `epoch`.
     NeverStepped {
         epoch: u32,
@@ -505,6 +506,10 @@ pub fn check(events: &[Event]) -> Vec<Violation> {
     let mut opened = [0u64; 2];
     let mut epochs = [0u32; 2];
     let mut per_epoch: HashMap<(u8, u32), u64> = HashMap::new();
+    // PQ-LIVE: each node's `per_epoch` counts when its probe was sent, the
+    // probe included. A frame sealed after the probe (a rekey CHUNK or ACK,
+    // sealed by `poll` or a receipt) is not a SEND and carries no proposal.
+    let mut at_probe: HashMap<u8, HashMap<u32, u64>> = HashMap::new();
     // A conversation that stayed connected: its first send is still to come.
     let mut first_send_pending = false;
     // Decision 6 of the lost boot RESYNC note (D-BOOT): each node rebooted
@@ -605,6 +610,12 @@ pub fn check(events: &[Event]) -> Vec<Violation> {
             Event::ProbeSent { from, body } => {
                 sent[usize::from(*from & 1)].insert(body.clone());
                 probes.insert(*from, body.clone());
+                let counts = per_epoch
+                    .iter()
+                    .filter(|((node, _), _)| *node == *from & 1)
+                    .map(|((_, epoch), n)| (*epoch, *n))
+                    .collect();
+                at_probe.insert(*from, counts);
             }
             Event::ProbeUnsent { from } => out.push(Violation::ProbeUnsent { from: *from }),
             Event::DrainEnd => {
@@ -621,7 +632,7 @@ pub fn check(events: &[Event]) -> Vec<Violation> {
                         Role::I => 0,
                         Role::R => 1,
                     };
-                    let frames = per_epoch.get(&(from & 1, epoch)).copied();
+                    let frames = at_probe.get(&from).and_then(|c| c.get(&epoch)).copied();
                     if from & 1 == holder
                         && frames.is_some_and(|n| n > CADENCE_FRAMES)
                         && epochs[usize::from(1 - (from & 1))] <= epoch
