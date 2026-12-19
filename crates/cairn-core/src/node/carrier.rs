@@ -132,6 +132,18 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                             super::inbox::push_held(&mut outputs, usize::MAX, session);
                         }
                     }
+                    // Internet-slice draft §1.1: after the receipt commit,
+                    // for the mailbox layer; never an output, never a user
+                    // body.
+                    if let Some(content) = shared.control {
+                        if self.controls.len() >= super::MAX_HELD_CONTROLS {
+                            self.controls.pop_front();
+                        }
+                        self.controls.push_back((
+                            peer,
+                            zeroize::Zeroizing::new(content.as_bytes().to_vec()),
+                        ));
+                    }
                     self.accepted(index, peer, released, &mut outputs);
                     if shared.not_held_shown {
                         super::inbox::push_status(&mut outputs, peer, Status::NotHeld);
@@ -383,6 +395,36 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// `Node::hook_fill_owed_discards` (feature `test-hooks`) fills the list
     /// that far today; no public call of a normal build does.
     pub fn send(&mut self, peer: &Fingerprint, body: &[u8]) -> Result<Vec<Output>, CoreError> {
+        self.send_app(peer, body, false)
+    }
+
+    /// Send one mailbox control message to `peer` (internet-slice draft
+    /// §1.1, a proposal; AI-written, no human review): `0x02 || content`
+    /// through the §9.2 SEND row, as [`Node::send`] sends a user body, and a
+    /// message frame for the send cap. The peer's node hands `content` to
+    /// its mailbox layer ([`Node::take_controls`]), never as a user message.
+    ///
+    /// # Errors
+    /// As [`Node::send`], except that the exchange gate does not hold it
+    /// (no K-09, also after a boot), and with K-10
+    /// ([`CoreError::Capability`]) while this node is not configured with
+    /// `mailbox_control` or the peer's accepted statement has feature bit 0
+    /// clear. `BodyTooLong` when `1 + content.len()` exceeds the body limit
+    /// B. Each refusal changes nothing.
+    pub fn send_control(
+        &mut self,
+        peer: &Fingerprint,
+        content: &[u8],
+    ) -> Result<Vec<Output>, CoreError> {
+        self.send_app(peer, content, true)
+    }
+
+    fn send_app(
+        &mut self,
+        peer: &Fingerprint,
+        body: &[u8],
+        control: bool,
+    ) -> Result<Vec<Output>, CoreError> {
         let index = self.send_row_of(peer).ok_or(CoreError::UnknownPeer)?;
         let mut outputs = Vec::new();
         self.finish_promotion(index)?;
@@ -392,8 +434,12 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             .and_then(|row| row.session.as_mut())
             .ok_or(CoreError::Halted)?;
         let rng = Self::proposal_rng(self.rng_ok, &mut self.rng);
-        let result =
-            session.send_message::<M, E>(&mut self.store, body, self.now_ms, &mut *self.audit, rng);
+        let (store, now, audit) = (&mut self.store, self.now_ms, &mut *self.audit);
+        let result = if control {
+            session.send_control_message::<M, E>(store, body, now, audit, rng)
+        } else {
+            session.send_message::<M, E>(store, body, now, audit, rng)
+        };
         let released = match result {
             Ok(released) => released,
             Err(error) => {

@@ -208,7 +208,7 @@ impl Session {
             status: SessionStatus::Paired,
             how: CreateAs::Fresh,
         };
-        Self::establish_full_as(store, create, seed.into_box(), profile, rng)
+        Self::establish_full_as(store, create, seed.into_box(), profile, false, rng)
     }
 
     /// [`Session::establish_full`] saving the session as `create` says (§6.4:
@@ -225,6 +225,7 @@ impl Session {
         create: CreateHow,
         mut seed: Box<FullSeed>,
         profile: Profile,
+        mailbox: bool,
         rng: &mut CheckedEntropy<E>,
     ) -> Result<Session, CoreError> {
         // R waits holding x_0 (§9.1); without it the session cannot step.
@@ -250,10 +251,14 @@ impl Session {
         };
         let mut state = establish_state(&origin, s0, Some(first), Some(b_init))?;
         // R7-C8 (draft §7.8.5 "Creation"): generation 1 for this profile.
+        // Internet-slice draft §1.2: with feature bit 0 for a mailbox node.
         state.hot.counters.caps = CapsState::fresh(&profile);
+        state.hot.counters.caps.own = state.hot.counters.caps.own.with_mailbox_control(mailbox);
         // §9.1, line 780: S_0 and B_init are erased where they lie.
         drop(seed);
-        Self::establish_records(store, create, state, profile, rng)
+        let mut session = Self::establish_records(store, create, state, profile, rng)?;
+        session.set_mailbox_control(mailbox);
+        Ok(session)
     }
 
     /// Commit the creation of `state` (§8 Session creation) and return the

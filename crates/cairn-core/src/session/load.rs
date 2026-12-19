@@ -43,7 +43,7 @@ impl Session {
         audit: &mut dyn Audit,
         _rng: Option<&mut CheckedEntropy<E>>,
     ) -> Result<(Session, Released), CoreError> {
-        Self::load_checked::<M, E>(store, index, profile, audit, false, |_| true)
+        Self::load_checked::<M, E>(store, index, profile, audit, false, false, |_| true)
     }
 
     /// [`Session::load`] for the node: the records must also name `peer` and
@@ -60,9 +60,10 @@ impl Session {
         index: u8,
         peer: &Fingerprint,
         profile: Profile,
+        mailbox: bool,
         audit: &mut dyn Audit,
     ) -> Result<(Session, Released), CoreError> {
-        Self::load_checked::<M, E>(store, index, profile, audit, true, |cold| {
+        Self::load_checked::<M, E>(store, index, profile, audit, true, mailbox, |cold| {
             peer_of(cold) == *peer && cold.ratchet.is_some() && cold.braid.is_some()
         })
     }
@@ -73,6 +74,7 @@ impl Session {
         profile: Profile,
         audit: &mut dyn Audit,
         boot_gate: bool,
+        mailbox: bool,
         served: impl FnOnce(&ColdState) -> bool,
     ) -> Result<(Session, Released), CoreError> {
         let (hot, cold) = commit::read_records(store, index)?;
@@ -96,6 +98,8 @@ impl Session {
         session.put_loaded_body(held);
         session.boot()?;
         // R7-C8: a changed profile is stated as the next generation.
+        // Internet-slice draft §1.2: feature bit 0 is one of those fields.
+        session.set_mailbox_control(mailbox);
         session.restate_at_load(boot_gate);
         let mut released = Released::default();
         if session.halted() {

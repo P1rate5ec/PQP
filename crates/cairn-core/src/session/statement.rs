@@ -53,6 +53,10 @@ pub(super) struct CapsRam {
     /// R1D: the announced block the repeat runs for (its pacing is
     /// `Session::boot_again`).
     again_block: u32,
+    /// Internet-slice draft §1.2: the node is configured with a mailbox
+    /// layer (`NodeConfig::mailbox_control`), so the own statement carries
+    /// feature bit 0. Set at creation and at load, never after.
+    mailbox: bool,
 }
 
 impl Default for CapsRam {
@@ -70,6 +74,7 @@ impl Default for CapsRam {
             shown: None,
             boot_gen: 0,
             again_block: 0,
+            mailbox: false,
         }
     }
 }
@@ -87,6 +92,9 @@ pub(super) enum App {
     EmptyUser,
     /// A valid statement and what accepting it decides.
     Statement { judged: Judged, wants_ack: bool },
+    /// Internet-slice draft §1.1: a mailbox control message with content,
+    /// own feature bit 0 set: handed to the mailbox layer after the commit.
+    Control,
     /// Dropped before any §9 row: the row, and whether it is counted.
     Refuse(CapsFailure, bool),
 }
@@ -96,6 +104,38 @@ impl Session {
     pub(crate) fn set_caps_resend_gap(&mut self, gap_ms: u64) {
         self.caps.base_gap_ms = gap_ms;
         self.caps.gap_ms = gap_ms;
+    }
+
+    /// Internet-slice draft §1.2: whether this node states feature bit 0.
+    /// Called before `restate_at_load` and before a creation's commit.
+    pub(super) fn set_mailbox_control(&mut self, mailbox: bool) {
+        self.caps.mailbox = mailbox;
+    }
+
+    /// What this side states (draft §7.8.2 "What a side states", with
+    /// feature bit 0 of the internet-slice draft §1.2).
+    pub(super) fn own_caps(&self) -> caps::Capabilities {
+        caps::Capabilities::of(&self.profile).with_mailbox_control(self.caps.mailbox)
+    }
+
+    /// Internet-slice draft §1.1: the refusals of `send_control` that come
+    /// before any change, after `Halted` and `Pending`: K-10 while either
+    /// side's feature bit 0 is clear (the peer's is read from its accepted
+    /// statement; none accepted is clear), then an empty content, then
+    /// `BodyTooLong` when `1 + len(content)` exceeds B (§7.8.4). Not K-09.
+    pub(super) fn control_send_check(&self, content: &[u8]) -> Result<(), CoreError> {
+        let st = &self.state.hot.counters.caps;
+        let peer_bit = st.peer_caps().is_some_and(|peer| peer.mailbox_control());
+        if !self.is_full() || !st.own.mailbox_control() || !peer_bit {
+            return Err(CoreError::Capability(CapsFailure::K10));
+        }
+        if content.is_empty() {
+            return Err(CoreError::BodyEmpty);
+        }
+        if content.len() > self.caps_limits().max_user_body {
+            return Err(CoreError::BodyTooLong);
+        }
+        Ok(())
     }
 
     /// The capability state of a full session; `None` for a legacy one.
@@ -249,6 +289,14 @@ impl Session {
                     }
                 }
             },
+            // Internet-slice draft §1.1: with the own bit clear, K-07 below.
+            caps::APP_MAILBOX if st.own.mailbox_control() => {
+                if content.is_empty() {
+                    App::Refuse(CapsFailure::K11, true)
+                } else {
+                    App::Control
+                }
+            }
             _ => App::Refuse(CapsFailure::K07, true),
         }
     }
@@ -328,7 +376,7 @@ impl Session {
         if !self.is_full() {
             return;
         }
-        let want = caps::Capabilities::of(&self.profile);
+        let want = self.own_caps();
         let boot = boot_gate && self.sync.boot_due;
         let st = &mut self.state.hot.counters.caps;
         if st.own_generation == 0 || (st.own == want && !boot) {

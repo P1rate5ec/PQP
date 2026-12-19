@@ -137,6 +137,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 s,
                 &peer,
                 self.config.profile,
+                self.config.mailbox_control,
                 &mut *self.audit,
             );
             match loaded {
@@ -297,8 +298,14 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 .count(),
             _ => 0,
         };
-        let made =
-            Session::establish_full_as(&mut self.store, create, seed, profile, &mut self.rng);
+        let made = Session::establish_full_as(
+            &mut self.store,
+            create,
+            seed,
+            profile,
+            self.config.mailbox_control,
+            &mut self.rng,
+        );
         let mut session = match made {
             Ok(mut session) => {
                 session.set_caps_resend_gap(self.config.caps_resend_gap_ms);
