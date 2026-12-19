@@ -313,7 +313,7 @@ pub fn open_record_in_place(
     mut body: Vec<u8>,
 ) -> Option<Vec<u8>> {
     let len = body.len();
-    if len < RECORD_OVERHEAD || len > STREAM_MAX || body.first() != Some(&MSG_RECORD) {
+    if !(RECORD_OVERHEAD..=STREAM_MAX).contains(&len) || body.first() != Some(&MSG_RECORD) {
         body.zeroize();
         return None;
     }
