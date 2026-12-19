@@ -120,6 +120,10 @@ impl Session {
                         released.notices.extend(rekey.notices);
                     }
                     Err(error) if released.frames.is_empty() => return Err(error),
+                    // W-1: the halt is committed. A halted session sends
+                    // nothing (§10.3), so what this poll sealed before it
+                    // is dropped and the caller reports the halt.
+                    Err(error @ CoreError::HaltedBy(_)) => return Err(error),
                     Err(CoreError::Reject(FailureId::M08)) => released
                         .notices
                         .push(Notice::ShowError(ShowError::CommitFailed)),
