@@ -16,3 +16,8 @@ cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
 # Test hooks for the S1-U4 oracle (conformance/tests/s1-u4.rs): move the link
 # server's record counters forward.
 test-hooks = ["cairn-mailbox/test-hooks"]
+
+[dev-dependencies]
+# The tests s1_exit and s1rest_rotation drive the mailbox layer's plain
+# (unlinked) API, which is behind `test-hooks` (fix-round review F-7).
+cairn-mailbox = { path = "../cairn-mailbox", version = "=0.0.0", features = ["test-hooks"] }

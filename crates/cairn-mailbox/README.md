@@ -111,10 +111,11 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   still be opened by the cell layer, but the core answers `NoTag` (its tag is no
   longer held), so the message cannot be recovered from it. The specification allows this (v0.3 §7.4). A
   persistent inbox is being designed to close it; it is not built.
-- **The link is not reviewed.** The `*_linked` functions open it; the older
-  `create_queue`, `poll` and `put`, and `QueueClient` itself, still take any
-  `Transport`, and a caller that hands them one that is not a link sends
-  `recv_cap` and `send_cap` in the clear. The link's claims (the relay
+- **The link is not reviewed.** The `*_linked` functions open it. The older
+  `create_queue`, `poll` and `put` take any `Transport` and exist only with
+  the `test-hooks` feature (fix-round review F-7), never in a node image;
+  `QueueClient` itself still takes any `Transport`, and a caller that hands it
+  one that is not a link sends `recv_cap` and `send_cap` in the clear. The link's claims (the relay
   authenticated by `confirm_r`, design note question C1) are by design and have
   had no cryptographer's review. No network transport is in this crate. "Show
   once per relay" (L-01) and the idle close of draft 5.4 are the caller's.

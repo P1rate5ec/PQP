@@ -17,7 +17,9 @@ use crate::control::{
     Descriptor, MailboxState, NO_UPPER_BOUND, SUITE,
 };
 use crate::link::{open_relay_link, LinkError, RelayDialer};
-use crate::transport::{Transport, TransportError};
+use crate::transport::Transport;
+#[cfg(any(test, feature = "test-hooks"))]
+use crate::transport::TransportError;
 use crate::wire::{self, CreateFields, Malformed, Reader, Response};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -170,11 +172,16 @@ trait Links {
 }
 
 /// The caller's transport for every batch (the layer's original API, kept
-/// for the in-process tests; it carries no link of its own).
+/// for the in-process tests; it carries no link of its own). Behind
+/// `test-hooks` since fix-round review F-7, so a node build can only reach a
+/// relay through `*_linked` (Q-11).
+#[cfg(any(test, feature = "test-hooks"))]
 struct Plain<'t, 'u>(&'t mut (dyn Transport + 'u));
 
+#[cfg(any(test, feature = "test-hooks"))]
 struct Reborrow<'t, 'u>(&'t mut (dyn Transport + 'u));
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl Transport for Reborrow<'_, '_> {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
         self.0.exchange(request)
@@ -191,6 +198,7 @@ impl Transport for Reborrow<'_, '_> {
     }
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl Links for Plain<'_, '_> {
     fn create_pin(&self, _addr: &Addr, stored: &[u8; 32]) -> Result<[u8; 32], MbxError> {
         Ok(*stored)
@@ -826,6 +834,7 @@ impl Mailbox {
     /// `NoCreating`; `Link` or `Backoff` (retry later); `CreateRefused` and
     /// `CreateAbandoned` (the queue was erased); `BadResponse`; `Store` or
     /// `PowerLost`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn create_queue(
         &mut self,
         region: &mut dyn Region,
@@ -997,6 +1006,7 @@ impl Mailbox {
     /// `Link` or `BadResponse` from a request when every queue's fetch cycle
     /// failed (the first queue's error), or from a CLOSE or DESTROY; `Store`
     /// or `PowerLost` from a commit. What was committed before the error stays.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn poll(
         &mut self,
         region: &mut dyn Region,
@@ -1208,6 +1218,7 @@ impl Mailbox {
     /// # Errors
     /// `Frame` for a frame that cannot be sealed (too short, a primitive);
     /// `Link`; `BadResponse`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn put(
         &mut self,
         link: &mut dyn Transport,
