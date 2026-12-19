@@ -803,19 +803,24 @@ note = "scripts/check_shake_zeroize.py runs in make verify"
 id = "F-7"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
+status = "fixed"
 kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+check = "compile-time: Mailbox::create_queue, poll and put (the plain, unlinked API) are behind cfg(any(test, feature = \"test-hooks\")); the bare-metal build line of make verify builds cairn-mailbox without them"
 
 [[finding]]
 id = "F-8"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "s06_the_relay_takes_two_draws_per_hello_and_none_for_key" },
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "l09_open_relay_link_with_no_pin_dials_nothing" },
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "y02_a_configured_pin_other_than_the_stored_one_is_config" },
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "t04_tcp_transport_refuses_a_lying_header_without_reading_the_body" },
+  { file = "conformance/tests/s1u4_fix.rs", fn = "f1_client_refuses_a_fetch_header_above_the_queues_own_bound" },
+]
+note = "L06 (try_reserve) needs a failing allocator: left; T05 (timeout value) not pinned: left"
 
 [[finding]]
 id = "Grok 3"
