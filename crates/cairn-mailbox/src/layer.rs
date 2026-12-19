@@ -186,6 +186,9 @@ impl Transport for Reborrow<'_, '_> {
     ) -> Result<Vec<u8>, TransportError> {
         self.0.exchange_within(request, max_answer)
     }
+    fn end_batch(&mut self) {
+        self.0.end_batch();
+    }
 }
 
 impl Links for Plain<'_, '_> {

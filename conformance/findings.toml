@@ -688,10 +688,13 @@ tests = [
 id = "N-7"
 source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "loopback limits; not in the fix table"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "n7_connections_above_the_cap_are_closed" },
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "n7_a_started_message_that_trickles_is_closed_at_the_frame_deadline" },
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f2_a_live_link_is_not_served_after_stop" },
+]
 
 [[finding]]
 id = "N-8"
@@ -747,28 +750,34 @@ note = "client side; the relay (host only) still opens with an allocating copy (
 id = "F-2"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f2_a_live_link_is_not_served_after_stop" },
+]
 
 [[finding]]
 id = "F-3"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f4_end_batch_leaves_no_idle_link_and_the_next_batch_opens_a_new_one" },
+  { file = "crates/cairn-accept/tests/internet_tcp.rs", fn = "the_tcp_cell_has_no_violation_and_matches_the_in_process_cell" },
+]
+note = "the harness ends a batch after each CREATE, put and poll cycle (Transport::end_batch)"
 
 [[finding]]
 id = "F-4"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f4_end_batch_leaves_no_idle_link_and_the_next_batch_opens_a_new_one" },
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f4_end_batch_on_a_transport_with_no_link_does_nothing" },
+]
 
 [[finding]]
 id = "F-5"

@@ -27,11 +27,12 @@ use cairn_mailbox::{
 };
 use cairn_primitives::xwing::PK_LEN;
 use std::io::{ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The only address this module ever binds or connects to.
 pub const LOOPBACK: Ipv4Addr = Ipv4Addr::LOCALHOST;
@@ -39,6 +40,30 @@ pub const LOOPBACK: Ipv4Addr = Ipv4Addr::LOCALHOST;
 pub const MAX_FRAME: usize = STREAM_MAX;
 /// The client's default read and write timeout.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The loopback server's limits (review N-7). The defaults are host-demo
+/// figures, not measured ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServeLimits {
+    /// The most connections served at once; one more is closed at accept.
+    pub max_connections: usize,
+    /// A connection with nothing to read for this long is closed.
+    pub idle: Duration,
+    /// A stream message that has started must be whole within this, however
+    /// its bytes trickle in.
+    pub frame_deadline: Duration,
+}
+
+impl Default for ServeLimits {
+    /// 64 connections, [`DEFAULT_TIMEOUT`] idle and per message.
+    fn default() -> Self {
+        ServeLimits {
+            max_connections: 64,
+            idle: DEFAULT_TIMEOUT,
+            frame_deadline: DEFAULT_TIMEOUT,
+        }
+    }
+}
 
 /// Why a frame could not be read or written.
 #[derive(Debug, PartialEq, Eq)]
@@ -193,8 +218,9 @@ impl RelayDialer for TcpDialer {
 /// A queue transport to the loopback relay over one link at a time: opened
 /// at the first request with the pin (KEY_REQUEST on its own connection the
 /// first time, then HELLO on a second), kept for the requests that follow
-/// (draft 5.4: one link per queue operation batch; use one transport per
-/// queue), and dropped at any error, so the next request opens a new link.
+/// until [`Transport::end_batch`] (draft 5.4: one link per queue operation
+/// batch; use one transport per queue), and dropped at any error, so the next
+/// request opens a new link.
 /// With no pin nothing is sent (Q-11).
 pub struct TcpTransport {
     port: u16,
@@ -294,11 +320,21 @@ impl Transport for TcpTransport {
             }
         }
     }
+
+    /// Drops the link (fix-round review F-3, F-4): the next request opens a
+    /// fresh one; the relay's key, already checked against the pin, is kept.
+    fn end_batch(&mut self) {
+        self.link = None;
+    }
 }
 
 /// Makes the relay's source for each connection's link (`ct_e`'s
 /// randomness): the host supplies it.
 pub type DrawFactory = Arc<dyn Fn() -> Box<dyn Draw32 + Send> + Send + Sync>;
+
+/// One served connection: a handle on its socket, to shut it down at stop,
+/// and its thread.
+type Live = Vec<(TcpStream, JoinHandle<()>)>;
 
 /// A running loopback server. Dropping it stops it.
 pub struct LoopbackServer {
@@ -307,6 +343,8 @@ pub struct LoopbackServer {
     key: Arc<RelayKey>,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
+    live: Arc<Mutex<Live>>,
+    accepted: Arc<AtomicU64>,
 }
 
 impl LoopbackServer {
@@ -329,7 +367,16 @@ impl LoopbackServer {
         &self.key
     }
 
-    /// Stops accepting and waits for the accept thread; the listener closes.
+    /// The connections accepted and served so far (one refused above the
+    /// cap is not counted).
+    #[must_use]
+    pub fn connections(&self) -> u64 {
+        self.accepted.load(Ordering::SeqCst)
+    }
+
+    /// Stops accepting, shuts every live connection down and waits for every
+    /// thread (fix-round review F-2): a link open before `stop` is not served
+    /// after it.
     pub fn stop(self) {
         drop(self);
     }
@@ -340,6 +387,16 @@ impl Drop for LoopbackServer {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(h) = self.accept.take() {
             let _ = h.join();
+        }
+        let live = match self.live.lock() {
+            Ok(mut live) => std::mem::take(&mut *live),
+            Err(_) => return,
+        };
+        for (socket, _) in &live {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        for (_, thread) in live {
+            let _ = thread.join();
         }
     }
 }
@@ -357,7 +414,22 @@ pub fn serve_loopback(
     draws: DrawFactory,
     port: u16,
 ) -> std::io::Result<LoopbackServer> {
-    serve(relay, key, draws, port, None)
+    serve(relay, key, draws, port, ServeLimits::default(), None)
+}
+
+/// As [`serve_loopback`], with explicit limits and an optional tap.
+///
+/// # Errors
+/// As [`serve_loopback`].
+pub fn serve_loopback_limited(
+    relay: SharedRelay,
+    key: Arc<RelayKey>,
+    draws: DrawFactory,
+    port: u16,
+    limits: ServeLimits,
+    tap: Option<Arc<Mutex<Vec<u8>>>>,
+) -> std::io::Result<LoopbackServer> {
+    serve(relay, key, draws, port, limits, tap)
 }
 
 /// As [`serve_loopback`], appending every byte the server's sockets read and
@@ -372,7 +444,7 @@ pub fn serve_loopback_with_tap(
     port: u16,
     tap: Arc<Mutex<Vec<u8>>>,
 ) -> std::io::Result<LoopbackServer> {
-    serve(relay, key, draws, port, Some(tap))
+    serve(relay, key, draws, port, ServeLimits::default(), Some(tap))
 }
 
 type Tap = Option<Arc<Mutex<Vec<u8>>>>;
@@ -382,6 +454,7 @@ fn serve(
     key: Arc<RelayKey>,
     draws: DrawFactory,
     port: u16,
+    limits: ServeLimits,
     tap: Tap,
 ) -> std::io::Result<LoopbackServer> {
     let listener = TcpListener::bind((LOOPBACK, port))?;
@@ -391,19 +464,49 @@ fn serve(
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let server_key = key.clone();
+    let live: Arc<Mutex<Live>> = Arc::new(Mutex::new(Vec::new()));
+    let accepted = Arc::new(AtomicU64::new(0));
+    let (conns, count) = (live.clone(), accepted.clone());
     let accept = std::thread::Builder::new()
         .name("cairn-relay-loopback".into())
         .spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        let Ok(mut live) = conns.lock() else { return };
+                        // Ended connections free their place (N-7).
+                        let (ended, running): (Live, Live) = std::mem::take(&mut *live)
+                            .into_iter()
+                            .partition(|(_, t)| t.is_finished());
+                        *live = running;
+                        for (_, t) in ended {
+                            let _ = t.join();
+                        }
+                        if live.len() >= limits.max_connections {
+                            // Above the cap: closed at once, nothing read.
+                            drop(stream);
+                            continue;
+                        }
+                        let Ok(handle) = stream.try_clone() else {
+                            continue;
+                        };
                         let relay = relay.clone();
                         let flag = flag.clone();
                         let link = LinkServer::with_draws(server_key.clone(), draws());
                         let tap = tap.clone();
-                        let _ = std::thread::Builder::new()
+                        if let Ok(thread) = std::thread::Builder::new()
                             .name("cairn-relay-conn".into())
-                            .spawn(move || serve_connection(stream, link, &relay, &flag, &tap));
+                            .spawn(move || {
+                                let mut stream = stream;
+                                serve_connection(&mut stream, link, &relay, &flag, &tap, limits);
+                                // The kept handle shares the socket: end it
+                                // here, or the client never sees the close.
+                                let _ = stream.shutdown(Shutdown::Both);
+                            })
+                        {
+                            count.fetch_add(1, Ordering::SeqCst);
+                            live.push((handle, thread));
+                        }
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(1));
@@ -418,6 +521,8 @@ fn serve(
         key,
         stop,
         accept: Some(accept),
+        live,
+        accepted,
     })
 }
 
@@ -434,20 +539,23 @@ fn note(tap: &Tap, bytes: &[u8]) {
 }
 
 fn serve_connection(
-    mut stream: TcpStream,
+    stream: &mut TcpStream,
     mut link: LinkServer,
     relay: &SharedRelay,
     stop: &AtomicBool,
     tap: &Tap,
+    limits: ServeLimits,
 ) {
     if stream.set_nonblocking(false).is_err()
-        || stream.set_read_timeout(Some(DEFAULT_TIMEOUT)).is_err()
+        || stream.set_read_timeout(Some(limits.idle)).is_err()
         || stream.set_write_timeout(Some(DEFAULT_TIMEOUT)).is_err()
         || stream.set_nodelay(true).is_err()
     {
         return;
     }
     let mut buf = vec![0u8; READ_CHUNK];
+    // When the stream message now being received started (N-7).
+    let mut started: Option<Instant> = None;
     while !stop.load(Ordering::SeqCst) {
         let n = match stream.read(&mut buf) {
             Ok(0) => return,
@@ -455,6 +563,10 @@ fn serve_connection(
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(_) => return,
         };
+        // F-2: a server stopped while this read waited hands nothing on.
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
         let Some(input) = buf.get(..n) else { return };
         note(tap, input);
         let answer = {
@@ -476,6 +588,14 @@ fn serve_connection(
         if link.is_closed() {
             // After KEY: the relay closes the stream (draft 5.2).
             return;
+        }
+        if link.pending() == 0 {
+            started = None;
+        } else {
+            let since = *started.get_or_insert_with(Instant::now);
+            if since.elapsed() >= limits.frame_deadline {
+                return;
+            }
         }
     }
 }

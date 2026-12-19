@@ -330,6 +330,10 @@ impl Transport for ChaosLink<'_> {
         self.exchange_within(request, usize::MAX)
     }
 
+    fn end_batch(&mut self) {
+        self.inner.end_batch();
+    }
+
     /// The caller's bound on the answer goes on to the transport under
     /// test (fix-round review F-1).
     fn exchange_within(
@@ -523,6 +527,9 @@ impl Mailbox {
                 },
             };
             made.push(create(&mut *admin, &wanted)?);
+            // One link per queue operation batch (draft 5.4, fix-round
+            // review F-3): the two queues are not created on one link.
+            admin.end_batch();
         }
         let (Some(q1), Some(q0)) = (made.pop(), made.pop()) else {
             return Err("two queues".into());
@@ -711,7 +718,10 @@ impl Mailbox {
             state: &mut self.chaos[side],
             cell_len: shape.cell_len,
         };
-        match put_frame(&mut link, &shape, &self.put_keys[side], frame) {
+        let result = put_frame(&mut link, &shape, &self.put_keys[side], frame);
+        // Each put is its own batch (draft 5.4; F-3, F-4: no idle link).
+        link.end_batch();
+        match result {
             Ok(PutOutcome::Stored { dup }) => {
                 match seal_cell(&self.put_keys[side], &shape, frame) {
                     Ok(cell) => {
@@ -925,6 +935,10 @@ pub struct DeleteBeforeCommitLink<'a> {
 }
 
 impl Transport for DeleteBeforeCommitLink<'_> {
+    fn end_batch(&mut self) {
+        self.inner.end_batch();
+    }
+
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, TransportError> {
         let answer = self.inner.exchange(request)?;
         if request.first() == Some(&wire::OP_FETCH) {

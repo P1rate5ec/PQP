@@ -15,7 +15,7 @@ use cairn_primitives::SecretBytes;
 use cairn_relay::net::{
     serve_loopback, serve_loopback_limited, DrawFactory, ServeLimits, TcpTransport, LOOPBACK,
 };
-use cairn_relay::{RelayKey, SharedRelay};
+use cairn_relay::{RelayKey, SharedRelay, Store};
 use common::*;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -139,9 +139,10 @@ fn n7_a_started_message_that_trickles_is_closed_at_the_frame_deadline() {
     let server = serve_loopback_limited(shared(), key(), entropy(), 0, limits, None).unwrap();
     let mut s = TcpStream::connect((LOOPBACK, server.port())).unwrap();
     s.set_nodelay(true).unwrap();
-    // HELLO's header (2371 bytes, the only length besides KEY_REQUEST's that
-    // is read before the handshake), then one byte every 100 ms.
-    s.write_all(&2371u32.to_be_bytes()).unwrap();
+    // HELLO's header (the only length besides KEY_REQUEST's that is read
+    // before the handshake), then one byte every 100 ms.
+    let hello = u32::try_from(cairn_mailbox::link::HELLO_LEN).unwrap();
+    s.write_all(&hello.to_be_bytes()).unwrap();
     let start = Instant::now();
     for _ in 0..20 {
         if s.write_all(&[0]).is_err() {
@@ -179,7 +180,10 @@ fn f4_end_batch_leaves_no_idle_link_and_the_next_batch_opens_a_new_one() {
     assert_eq!(server.connections(), 2);
     t.end_batch();
     std::thread::sleep(Duration::from_millis(500));
-    assert!(created(t.exchange(&create(2))), "no request lost to an idle close");
+    assert!(
+        created(t.exchange(&create(2))),
+        "no request lost to an idle close"
+    );
     // The relay key is kept; only a new link was opened.
     assert_eq!(server.connections(), 3);
     assert!(created(t.exchange(&create(3))), "same batch, same link");

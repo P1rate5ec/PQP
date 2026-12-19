@@ -35,4 +35,10 @@ pub trait Transport {
         let _ = max_answer;
         self.exchange(request)
     }
+
+    /// The end of a queue operation batch (draft 5.4: one link per batch).
+    /// A transport that keeps a link drops it here, so no idle link is left
+    /// for the relay's idle close and the next batch opens a fresh one
+    /// (fix-round review F-3, F-4). The default does nothing.
+    fn end_batch(&mut self) {}
 }

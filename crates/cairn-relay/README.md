@@ -158,8 +158,10 @@ stop signal for the demo server other than killing it.
   it changes `cairn_mailbox::link`'s shared key schedule that the frozen oracle
   reads; the pattern is repo-wide (every `SecretBytes` is moved by value).
   Recorded, not fixed.
-- **N-7, loopback limits:** a deadline per frame, a connection cap and joining
-  connection threads on stop. Host demo only; no node runs it.
+- **N-7, loopback limits:** done in the review-fixes round of 2026-12-19
+  (`ServeLimits`: a connection cap, an idle close and a deadline per started
+  message; `stop` shuts live connections down and joins their threads, F-2).
+  The defaults (64 connections, 5 s) are host-demo figures, not measured.
 - **N-10, the surviving mutants' tests** (send-side inclusive limit, keys of a
   closed live `LinkServer`, a crashed relay's close, `Interrupted`, the timeout
   value): cheap, but beside the point of this round; the stricter send-side limit
