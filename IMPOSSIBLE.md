@@ -76,3 +76,17 @@ Diagnosis is one of: **underspecified** (the target or the specification does no
 - **Context:** branch `claude/project-thread-d8gyhl`, after the merges of 2026-12-11.
 - **Failing check:** none run; the precondition (an oracle independent of the code for the parts to be cut) is missing.
 - **Next time try:** extend the reference model to the session layer (§7.3 to §7.7, §9) and the differential run to whole transcripts; kill the remaining survivors; then cut, one module at a time, with the differential run and the gates as the judge.
+
+---
+
+## PQ-LIVE: every long `pq` conversation completes a C1a epoch inside its 1,000-message script
+
+- **Date:** 2026-12-19. AI-written (Claude Opus 5.5, after an interrupted Claude Fable 5.2 session), no human review.
+- **Status:** closed by making the check state what the draft promises, not by passing the old check. No cairn-core behaviour changed.
+- **Diagnosis:** underspecified. `PQ_LONG_SENDS = 400` is one DUE (200 user-body frames, draft `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §8, line 174) plus one REFILL (T11, 200 more). The draft does not promise an epoch inside that: §12 (line 243) gives one pair of allowances 0.9559 at 20% independent loss "with instant lossless ACKs; burst loss and ACK loss need more"; the reassembler is RAM only, empty after every load (line 147); no CHUNK is sealed behind the boot gate (line 230). A power loss while an object is in flight, or a second failed allowance, needs a second REFILL that the script may not reach. Draft SHA-256 `726d273bd09fdc3a87ff93026d6f3b9256d3c6c4475ba2bd4b9cb03ac7850062`.
+- **Model / Harness:** `make accept-scale N=25000 JOBS=2`, cell `pq` (`cairn-accept`).
+- **Goal:** 0 of 25,000 `pq` conversations with "long enough for a PQ epoch, none completed".
+- **Prompt used:** the PQ-LIVE card of 2026-12-19 ("decide per failing kind: implementation bug, harness judgement bug, or design limit"); its full text is not in the repository.
+- **Context:** `stages/03_verify/output/2026-12-11-accept-scale/main-25000.txt` (69 such lines and 33 `NeverStepped`; the 33 were a checker miscount, fixed in `9ee7339`). Tests `crates/cairn-accept/tests/pq_live_tail.rs` and `pq_live_never_stepped.rs`.
+- **Failing check:** the old `pq_missed` read at the end of the script: 69 of 25,000. With a lossless tail (at most 400 rounds, one message a side) all 69 complete an epoch, the longest after 174 rounds (single-seed reruns, 2026-12-19); none is stuck.
+- **Next time try:** the check now has two parts: each long conversation must complete an epoch on the tail (`pq_missed`), and at most 4.41% (1 − 0.9559) of a cell's long conversations may need the tail (`pq_slow_allowed`). The measured share is about 0.28%, so the bound is loose; a tighter bound needs a draft figure that includes power losses and ACK loss, which is a design question for the owner.

@@ -18,8 +18,11 @@
 //! The verdict is the same as `accept`'s for one cell: a conversation fails
 //! on any violation (never-read included), a capped conversation that never
 //! reaches the cap, a pq conversation long enough for an epoch that completes
-//! none; a cell fails when conversations were long enough to step and none
-//! did. Exit 0 only when no cell has a violation and no non-delivery is
+//! none even on the lossless tail (PQ-LIVE, `cairn_accept::PQ_TAIL_ROUNDS`);
+//! a cell fails when conversations were long enough to step and none did,
+//! and the pq cell when more of its long conversations completed no epoch
+//! inside their script than `cairn_accept::pq_slow_allowed` lets pass (each
+//! is printed as a `SLOW` line). Exit 0 only when no cell has a violation and no non-delivery is
 //! unclassified; 1 otherwise; 2 on a usage error. Every violating seed is
 //! printed (no print limit).
 
@@ -28,8 +31,8 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use cairn_accept::{
-    generate, generate_capped, generate_pq, pq_missed, run, run_carrier, Carrier, Cell,
-    NotDelivered,
+    generate, generate_capped, generate_pq, pq_missed, pq_slow_allowed, run, run_carrier, Carrier,
+    Cell, NotDelivered,
 };
 
 /// The worker threads' stack, as `accept`'s cell threads: room for the
@@ -106,8 +109,15 @@ struct Tally {
     long: u64,
     stepped: u64,
     pq_epochs: u64,
+    /// PQ-LIVE: conversations long enough for a rekey epoch; those of them
+    /// with none inside the script; the longest lossless tail, in rounds.
+    pq_long: u64,
+    pq_slow: u64,
+    pq_tail_max: u64,
     /// (seed, what) of every conversation with a violation.
     lines: Vec<(u64, String)>,
+    /// PQ-LIVE: (seed, tail rounds, epochs) of every slow conversation.
+    slow: Vec<(u64, u64, u64)>,
 }
 
 impl Tally {
@@ -123,7 +133,11 @@ impl Tally {
         self.long += other.long;
         self.stepped += other.stepped;
         self.pq_epochs += other.pq_epochs;
+        self.pq_long += other.pq_long;
+        self.pq_slow += other.pq_slow;
+        self.pq_tail_max = self.pq_tail_max.max(other.pq_tail_max);
         self.lines.extend(other.lines);
+        self.slow.extend(other.slow);
     }
 
     fn one(&mut self, kind: Kind, seed: u64) {
@@ -155,6 +169,14 @@ impl Tally {
         self.long += u64::from(s.long);
         self.stepped += u64::from(s.steps > 0);
         self.pq_epochs += s.pq_epochs;
+        if kind == Kind::Pq {
+            self.pq_long += u64::from(s.pq_long);
+            self.pq_slow += u64::from(s.pq_slow);
+            self.pq_tail_max = self.pq_tail_max.max(s.pq_tail_rounds);
+            if s.pq_slow {
+                self.slow.push((seed, s.pq_tail_rounds, s.pq_epochs));
+            }
+        }
         let cap_missed = kind == Kind::Capped && s.capped == 0;
         let pq_miss = kind == Kind::Pq && pq_missed(&s);
         if !outcome.violations.is_empty() || cap_missed || pq_miss {
@@ -164,7 +186,10 @@ impl Tally {
                 what.push_str(" + the send cap was not reached");
             }
             if pq_miss {
-                what.push_str(" + long enough for a PQ epoch, none completed");
+                what.push_str(&format!(
+                    " + long enough for a PQ epoch, none completed after {} lossless tail rounds",
+                    s.pq_tail_rounds
+                ));
             }
             self.lines.push((seed, what));
         }
@@ -317,14 +342,16 @@ fn main() {
         let first = base.wrapping_add(k.wrapping_mul(CELL_STRIDE));
         let cpu0 = cpu_seconds();
         let wall = Instant::now();
-        let t = run_cell(*kind, first, args.n, args.jobs);
+        let mut t = run_cell(*kind, first, args.n, args.jobs);
         let wall = wall.elapsed().as_secs_f64();
         let cpu = match (cpu0, cpu_seconds()) {
             (Some(a), Some(b)) => b - a,
             _ => f64::NAN,
         };
         let never = t.long > 0 && t.stepped == 0;
-        let bad = t.failing > 0 || never || t.nd.unclassified > 0;
+        let slow_allowed = pq_slow_allowed(t.pq_long);
+        let slow_over = t.pq_slow > slow_allowed;
+        let bad = t.failing > 0 || never || slow_over || t.nd.unclassified > 0;
         if bad {
             code = 1;
         }
@@ -356,8 +383,23 @@ fn main() {
             t.nd.total(),
             if never { "; VIOLATION: long conversations and none stepped" } else { "" },
         ));
+        if *kind == Kind::Pq {
+            tail.push(format!(
+                "  {name}: {} conversations long enough for a rekey epoch; {} of them slow (no epoch inside the script; at most {slow_allowed} may be), longest lossless tail {} rounds{}",
+                t.pq_long,
+                t.pq_slow,
+                t.pq_tail_max,
+                if slow_over { "; VIOLATION: too many slow conversations" } else { "" },
+            ));
+        }
         for (seed, what) in &t.lines {
             tail.push(format!("  VIOLATION cell {name} seed {seed}: {what}"));
+        }
+        t.slow.sort_unstable();
+        for (seed, rounds, epochs) in &t.slow {
+            tail.push(format!(
+                "  SLOW cell {name} seed {seed}: no rekey epoch inside the script; {epochs} after {rounds} lossless tail rounds"
+            ));
         }
     }
     for line in &tail {
