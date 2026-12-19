@@ -2,7 +2,16 @@
 
 When the owner opens Claude in this folder and says **"resume"**, this file is the whole brief. Act on it without asking questions first.
 
-## Handoff 2026-11-30 night (end of the speedrun): READ THIS FIRST
+## Handoff 2026-12-19: READ THIS FIRST
+
+Supersedes every section below, including "Handoff 2026-11-30 night". AI-written, no human review; nothing here is a security claim.
+
+- **Repository:** `P=QP` is on GitHub, `P1rate5ec/PQP` (remote `origin`); its `P=QP` branch is at `f5d501e` and `main` at `8662305` (`git ls-remote origin`, 2026-12-19). The first step of the 2026-11-30 handoff ("Did the owner's uploads happen?") is answered: yes.
+- **Pull request 1** (`P1rate5ec/PQP#1`, branch `claude/project-thread-d8gyhl`, head `231e3d8`, base `P=QP`) holds the 2026-12-11 work: the HSR-1 fix at the pairing wiring (`9932a07`), the findings map (`make findings`), the reference model, mutants and fuzzing, accept-scale, the claims map (`make claims`), `IMPOSSIBLE.md`, and the CI job `conformance-done`. GitHub check runs on `231e3d8`, read 2026-12-19: check runs `verify`, `conformance-done`, `accept-smoke` and `registry` all `success`. It is open and not merged; it was opened as a draft, and the API reported `draft: false` on 2026-12-19. Logs: `docs/sessions/2026-12-02-fable-eval-triage.md`, `docs/sessions/2026-12-11-three-skills.md`.
+- **G3 is now G3-AI** (owner, 2026-12-02; `stages/00_design/output/decisions.md`, "2026-12-02 (later)"): an AI review, not a human one. It has not run. **No human cryptographer review has been done**, and none is booked.
+- Results of the 2026-12-19 run: see docs/sessions/2026-12-19-complete-missing.md
+
+## Handoff 2026-11-30 night (end of the speedrun): superseded by "Handoff 2026-12-19" above
 
 Supersedes every section below, including "Handoff 2026-11-30 evening". The day's log is `docs/sessions/2026-11-30-speedrun.md`; the owner's rulings are the sections "2026-11-30 (afternoon)" and "(evening)" at the end of `stages/00_design/output/decisions.md`. AI-written and AI-checked only: no human cryptographer, no audit, nothing run on a radio or a network. Nothing here is a security claim.
 

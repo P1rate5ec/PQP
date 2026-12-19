@@ -1573,3 +1573,61 @@ quote = "See \"Try it\" in the [README](../README.m"
 claim = "Dated record of 2026-11-30 or earlier; detail behind the README row."
 kind = "record"
 record = "README.md"
+
+[[claim]]
+id = "README-172"
+file = "README.md"
+line = 52
+quote = "Flash wear: `make wear` (outside `make verify`) fails, 0.55 years of life"
+claim = "make wear exists and its recorded run (2026-12-19) failed at 0.55 years."
+kind = "record"
+record = "stages/03_verify/output/flash_wear.md"
+record_quote = "wear: FAIL: 0.55 years at 1000 frames/day"
+
+[[claim]]
+id = "README-173"
+file = "README.md"
+line = 52
+quote = "the part's endurance figure is not sourced from a datasheet in this repository"
+claim = "The frozen proposal says the part's figures are not sourced."
+kind = "command"
+command = "probe contains docs/spec/proposals/v0.4-simplification.md 'Sector size and endurance are \\*\\*not sourced\\*\\*'"
+
+[[claim]]
+id = "README-174"
+file = "README.md"
+line = 54
+quote = "On 2026-12-02 the owner replaced gate G3 by an AI review, G3-AI; G3-AI has not run"
+claim = "G3 replaced by G3-AI (owner, 2026-12-02); not run."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "G3-AI replaces the human cryptographer"
+
+[[claim]]
+id = "README-175"
+file = "README.md"
+line = 63
+quote = "G3 is now G3-AI (an AI review, owner's rule of 2026-12-02); it has not run."
+claim = "G3 replaced by G3-AI (owner, 2026-12-02); not run."
+kind = "record"
+record = "stages/00_design/output/decisions.md"
+record_quote = "G3-AI replaces the human cryptographer"
+
+[[claim]]
+id = "README-176"
+file = "README.md"
+line = 72
+quote = "Since 2026-12-11 a `conformance-done` job runs as well."
+claim = "CI runs make conformance-done."
+kind = "command"
+command = "probe contains .github/workflows/verify.yml 'run: make conformance-done'"
+
+[[claim]]
+id = "README-177"
+file = "README.md"
+line = 72
+quote = "On pull request 1 (branch `claude/project-thread-d8gyhl`, head `231e3d8`"
+claim = "PR 1's head is 231e3d8 and its four checks passed (GitHub check runs, read 2026-12-19)."
+kind = "record"
+record = "docs/RESUME.md"
+record_quote = "check runs `verify`, `conformance-done`, `accept-smoke` and `registry` all `success`"
