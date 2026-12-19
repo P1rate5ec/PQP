@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use cairn_core::node::PairingSaveGate;
-use cairn_mailbox::invite::{InviteGate, Invitation, InviteState, InviteToken};
+use cairn_mailbox::invite::{Invitation, InviteGate, InviteState, InviteToken};
 use cairn_mailbox::layer::{Draw32, Region, RegionError};
 use cairn_primitives::SecretBytes;
 
@@ -50,22 +50,17 @@ impl Draw32 for Draws {
 
 const NOW: u32 = 1_800_000_000;
 
-fn issue(region: &mut Mem, max: u8) -> (Invitation, InviteToken) {
-    Invitation::issue(&mut Draws(0x40, false), region, NOW, 3_600, max).unwrap()
-}
-
-fn reboot(region: &Mem) -> Invitation {
-    Invitation::boot(region.durable.as_ref().unwrap()).unwrap()
-}
-
-const NOW: u32 = 1_800_000_000;
-
 type Shared = (Rc<RefCell<Invitation>>, Rc<RefCell<Mem>>, InviteToken);
 
 fn issued() -> Shared {
     let mut region = Mem::default();
-    let (inv, token) = Invitation::issue(&mut Draws(0x40, false), &mut region, NOW, 3_600, 3).unwrap();
-    (Rc::new(RefCell::new(inv)), Rc::new(RefCell::new(region)), token)
+    let (inv, token) =
+        Invitation::issue(&mut Draws(0x40, false), &mut region, NOW, 3_600, 3).unwrap();
+    (
+        Rc::new(RefCell::new(inv)),
+        Rc::new(RefCell::new(region)),
+        token,
+    )
 }
 
 fn gate(s: &Shared) -> InviteGate<Mem> {

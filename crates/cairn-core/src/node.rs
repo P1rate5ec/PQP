@@ -45,6 +45,8 @@ mod inbox;
 mod rows;
 #[cfg(feature = "pairing")]
 mod wiring;
+#[cfg(feature = "pairing")]
+pub use wiring::PairingSaveGate;
 
 /// Bytes of each of the two startup-test draws. This build's choice, not a
 /// specification value: the startup test's parameters are a Phase 3 choice
