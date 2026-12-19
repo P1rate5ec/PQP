@@ -12,6 +12,12 @@ workspace = true
 cairn-mailbox = { path = "../cairn-mailbox", version = "=0.0.0" }
 cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
 
+[dev-dependencies]
+# The Stage 1 exit test over real paired nodes (tests/s1_exit.rs, review
+# S-M2): workspace crates only, no new crate in the tree.
+cairn-core = { path = "../cairn-core", version = "=0.0.0" }
+cairn-store = { path = "../cairn-store", version = "=0.0.0", features = ["test-util"] }
+
 [features]
 # Test hooks for the S1-U4 oracle (conformance/tests/s1-u4.rs): move the link
 # server's record counters forward.

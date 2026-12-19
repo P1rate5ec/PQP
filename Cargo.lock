@@ -321,8 +321,10 @@ dependencies = [
 name = "cairn-relay"
 version = "0.0.0"
 dependencies = [
+ "cairn-core",
  "cairn-mailbox",
  "cairn-primitives",
+ "cairn-store",
 ]
 
 [[package]]

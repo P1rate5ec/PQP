@@ -154,9 +154,14 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   and where that state is stored is not defined. Arming the single-use gate
   is the caller's job (see `invite` above). Pairing flights between remote devices (the rendezvous queues)
   are not built, so no remote pairing has been run end to end.
-- **The exit test uses a model core**, not paired `cairn-core` nodes: the real
-  core's dispositions are tested by S1-U1a and the `cairn-accept` internet
-  cells.
+- **The exit test** (`cairn-relay/tests/s1_exit.rs`) runs its scenario and
+  its four power-loss sweeps twice: over a model core, and (unit s1-rest of
+  2026-12-19, review S-M2) over two real paired `cairn-core` nodes whose
+  power losses reboot the node from its medium. In the real runs the sender's
+  outbox is still test RAM that survives a power loss (a stand-in for
+  `cairn-delivery`), control messages travel on a test side channel, not
+  through `Node::send_control`, and after a sender reboot the statements
+  travel on the session's other carrier.
 - **The relay sees who writes to which queue, and when**, and that a put repeats
   an earlier one (deterministic cells). It compares verifiers, not capabilities:
   it never holds a capability, only the hash of one.
