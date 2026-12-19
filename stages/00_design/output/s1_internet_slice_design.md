@@ -273,7 +273,7 @@ Each walk takes the review's exact event sequence, then the same events under th
 | S1D-29 | L | Done | D §1.3: the narrow draw also covers `epk_c`'s seed and `ct_s`'s randomness; P S1-U4 heap scan widened |
 | S1D-30 | L | Done | D §4.2 DELETE by (seq, SHA-256 digest), 40 bytes per entry; D §4.3 DELETE step 3 |
 | S1D-31 | L | Done | N "Inputs read" and P "When it may start": R7-C8 and the 2026-11-27 instruction are now on `P=QP` |
-| S1D-32 | L | Done | D §9 MB3 and N §6 MB3: HC1a, HC1b of `healing_classical.pv`, claim P4 (model "Holds by design", bounded; code "Failed review"); not H1a, H1b (P5 "Does not work today") |
+| S1D-32 | L | Done | D §9 MB3 and N §6 MB3: HC1a, HC1b of `healing_classical.pv`, claim P4 (model "True in the model", bounded; code "Failed review"); not H1a, H1b (P5 "Does not work today") |
 | S1D-33 | L | Done | N C4 restated: across links the fresh `ct_e`, within a link the counters; what remains is who can capture a capability |
 | S1D-34 | L | Done | D P8, P9: amended C8 text lives in a new v0.4 file beside `capabilities.md`, or the C8 oracle is re-frozen by a human |
 | S1D-35 | L | Done | D §7.2: RAM queue bounded (8 outbox frames per peer, the latest of each other kind per session); a dropped outbox frame is re-released, not lost |
