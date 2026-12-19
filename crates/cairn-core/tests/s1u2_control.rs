@@ -14,7 +14,7 @@
 mod node_support;
 
 use cairn_core::caps::{CapsFailure, APP_MAILBOX, FEATURE_MAILBOX_CONTROL};
-use cairn_core::node::{Disposition, InstallStatus, NodeConfig, Output, Status};
+use cairn_core::node::{Disposition, InstallStatus, NodeConfig, Status, MAX_HELD_CONTROLS};
 use cairn_core::{CoreError, Fingerprint, Role};
 use cairn_store::mem::MemMedium;
 use cairn_store::StoreError;
@@ -57,13 +57,11 @@ fn pair_as(i_mailbox: bool, r_mailbox: bool) -> (N, N) {
     (i, r)
 }
 
-fn controls(outputs: &[Output]) -> Vec<(Fingerprint, Vec<u8>)> {
-    outputs
-        .iter()
-        .filter_map(|output| match output {
-            Output::Control { peer, content } => Some((*peer, content.clone())),
-            _ => None,
-        })
+/// What the mailbox layer would take now.
+fn controls(node: &mut N) -> Vec<(Fingerprint, Vec<u8>)> {
+    node.take_controls()
+        .into_iter()
+        .map(|control| (control.peer, control.content))
         .collect()
 }
 
@@ -96,7 +94,7 @@ fn feature_bit_0_is_stated_exactly_by_a_mailbox_node() {
 }
 
 /// Draft §1.1: with bit 0 set at both ends a control message is output once,
-/// as `Control`, never as `Deliver`; its frame is `Accepted`, and a copy of
+/// to the mailbox layer (`Node::take_controls`), never as an `Output`; its frame is `Accepted`, and a copy of
 /// the frame finds no tag.
 #[test]
 fn a_control_message_is_output_once_and_never_delivered() {
@@ -104,14 +102,14 @@ fn a_control_message_is_output_once_and_never_delivered() {
     let out = i.send_control(&fp(2), b"\x01descriptor").unwrap();
     let sent = frames(&out);
     assert_eq!(sent.len(), 1, "one message frame, no RESYNC owed here");
-    assert!(controls(&out).is_empty() && delivered(&out).is_empty());
+    assert!(controls(&mut i).is_empty() && delivered(&out).is_empty());
     let (out, disposition) = r.on_carrier_with_disposition(&sent[0]);
     assert_eq!(disposition, Disposition::Accepted);
-    assert_eq!(controls(&out), vec![(fp(1), b"\x01descriptor".to_vec())]);
+    assert_eq!(controls(&mut r), vec![(fp(1), b"\x01descriptor".to_vec())]);
     assert!(delivered(&out).is_empty(), "never delivered to the user");
     let (again, disposition) = r.on_carrier_with_disposition(&sent[0]);
     assert_eq!(disposition, Disposition::NoTag);
-    assert!(controls(&again).is_empty() && delivered(&again).is_empty());
+    assert!(controls(&mut r).is_empty() && delivered(&again).is_empty());
     // The session goes on: a user message after it is delivered.
     let out = i.send(&fp(2), b"hello").unwrap();
     let out = feed(&mut r, &frames(&out));
@@ -128,7 +126,7 @@ fn type_0x02_is_k07_while_the_own_bit_is_clear() {
     let frame = forge_from(i, body);
     let (out, disposition) = r.on_carrier_with_disposition(&frame);
     assert_eq!(disposition, Disposition::Accepted);
-    assert!(controls(&out).is_empty() && delivered(&out).is_empty());
+    assert!(controls(&mut r).is_empty() && delivered(&out).is_empty());
     assert!(statuses(&out).contains(&(Some(fp(1)), Status::Capability(CapsFailure::K07))));
     assert_eq!(
         r.on_carrier_with_disposition(&frame).1,
@@ -146,7 +144,7 @@ fn an_empty_control_message_is_k11() {
     let frame = forge_from(i, vec![APP_MAILBOX]);
     let (out, disposition) = r.on_carrier_with_disposition(&frame);
     assert_eq!(disposition, Disposition::Accepted);
-    assert!(controls(&out).is_empty() && delivered(&out).is_empty());
+    assert!(controls(&mut r).is_empty() && delivered(&out).is_empty());
     assert!(statuses(&out).contains(&(Some(fp(1)), Status::Capability(CapsFailure::K11))));
     assert_eq!(
         r.diagnostics(&fp(1)).unwrap().invalid_plaintexts,
@@ -199,8 +197,8 @@ fn send_control_refuses_a_body_above_b_and_an_empty_one() {
         CoreError::UnknownPeer
     );
     let out = i.send_control(&fp(2), &vec![7u8; most]).unwrap();
-    let out = feed(&mut r, &frames(&out));
-    assert_eq!(controls(&out), vec![(fp(1), vec![7u8; most])]);
+    feed(&mut r, &frames(&out));
+    assert_eq!(controls(&mut r), vec![(fp(1), vec![7u8; most])]);
 }
 
 /// Draft §1.1, S1D-6: `send_control` is not held behind the exchange gate.
@@ -219,7 +217,7 @@ fn send_control_is_not_gated_by_k09() {
     );
     let out = i.send_control(&fp(2), b"\x01early").unwrap();
     let out = feed(&mut r, &frames(&out));
-    assert_eq!(controls(&out), vec![(fp(1), b"\x01early".to_vec())]);
+    assert_eq!(controls(&mut r), vec![(fp(1), b"\x01early".to_vec())]);
     assert!(delivered(&out).is_empty());
 }
 
@@ -234,8 +232,8 @@ fn send_control_is_not_gated_after_a_boot() {
         CoreError::Capability(CapsFailure::K09)
     );
     let out = i.send_control(&fp(2), b"\x01boot").unwrap();
-    let out = feed(&mut r, &frames(&out));
-    assert_eq!(controls(&out), vec![(fp(1), b"\x01boot".to_vec())]);
+    feed(&mut r, &frames(&out));
+    assert_eq!(controls(&mut r), vec![(fp(1), b"\x01boot".to_vec())]);
 }
 
 /// A control frame is a message frame for the send cap (v0.3 §7.6): with
@@ -281,7 +279,7 @@ fn turning_the_bit_off_changes_the_generation_once() {
     assert_eq!(after.own_generation, before.own_generation + 1);
     let frame = frames(&i.send_control(&fp(2), b"\x01late").unwrap());
     let out = feed(&mut r, &frame);
-    assert!(controls(&out).is_empty());
+    assert!(controls(&mut r).is_empty());
     assert!(statuses(&out).contains(&(Some(fp(1)), Status::Capability(CapsFailure::K07))));
     // And on again, at the next boot: one more generation, the bit set.
     let r = reboot_as(r, 7_000, true);
@@ -304,7 +302,13 @@ fn a_power_loss_around_a_control_receipt_outputs_it_at_most_once() {
     let span = {
         let (mut r, frame) = scene();
         let before = r.medium().mutations();
-        assert_eq!(controls(&feed(&mut r, &frame)).len(), 1);
+        assert_eq!(
+            {
+                feed(&mut r, &frame);
+                controls(&mut r).len()
+            },
+            1
+        );
         r.medium().mutations() - before
     };
     assert!(span > 0);
@@ -316,19 +320,51 @@ fn a_power_loss_around_a_control_receipt_outputs_it_at_most_once() {
             r.medium_mut().fail_at(at, torn);
             let (first, disposition) = r.on_carrier_with_disposition(&frame[0]);
             assert!(delivered(&first).is_empty());
-            let first = controls(&first).len();
+            let first = controls(&mut r).len();
             if first == 1 {
                 assert_eq!(disposition, Disposition::Accepted, "mutation {nth}");
             }
             let mut r = reboot_as(r, 9_000, true);
             let second = feed(&mut r, &frame);
             assert!(delivered(&second).is_empty());
-            let second = controls(&second).len();
+            let second = controls(&mut r).len();
             assert!(first + second <= 1, "mutation {nth} torn {torn}: twice");
             both += first + second;
         }
     }
     assert!(both > 0, "the control message was never output at all");
+}
+
+/// No control message is ever an `Output`; untaken ones are held up to
+/// `MAX_HELD_CONTROLS`, then the oldest is dropped; a take empties the list.
+#[test]
+fn held_controls_are_bounded_and_taken_once() {
+    let (mut i, mut r) = pair_as(true, true);
+    let mut sent = Vec::new();
+    for n in 0..MAX_HELD_CONTROLS + 3 {
+        // R answers so that I is never capped.
+        let content = vec![1u8, n as u8];
+        let out = feed(&mut r, &frames(&i.send_control(&fp(2), &content).unwrap()));
+        assert_eq!(
+            out.iter()
+                .filter(|o| !matches!(
+                    o,
+                    cairn_core::node::Output::Carrier { .. }
+                        | cairn_core::node::Output::Status { .. }
+                ))
+                .count(),
+            0
+        );
+        feed(&mut i, &frames(&out));
+        let back = r.send(&fp(1), b"k").unwrap();
+        feed(&mut i, &frames(&back));
+        sent.push((fp(1), content));
+    }
+    let taken = controls(&mut r);
+    assert_eq!(taken.len(), MAX_HELD_CONTROLS);
+    assert_eq!(taken, sent[3..].to_vec(), "the oldest three were dropped");
+    assert!(controls(&mut r).is_empty(), "taken once");
+    assert!(controls(&mut i).is_empty(), "the sender holds none");
 }
 
 fn fails(_: &[u8]) -> bool {
@@ -356,4 +392,54 @@ fn the_narrow_draw_refuses_while_the_rng_test_failed() {
     let mut out = [0x5au8; 32];
     assert_eq!(bad.holder_draw32(&mut out), Err(StoreError::Entropy));
     assert_eq!(out, [0x5au8; 32], "the buffer is untouched");
+}
+
+/// As `forge_from`, a DATA_RK that absorbs a fresh ratchet key, with `body`.
+fn forge_rk_from(sender: N, body: Vec<u8>) -> Vec<u8> {
+    let mut rng = cairn_primitives::CheckedEntropy::new(SeqEntropy { next: 79_000 });
+    let store = cairn_store::Store::boot(sender.into_medium().reboot(), &mut rng)
+        .unwrap()
+        .0;
+    let (hot, cold) = store.load_session(0).unwrap();
+    let mut state = cairn_core::codec::decode_state(&hot, &cold).unwrap();
+    let (entry, _) = state.hot.send.next_entry().unwrap();
+    let (_, x) = cairn_primitives::x25519::keygen(&mut rng).unwrap();
+    cairn_core::seal_frame(
+        entry,
+        &cairn_core::Plain::DataRk {
+            ratchet_pk: x,
+            absorb: true,
+            body,
+        },
+    )
+    .unwrap()
+}
+
+/// Draft §1.1 "§9 rows" (S1D-27): a valid 0x02 body in a DATA_RK that halts
+/// (here: absorb with no proposal of this side's) halts exactly as a user
+/// body does, and outputs no control message; an empty 0x02 body is K-11
+/// and never reaches a §9 row, so the same frame does not halt.
+#[test]
+fn a_halting_data_rk_halts_with_a_control_body_and_k11_never_reaches_it() {
+    for (body, halts) in [
+        (vec![0x00, 1], true),
+        (vec![APP_MAILBOX, 1], true),
+        (vec![APP_MAILBOX], false),
+    ] {
+        let (i, mut r) = pair_as(true, true);
+        let frame = forge_rk_from(i, body.clone());
+        let (out, disposition) = r.on_carrier_with_disposition(&frame);
+        assert_eq!(disposition, Disposition::Accepted, "{body:?}");
+        assert!(controls(&mut r).is_empty() && delivered(&out).is_empty());
+        assert_eq!(view(&r, fp(1)).halted, halts, "{body:?}");
+        let shown = statuses(&out);
+        assert_eq!(
+            shown.contains(&(Some(fp(1)), Status::RePairInPerson)),
+            halts,
+            "{body:?}"
+        );
+        if !halts {
+            assert!(shown.contains(&(Some(fp(1)), Status::Capability(CapsFailure::K11))));
+        }
+    }
 }
