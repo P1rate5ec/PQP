@@ -2026,3 +2026,98 @@ mod link_support;
 
 #[path = "s1u4/heap_scan.rs"]
 mod link_scan;
+
+// ---- Appended for HSR-1 as a class (run of 2026-12-19; AI-written, no human
+// review). The pushes the units above do not reach: the boot RESYNC a boot
+// and a later tick release (`release_next_held`), and the K-04 status of an
+// oversize frame. No `unsafe` is added; the allocator, `measure_shift` and
+// `leave_on_stack_at` above are reused unchanged.
+
+/// A medium holding two Paired sessions of I (peers `FP_R` and `0x52..`).
+fn two_paired_rows() -> MemMedium {
+    let mut i = scan_node(MemMedium::new(8, 32), 1 << 20);
+    i.install_session(run_seed(Role::I, 0), InstallStatus::Paired)
+        .unwrap();
+    let mut seed = run_seed(Role::I, 1);
+    seed.fp_r = [0x52; 32];
+    i.install_session(seed, InstallStatus::Paired).unwrap();
+    i.into_medium()
+}
+
+/// A boot that loads two Paired rows returns the first boot RESYNC as an
+/// `Output::Carrier`, and the tick one gap later returns the second.
+#[test]
+fn boot_resync_outputs_keep_no_stale_stack_at_any_offset() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let secret = x0_of_run_0();
+    let needle: [u8; NEEDLE_LEN] = secret[..NEEDLE_LEN].try_into().unwrap();
+    let mut found = Vec::new();
+    for shift in 0..32 {
+        let medium = two_paired_rows();
+        let mut booted = None;
+        if let Some((during, dropped)) = measure_shift(&needle, &secret, shift, || {
+            let (node, outputs) = ScanNode::boot(
+                medium.reboot(),
+                SeqEntropy { next: 1 << 30 },
+                NodeConfig::new(MESHTASTIC),
+            )
+            .unwrap();
+            assert!(
+                is_carrier(&outputs),
+                "premise: boot releases a boot RESYNC, shift {shift}: {outputs:?}"
+            );
+            booted = Some(node);
+            outputs
+        }) {
+            found.push((shift, "boot", during, dropped));
+        }
+        let mut node = booted.unwrap();
+        if let Some((during, dropped)) = measure_shift(&needle, &secret, shift, || {
+            let outputs = node.tick(2_000);
+            assert!(
+                is_carrier(&outputs),
+                "premise: the tick releases the held RESYNC, shift {shift}: {outputs:?}"
+            );
+            outputs
+        }) {
+            found.push((shift, "tick", during, dropped));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "boot RESYNC outputs over planted stack (shift, call, during, dropping): {found:?}"
+    );
+}
+
+/// `on_carrier` of a frame longer than max_frame under a held tag: the K-04
+/// status (draft section 7.8.6), pushed by `oversize`.
+#[test]
+fn oversize_outputs_keep_no_stale_stack_at_any_offset() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let secret = x0_of_run_0();
+    let needle: [u8; NEEDLE_LEN] = secret[..NEEDLE_LEN].try_into().unwrap();
+    let mut found = Vec::new();
+    for shift in 0..32 {
+        let (_i, mut r, hello) = installed_hello();
+        let mut long = hello.clone();
+        long.resize(MESHTASTIC.max_frame + 1, 0);
+        if let Some((during, dropped)) = measure_shift(&needle, &secret, shift, || {
+            let outputs = r.on_carrier(&long);
+            assert!(
+                is_status(&outputs),
+                "premise: the oversize frame is shown (K-04), shift {shift}: {outputs:?}"
+            );
+            outputs
+        }) {
+            found.push((shift, during, dropped));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "oversize outputs over planted stack (shift, during on_carrier, dropping): {found:?}"
+    );
+}
