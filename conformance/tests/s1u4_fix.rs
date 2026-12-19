@@ -209,6 +209,56 @@ fn n2_client_delivers_an_answer_within_the_bound() {
     });
 }
 
+/// F-1 (fix-round review): a FETCH answer is bounded by the queue's own
+/// `cell_len` when the caller gives it. A header that claims 4000 bytes for
+/// a page of 16 cells of 212 bytes (at most `10 + 16 x 220` = 3530, and 17 of
+/// record overhead) is refused on the header alone; one byte less than the
+/// refusal starts at is read.
+#[test]
+fn f1_client_refuses_a_fetch_header_above_the_queues_own_bound() {
+    let w = wire();
+    let i = Indep(&w);
+    let k = kat();
+    let fetch = wire::fetch_request(&[1; 16], &[2; 32], 0, 16);
+    let bound = wire::cells_answer_len(16, 212);
+    assert_eq!(bound, 10 + 16 * (8 + 212));
+    let base = k.hello_r_message.len() + w.len_field;
+    for claimed in [4000u64, (bound + 17 + 1) as u64] {
+        let mut after = i.header(claimed);
+        after.extend_from_slice(&[0u8; 64]);
+        with_client(&after, |link, view| {
+            assert_eq!(
+                link.exchange_within(&fetch, bound),
+                Err(TransportError::Lost)
+            );
+            assert_eq!(view.asked(), base, "{claimed}: nothing of the body read");
+            assert!(link.is_closed());
+        });
+    }
+    // Control: the largest honest length passes the header check (the body
+    // is then read, and here the stream ends).
+    let mut after = i.header((bound + 17) as u64);
+    after.extend_from_slice(&[0u8; 64]);
+    with_client(&after, |link, view| {
+        assert_eq!(
+            link.exchange_within(&fetch, bound),
+            Err(TransportError::Lost)
+        );
+        assert!(view.asked() > base, "the body was asked for");
+    });
+    // A caller's bound never widens what the request itself allows (N-2).
+    let put = wire::put_request(&[1; 16], &[2; 32], &[3; 212]);
+    let mut after = i.header(4000);
+    after.extend_from_slice(&[0u8; 64]);
+    with_client(&after, |link, view| {
+        assert_eq!(
+            link.exchange_within(&put, usize::MAX),
+            Err(TransportError::Lost)
+        );
+        assert_eq!(view.asked(), base);
+    });
+}
+
 // ------------------------------------------------- Grok 4: the counter limit exactly
 
 /// Grok 4: the oracle's counter unit accepts a client that never uses
