@@ -131,6 +131,49 @@ jobs:
       - name: make accept-smoke
         run: make accept-smoke
 
+  # Every conformance unit marked done (scripts/conformance_done.py), the same
+  # command a developer runs. Added 2026-12-11: the 2026-12-02 evaluation found
+  # the milestone conformance tests outside CI.
+  conformance-done:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Python 3.11 from the runner's tool cache (actions/setup-python), not
+      # the deadsnakes PPA: the PPA returned 503 on 2026-11-23 and failed CI
+      # for a reason unrelated to the code.
+      - name: Install Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check python3.11 is on PATH
+        run: python3.11 --version
+
+      - name: Install Rust 1.99.1
+        run: |
+          set -eux
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | \
+            sh -s -- -y --default-toolchain 1.99.1 --profile minimal \
+            --component rustfmt,clippy --target riscv32imac-unknown-none-elf
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            conformance/target
+          key: cargo-1.99.1-${{ hashFiles('Cargo.lock', 'conformance/Cargo.lock') }}
+
+      - name: make conformance-done
+        run: make conformance-done
+
   # Key registry contract (registry/, slice S6): `make registry`, the same command a
   # developer runs. Foundry is pinned to v1.9.0 (released 2026-11-02); the action is
   # pinned by commit (foundry-toolchain v1.9.2). forge downloads solc 0.8.38, the

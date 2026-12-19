@@ -1,0 +1,31 @@
+accept-scale: 2000 conversations per cell, base seed 4038893507607437906 (given), 2 jobs; cell k runs seeds base + k*2^40 onwards. AI-written harness, no human review.
+Reasons: carrier = lost on the carrier, no frame reached the peer (spec v0.3 7.6 claim (1)); cut = handed over in a call cut by a power loss at its receipt commit (7.4 step 7); not-serving = handed only to a peer node down or not serving the session (7.4 step 3); unread = reached the serving peer, never read (U11 violation); unclassified = no reason found (fails the run).
+cell                 convs       sent  delivered |   carrier      cut not-serving  unread unclassified |     K-09   at-cap send-err |  violating      CPU s conv/CPUs
+loss0                 2000     138931     136744 |         0     2187           0       0            0 |     4984        0     2245 |          0      103.0     19.41
+loss20i               2000     142015     116070 |     24006     1939           0       0            0 |    20356        0     2379 |          0      106.4     18.80
+loss20b               2000     140481     117832 |     20863     1786           0       0            0 |    26055        0     2380 |          0      107.5     18.61
+loss40i               2000     129824      89168 |     39226     1430           0       0            0 |    44491        0     2300 |          0      100.8     19.83
+loss40b               2000     127628      89914 |     36275     1439           0       0            0 |    44572        0     2390 |          0      110.2     18.15
+internet-basic        2000     142855     142183 |         0      672           0       0            0 |     5029        0     2249 |          0      114.4     17.49
+internet-tcp          2000     144638     143912 |         0      726           0       0            0 |     5057        0     2257 |          0      226.6      8.83
+pq                    2000    1964097    1571609 |    391195     1293           0       0            0 |    45965        0     1561 |         11      368.7      5.42
+  loss0: seeds 4038893507607437906..4038893507607439906, wall 52.0 s, 1192 long, 1269 stepped, 0 pq epochs; sent - delivered = 2187, sorted 2187
+  loss20i: seeds 4038894607119065682..4038894607119067682, wall 53.7 s, 1177 long, 1230 stepped, 0 pq epochs; sent - delivered = 25945, sorted 25945
+  loss20b: seeds 4038895706630693458..4038895706630695458, wall 54.1 s, 1127 long, 1183 stepped, 0 pq epochs; sent - delivered = 22649, sorted 22649
+  loss40i: seeds 4038896806142321234..4038896806142323234, wall 51.0 s, 958 long, 993 stepped, 0 pq epochs; sent - delivered = 40656, sorted 40656
+  loss40b: seeds 4038897905653949010..4038897905653951010, wall 55.6 s, 947 long, 962 stepped, 0 pq epochs; sent - delivered = 37714, sorted 37714
+  internet-basic: seeds 4038899005165576786..4038899005165578786, wall 57.8 s, 1247 long, 1343 stepped, 0 pq epochs; sent - delivered = 672, sorted 672
+  internet-tcp: seeds 4038900104677204562..4038900104677206562, wall 123.5 s, 1271 long, 1354 stepped, 0 pq epochs; sent - delivered = 726, sorted 726
+  pq: seeds 4038901204188832338..4038901204188834338, wall 187.2 s, 1993 long, 2000 stepped, 3581 pq epochs; sent - delivered = 392488, sorted 392488
+  VIOLATION cell pq seed 4038901204188832395: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 4038901204188832564: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 4038901204188832688: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 4038901204188833069: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 4038901204188833319: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 4038901204188833476: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 4038901204188833585: [NeverStepped { epoch: 13 }]
+  VIOLATION cell pq seed 4038901204188833740: [NeverStepped { epoch: 12 }]
+  VIOLATION cell pq seed 4038901204188834201: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 4038901204188834271: [] + long enough for a PQ epoch, none completed
+  VIOLATION cell pq seed 4038901204188834318: [] + long enough for a PQ epoch, none completed
+accept-scale: exit 1

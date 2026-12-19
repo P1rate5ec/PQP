@@ -54,6 +54,16 @@ fixed slots (A, B) of `blocks_per_record_slot` blocks for each record id
 - `tests/medium.rs`: the `Medium` contract, sector reclaim over 60 commits,
   a bit stuck at one in a key location and in a record slot.
 
+- `tests/wear.rs` (the workload of `make wear`): two paired nodes
+  (`cairn_core::node::Node` over `FlashMedium<SimNor>`, 4,096-byte erase
+  blocks, 4 ring sectors, 3 blocks per record slot) exchange 300 user
+  messages each way with no loss. It prints, per node, the frames sent and
+  received, the bytes programmed, the blocks erased and the erase count of
+  the most erased block. `scripts/flash_wear.py` turns that into years of
+  life and fails under 5 years (`make wear`, outside `make verify`; it fails
+  today). The test itself asserts only that the workload ran and delivered.
+  Figure of record: `stages/03_verify/output/flash_wear.md`.
+
 ## Not shown here
 
 - The store's conformance oracles (`conformance/tests/m1*.rs`) are written
@@ -74,3 +84,4 @@ fixed slots (A, B) of `blocks_per_record_slot` blocks for each record id
 - `cairn-store`: the `Medium` trait this crate implements.
 - `zeroize` (=1.9.2, MIT OR Apache-2.0, already in the tree): wipes the copies of the key ring the medium reads.
 - dev: `cairn-primitives`: the `Entropy` trait the tests' seeded source implements.
+- dev: `cairn-core` (workspace crate): the node that runs the message workload of `tests/wear.rs`.

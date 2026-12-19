@@ -158,12 +158,14 @@ stop signal for the demo server other than killing it.
   it changes `cairn_mailbox::link`'s shared key schedule that the frozen oracle
   reads; the pattern is repo-wide (every `SecretBytes` is moved by value).
   Recorded, not fixed.
-- **N-7, loopback limits:** a deadline per frame, a connection cap and joining
-  connection threads on stop. Host demo only; no node runs it.
-- **N-10, the surviving mutants' tests** (send-side inclusive limit, keys of a
-  closed live `LinkServer`, a crashed relay's close, `Interrupted`, the timeout
-  value): cheap, but beside the point of this round; the stricter send-side limit
-  is not unsafe.
+- **N-7, loopback limits:** done in the review-fixes round of 2026-12-19
+  (`ServeLimits`: a connection cap, an idle close and a deadline per started
+  message; `stop` shuts live connections down and joins their threads, F-2).
+  The defaults (64 connections, 5 s) are host-demo figures, not measured.
+- **N-10, the surviving mutants' tests:** added in the review-fixes round of
+  2026-12-19 (`tests/review_n10.rs`: the send-side inclusive limit, keys of a
+  closed live `LinkServer`, a crashed relay's close, the timeout values). Left:
+  `Interrupted`, which cannot be injected through a `TcpStream`.
 - **N-11, `SHA-256(epk_c)` without a domain label:** a note for the P1 label
   registry round of the draft; the code follows the draft.
 - **The store is cloned whole for each commit** (`MemStore`), so a commit costs
@@ -171,16 +173,17 @@ stop signal for the demo server other than killing it.
   copy-on-write or journal store is for a real deployment.
 - **The `Budget` defaults** (4096 queues, 256 MiB) are placeholders, not sized
   for any host.
-- **The link's AEAD open allocates** its plaintext (`cairn_primitives::aead::open`,
-  through the library's `decrypt`), on the client and the relay; a failed
-  allocation there aborts, unlike the read of a record's body, which uses
-  `try_reserve` (N-2). Bounded by the record limit; changing it means an
-  in-place open in `cairn-primitives`.
+- **The relay's AEAD open allocates** its plaintext (`cairn_primitives::aead::open`,
+  through the library's `decrypt`); a failed allocation there aborts. Host
+  only, bounded by the record limit. The client (the node side) opens in place
+  since fix-round review F-1 (`aead::open_in_place`).
 
 ## Dependencies (one line each)
 
 - `cairn-mailbox`: the wire codes and sizes, the `Transport` trait the in-process link implements, the cell digest and the verifier functions, and its re-export of `Zeroize`, which wipes the in-process link's kept requests and responses (they hold capabilities) when they are dropped.
 - `cairn-primitives`: `SecretBytes`, for the constant-time comparison of verifiers; X-Wing and `Entropy` for the link server.
+- `cairn-core` (dev only): the real paired nodes of the Stage 1 exit test (`tests/s1_exit.rs`, review S-M2).
+- `cairn-store` with `test-util` (dev only): the in-memory medium those nodes run on, rebooted at every power loss.
 
 `cairn-mailbox` also gives the link server its key schedule and record format (`cairn_mailbox::link`).
 

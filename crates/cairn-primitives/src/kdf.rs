@@ -27,9 +27,12 @@ pub fn hkdf_sha256(salt: &[u8], ikm: &[u8], info: &[u8], out: &mut [u8]) -> Resu
 /// `HMAC-SHA-256(salt, ikm)`.
 #[must_use]
 pub fn hkdf_extract_sha256(salt: &[u8], ikm: &[u8]) -> SecretBytes<HASH_LEN> {
-    let (prk, _) = Hkdf::<Sha256>::extract(Some(salt), ikm);
+    // The PRK `extract` returns lives in this frame: it is wiped here, as is
+    // the copy taken from it (fix-round review F-5).
+    let (mut prk, _) = Hkdf::<Sha256>::extract(Some(salt), ikm);
     let mut bytes = [0u8; HASH_LEN];
     bytes.copy_from_slice(prk.as_slice());
+    prk.as_mut_slice().zeroize();
     let secret = SecretBytes::new(bytes);
     bytes.zeroize();
     secret

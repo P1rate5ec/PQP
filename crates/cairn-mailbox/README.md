@@ -65,12 +65,17 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   attempt counter committed before the secret is given, `consume` (commit
   `Used` with the secret erased), expiry and the attempt limit erasing the
   secret, and `pair_start`, which puts the invitation secret into the existing
-  `PAIR_START` as the optical secret `os` (no change to `cairn-core`). Single
-  use is **not** enforced by the pairing: nothing calls `consume` before the
-  responder commits the new session (that needs a hook in `cairn-core`'s
-  pairing, not built). The caller must call `consume` after key confirmation
-  and abort the pairing if it fails; until then a secret handed out twice can
-  pair twice, within the attempt limit (review S-M3, 2026-11-30).
+  `PAIR_START` as the optical secret `os`. Single use is wired to the
+  pairing commit by `InviteGate` (feature `pairing`, unit s1-rest of
+  2026-12-19): armed with `cairn-core`'s `Node::set_pairing_save_gate` after
+  `begin_attempt`, it is asked once when the pairing reaches the save of the
+  new session (after key confirmation) and before the node's session commit;
+  it commits `Used` and refuses the save on any error, so the pairing does not
+  complete (R: P-15, no flight 4; I: RESULT failed). Arming it is still the
+  caller's job: a pairing run without the gate armed is not limited (review
+  S-M3, 2026-11-30). Tests: `tests/s1rest_invite_gate.rs` and
+  `cairn-core/tests/s1rest_pairing_gate.rs` (the node side; not a run through
+  both together).
 - `trust`: the five trust states and the transitions of draft 11.3.
 - `link` (plan unit S1-U4, 2026-12-02): **built; construction not reviewed
   (AI-written, no human review).** The link of draft section 5 over a caller's
@@ -111,20 +116,24 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   still be opened by the cell layer, but the core answers `NoTag` (its tag is no
   longer held), so the message cannot be recovered from it. The specification allows this (v0.3 §7.4). A
   persistent inbox is being designed to close it; it is not built.
-- **The link is not reviewed.** The `*_linked` functions open it; the older
-  `create_queue`, `poll` and `put`, and `QueueClient` itself, still take any
-  `Transport`, and a caller that hands them one that is not a link sends
-  `recv_cap` and `send_cap` in the clear. The link's claims (the relay
+- **The link is not reviewed.** The `*_linked` functions open it. The older
+  `create_queue`, `poll` and `put` take any `Transport` and exist only with
+  the `test-hooks` feature (fix-round review F-7), never in a node image;
+  `QueueClient` itself still takes any `Transport`, and a caller that hands it
+  one that is not a link sends `recv_cap` and `send_cap` in the clear. The link's claims (the relay
   authenticated by `confirm_r`, design note question C1) are by design and have
   had no cryptographer's review. No network transport is in this crate. "Show
   once per relay" (L-01) and the idle close of draft 5.4 are the caller's.
 - **Wiping is best effort** (cross-family reviews, Kimi 1 and Grok 3): what
   Cairn holds is wiped when dropped, and the SHA-256, SHA3-256, SHAKE256 and
-  HMAC states are wiped by their libraries; stack copies, the library's own
-  HKDF PRK copy and X-Wing's internal key-expansion arrays are not.
-- **The AEAD open allocates** its plaintext; in `no_std` with `alloc` a failed
-  allocation there aborts (R9), unlike the read of a record's body (N-2).
-  Bounded by the record limit; deferred (`cairn-relay` README, "Harden later").
+  HMAC states are wiped by their libraries; the PRK HKDF's Extract returns is
+  wiped by `cairn-primitives` (F-5); stack copies and X-Wing's internal key-expansion arrays are not.
+- **The client opens a record in place** (fix-round review F-1): the body is
+  read with `try_reserve` (N-2) and `aead::open_in_place` decrypts it in that
+  same allocation, so no second copy is made. A FETCH answer is bounded by the
+  queue's own `cell_len` (`Transport::exchange_within`,
+  `wire::cells_answer_len`), not by the largest `cell_len`. A `Transport` that
+  does not override `exchange_within` ignores the bound.
 - **Control messages are not sent through the session**: `send_control`, type
   0x02 and feature bit 0 (draft 1.1, 1.2) are not in the core, so the layer
   builds and accepts control messages but the caller carries them. No resend
@@ -146,12 +155,17 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   "Open gap"), and the core records the session as `Mode::Optical`; only the
   trust state holds it (`PairedByInvitation` gives `Authenticated`, never
   `Verified`), the caller must feed that event rather than `PairedInPerson`,
-  and where that state is stored is not defined. Single use is the caller's
-  promise too (see `invite` above). Pairing flights between remote devices (the rendezvous queues)
+  and where that state is stored is not defined. Arming the single-use gate
+  is the caller's job (see `invite` above). Pairing flights between remote devices (the rendezvous queues)
   are not built, so no remote pairing has been run end to end.
-- **The exit test uses a model core**, not paired `cairn-core` nodes: the real
-  core's dispositions are tested by S1-U1a and the `cairn-accept` internet
-  cells.
+- **The exit test** (`cairn-relay/tests/s1_exit.rs`) runs its scenario and
+  its four power-loss sweeps twice: over a model core, and (unit s1-rest of
+  2026-12-19, review S-M2) over two real paired `cairn-core` nodes whose
+  power losses reboot the node from its medium. In the real runs the sender's
+  outbox is still test RAM that survives a power loss (a stand-in for
+  `cairn-delivery`), control messages travel on a test side channel, not
+  through `Node::send_control`, and after a sender reboot the statements
+  travel on the session's other carrier.
 - **The relay sees who writes to which queue, and when**, and that a put repeats
   an earlier one (deterministic cells). It compares verifiers, not capabilities:
   it never holds a capability, only the hash of one.

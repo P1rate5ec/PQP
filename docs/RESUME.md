@@ -2,7 +2,17 @@
 
 When the owner opens Claude in this folder and says **"resume"**, this file is the whole brief. Act on it without asking questions first.
 
-## Handoff 2026-11-30 night (end of the speedrun): READ THIS FIRST
+## Handoff 2026-12-19: READ THIS FIRST
+
+Supersedes every section below, including "Handoff 2026-11-30 night". AI-written, no human review; nothing here is a security claim.
+
+- **Repository:** `P=QP` is on GitHub, `P1rate5ec/PQP` (remote `origin`); its `P=QP` branch is at `f5d501e` and `main` at `8662305` (`git ls-remote origin`, 2026-12-19). The first step of the 2026-11-30 handoff ("Did the owner's uploads happen?") is answered: yes.
+- **Pull request 1** (`P1rate5ec/PQP#1`, branch `claude/project-thread-d8gyhl`, head `231e3d8`, base `P=QP`) holds the 2026-12-11 work: the HSR-1 fix at the pairing wiring (`9932a07`), the findings map (`make findings`), the reference model, mutants and fuzzing, accept-scale, the claims map (`make claims`), `IMPOSSIBLE.md`, and the CI job `conformance-done`. GitHub check runs on `231e3d8`, read 2026-12-19: check runs `verify`, `conformance-done`, `accept-smoke` and `registry` all `success`. It is open and not merged; it was opened as a draft, and the API reported `draft: false` on 2026-12-19. Logs: `docs/sessions/2026-12-02-fable-eval-triage.md`, `docs/sessions/2026-12-11-three-skills.md`.
+- **G3 is now G3-AI** (owner, 2026-12-02; `stages/00_design/output/decisions.md`, "2026-12-02 (later)"): an AI review, not a human one. It has not run. **No human cryptographer review has been done**, and none is booked.
+- **G3 packet** (`docs/g3/`): refreshed on 2026-12-19 with facts to 2026-12-11 and hashes recomputed over `231e3d8`, so the "Stale: G3 packet" notes in the older sections below are superseded. **Flash wear:** `make wear` exists (outside `make verify`) and fails, 0.55 years against 5 (`stages/03_verify/output/flash_wear.md`).
+- Results of the 2026-12-19 run: see docs/sessions/2026-12-19-complete-missing.md
+
+## Handoff 2026-11-30 night (end of the speedrun): superseded by "Handoff 2026-12-19" above
 
 Supersedes every section below, including "Handoff 2026-11-30 evening". The day's log is `docs/sessions/2026-11-30-speedrun.md`; the owner's rulings are the sections "2026-11-30 (afternoon)" and "(evening)" at the end of `stages/00_design/output/decisions.md`. AI-written and AI-checked only: no human cryptographer, no audit, nothing run on a radio or a network. Nothing here is a security claim.
 
@@ -29,7 +39,7 @@ D at a boot (the lost boot RESYNC: silent loss gone in smoke), the M-08 swallowe
 1. **Verify the combination**: on `pqp/s0-close` (or its merge with `pqp/m5-wire`), `make verify` and `make conformance-done` once each; if green, fast-forward `P=QP` and hand the owner the upload command.
 2. **Land M5-WIRE**: merge `pqp/m5-wire` into `pqp/s0-close`, run its three gates once.
 3. **The Stage 0 long runs on the final candidate**, once each, one per lock hold: `make accept`, `make accept-heldout`, `make accept-10k`, `make model`, `make model-contacts`, then `make planted-faults` (3 to 5 hours; the classifier is fixed by G-M2; `scripts/planted_faults.py rejudge <dir>` re-judges logs). Then the Stage 0 exit is the owner's call for `main`.
-4. **M5 round 2 oracle** (council page §4, on `pqp/m5-c1a`): `Effect::HealingStalled`, the split-pinning test, the T6 power-cut test; a heal test against the full-copy active attacker is a stated limit, not a target.
+4. **M5 round 2 oracle** (council page §4): built on `pqp/c1a-council` (2026-12-19, AI-written, no human review): `Effect::HealingStalled` (draft §8 T13, shown as `Status::HealingStalled`), the split-pinning test and the T6 power-cut test in `crates/cairn-core/tests/m5c1a_round2.rs`, node tests `w6_*` in `m5_wire.rs`. Left: sizing the threshold 3 against the R7 budget; a persistent level beside the pulse; the model control of R2-1. A heal test against the full-copy active attacker is a stated limit, not a target.
 5. **P2-SESSION**: contacts wired into the node. Then C-M1 (group admin binding), C-M2 (erased contact/group secrets in heap).
 6. **Stage 1**: core `send_control`; the exit test over real paired nodes (S-M2); invitation single use wired to the pairing commit (needs a cairn-core hook); a NOQUEUE on a Closing queue counts as drained.
 7. **Bitcoin**: B0-U7's session part; B0-U6 needs `bitcoind`/`elementsd` installed and the owner's answer to O1 (do loopback sockets count as network access?).
@@ -91,7 +101,7 @@ This section supersedes every older handoff below (the one of 2026-11-29 night a
 - Contacts: secrets briefly copied on the stack; no spec row for a card whose X-Wing key fails the FIPS 203 check; linear table search; not wired into the node (P2-SESSION).
 - Bitcoin B0: no signature check (so "Offered"/"Funded" prove nothing about spendability); header time rules; idle gateway peers never evicted; Liquid unparsed; `bitcoind`/`elementsd` not installed; the licence gate refuses CC0 crates (rust-bitcoin and others), so LWK/BDK stay out of the workspace.
 - Exit tools: planted-faults is slow (3 to 5 hours); §16 vectors are 23 and partial, with one independent implementation.
-- Council findings not yet fixed: old-epoch sending after a completed epoch, queued-key confusion, ESP32-S3 RNG entropy without radio sources, CHUNK drops stopping healing; four mild overclaims in `pq-claims.md` were weakened on `pqp/m5-c1a`.
+- Council findings not yet fixed: old-epoch sending after a completed epoch (finding 1: needs a change to the frozen §9.1 and model queries first; blocked on a human), ESP32-S3 RNG entropy without radio sources (hardware; a build gate for any device image). Queued-key confusion (finding 5) is closed by capacity one (`m5c1a_queue.rs`, `w2_one_epoch_between_two_sessions_then_absorbed`). CHUNK drops stopping healing (finding 9) are not prevented; since 2026-12-19 they are shown (`Status::HealingStalled`, limits in the C1a draft §8 T13); four mild overclaims in `pq-claims.md` were weakened on `pqp/m5-c1a`.
 - HSR-1 class at the other `Output` pushes: measured, not reproduced, not closed.
 - The G3 packet under `docs/g3/` is stale (see below).
 

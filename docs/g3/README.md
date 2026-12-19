@@ -1,10 +1,21 @@
 # Gate G3: package for the human cryptographer
 
+> **Update 2026-12-19 (AI-written, no human review).** On 2026-12-02 the
+> owner replaced gate G3 by **G3-AI**, an AI review: two independent AI
+> review sessions of the core plus two cross-family AI members, each blind
+> to the others, on one named commit (`stages/00_design/output/decisions.md`,
+> "2026-12-02 (later)"). **G3-AI has not run. No human cryptographer has
+> reviewed this project and none is booked.** G3-AI would not be a human
+> review either. The packet below is kept as the reading list; its dated
+> state is in [STATUS_SNAPSHOT.md](STATUS_SNAPSHOT.md) (latest update
+> 2026-12-11) and the hashes in [ARTIFACTS.md](ARTIFACTS.md) were
+> recomputed over `231e3d8`.
+
 Prepared 2026-11-24 by the project's AI sessions for the owner (Bobby,
-`DreadpiratePickles`) to hand to the human cryptographer he has engaged.
-Gate G3 of the wallet/registry plan is "a human cryptographer reviews
-spec v0.3 (or v0.4) and the four open questions". The owner holds the gate:
-he finds and pays the reviewer.
+`DreadpiratePickles`) to hand to a human cryptographer. No human
+cryptographer was engaged; the gate is now G3-AI (above). Gate G3 of the
+wallet/registry plan was "a human cryptographer reviews spec v0.3 (or
+v0.4) and the four open questions".
 
 ## The review that is asked for
 

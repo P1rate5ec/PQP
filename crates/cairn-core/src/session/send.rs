@@ -39,18 +39,7 @@ impl Session {
         if framed > self.profile.max_frame {
             return Err(CoreError::BodyTooLong);
         }
-        match resync::gate(
-            &Self::params(),
-            &self.send_view(),
-            &self.state.hot.send_resync,
-        ) {
-            // R7-12: a turn holder at c = 2^32 - 1 gets `EpochLimit` from the
-            // ratchet, also when no entry is left.
-            MessageGate::Spent if self.at_epoch_limit() => {}
-            MessageGate::Spent => return Err(CoreError::Reject(FailureId::M10)),
-            MessageGate::Capped => return Err(CoreError::Capped),
-            MessageGate::Open | MessageGate::Limit => {}
-        }
+        self.message_gate_check()?;
         // D-BOOT (draft §7.8.5 "After a boot"): K-09 until the peer has
         // acknowledged the statement of this boot; after the other refusals,
         // which leave nothing either.
@@ -161,6 +150,68 @@ impl Session {
         // A proposal computed an ahead chain: its window is live now (G12).
         self.ensure_window();
         result
+    }
+
+    /// One mailbox control message (internet-slice draft §1.1): `0x02 ||
+    /// content` through the §9.2 SEND row, like a capability statement, with
+    /// the RESYNC the block-start rules call for, all released after the one
+    /// commit. A message frame for the send cap. Not held behind the
+    /// exchange gate, nor behind the gate after a boot (both refuse user
+    /// sends only).
+    ///
+    /// # Errors
+    /// `Halted`, `Pending`, K-10, `BodyEmpty`, `BodyTooLong`, `Capped`, M-10
+    /// at the counter limit and at LIMIT, `EpochLimit`, with nothing
+    /// changed; then as [`Session::send_message`].
+    pub(crate) fn send_control_message<M: Medium, E: Entropy>(
+        &mut self,
+        store: &mut Store<M>,
+        content: &[u8],
+        monotonic_ms: u64,
+        audit: &mut dyn Audit,
+        rng: Option<&mut CheckedEntropy<E>>,
+    ) -> Result<Released, CoreError> {
+        if self.refuses_all() {
+            return Err(CoreError::Halted);
+        }
+        if self.status == SessionStatus::Pending {
+            return Err(CoreError::Pending);
+        }
+        self.control_send_check(content)?;
+        let framed = content
+            .len()
+            .saturating_add(1 + FRAME_OVERHEAD + DATA_RK_FIXED);
+        if framed > self.profile.max_frame {
+            return Err(CoreError::BodyTooLong);
+        }
+        self.message_gate_check()?;
+        self.tick(monotonic_ms);
+        let mut body = zeroize::Zeroizing::new(Vec::with_capacity(content.len().saturating_add(1)));
+        body.push(crate::caps::APP_MAILBOX);
+        body.extend_from_slice(content);
+        let mut undo = self.undo_point()?;
+        let result = self.send_staged::<M, E>(store, &body, audit, rng, &mut undo);
+        if result.is_err() {
+            self.roll_back(undo);
+        }
+        self.ensure_window();
+        result
+    }
+
+    /// The counter limit and the send cap of a message frame (G2; R7-12).
+    fn message_gate_check(&self) -> Result<(), CoreError> {
+        match resync::gate(
+            &Self::params(),
+            &self.send_view(),
+            &self.state.hot.send_resync,
+        ) {
+            // R7-12: a turn holder at c = 2^32 - 1 gets `EpochLimit` from the
+            // ratchet, also when no entry is left.
+            MessageGate::Spent if self.at_epoch_limit() => Ok(()),
+            MessageGate::Spent => Err(CoreError::Reject(FailureId::M10)),
+            MessageGate::Capped => Err(CoreError::Capped),
+            MessageGate::Open | MessageGate::Limit => Ok(()),
+        }
     }
 
     /// Steps 4 to 7 of 1.7, on the state in place: the ratchet's SEND row,

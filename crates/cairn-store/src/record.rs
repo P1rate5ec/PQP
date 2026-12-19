@@ -360,3 +360,109 @@ pub(crate) fn decode_hot(bytes: &[u8]) -> Result<HotParts, StoreError> {
         hot: SecretBuf::new(rest.to_vec()),
     })
 }
+
+/// Unit "B" (2026-12-11): the shortest frames, which kill the `<` to `<=`
+/// mutants of the three length checks above. AI-written, no human review.
+#[cfg(test)]
+mod mutant_tests {
+    use super::*;
+
+    fn key() -> SecretBytes<32> {
+        SecretBytes::new([0x4D; 32])
+    }
+
+    #[test]
+    fn an_empty_plaintext_record_opens() {
+        let frame = seal_record(3, 9, &key(), &[]).unwrap();
+        assert_eq!(frame.len(), RECORD_HEADER_LEN + aead::TAG_LEN);
+        let opened = open_record(&frame, &key()).unwrap();
+        assert_eq!((opened.record_id, opened.generation), (3, 9));
+        assert!(opened.plaintext.is_empty());
+    }
+
+    #[test]
+    fn the_shortest_other_version_record_is_recognised() {
+        let mut header = [0u8; RECORD_HEADER_LEN];
+        header[0] = RECORD_VERSION + 1;
+        header[1..3].copy_from_slice(&3u16.to_be_bytes());
+        let mut aad = Vec::new();
+        aad.extend_from_slice(LABEL_RECORD);
+        aad.extend_from_slice(&header);
+        let sealed = aead::try_seal(&key(), &NONCE, &aad, &[]).unwrap();
+        let mut frame = header.to_vec();
+        frame.extend_from_slice(&sealed);
+        assert_eq!(frame.len(), RECORD_HEADER_LEN + aead::TAG_LEN);
+        assert!(opens_as_other_version(&frame, 3, &key()));
+    }
+
+    #[test]
+    fn a_bare_header_reads() {
+        let frame = seal_record(5, 7, &key(), &[]).unwrap();
+        assert_eq!(frame_header(&frame[..RECORD_HEADER_LEN]), Some((5, 7)));
+        assert_eq!(frame_header(&frame[..RECORD_HEADER_LEN - 1]), None);
+    }
+
+    fn table(settings: usize, duplicate: bool) -> SessionTable {
+        let mut entries = [None; MAX_SESSIONS];
+        entries[0] = Some(([1u8; 32], SessionStatus::Paired));
+        if duplicate {
+            entries[1] = Some(([1u8; 32], SessionStatus::Paired));
+        }
+        SessionTable {
+            entries,
+            settings: alloc::vec![0u8; settings],
+        }
+    }
+
+    #[test]
+    fn global_lengths_up_to_u16_max_encode() {
+        let max = u16::MAX as usize;
+        assert!(encode_global(&table(max, false), &alloc::vec![0u8; max]).is_ok());
+    }
+
+    #[test]
+    fn global_length_checks_come_before_the_fingerprint_check() {
+        let over = u16::MAX as usize + 1;
+        let bad = table(over, true);
+        assert_eq!(encode_global(&bad, &[]).err(), Some(StoreError::Parse));
+        let bad = table(0, true);
+        let secret = alloc::vec![0u8; over];
+        assert_eq!(encode_global(&bad, &secret).err(), Some(StoreError::Parse));
+        assert_eq!(
+            encode_global(&bad, &[]).err(),
+            Some(StoreError::SessionExists)
+        );
+    }
+
+    #[test]
+    fn a_global_record_short_of_the_settings_length_is_parse() {
+        let full = encode_global(&table(0, false), &[]).unwrap();
+        let need = 1 + MAX_SESSIONS * TABLE_ENTRY + 2;
+        for cut in 1..=4 {
+            assert_eq!(
+                decode_global(&full[..need - cut]).err(),
+                Some(StoreError::Parse)
+            );
+        }
+    }
+
+    #[test]
+    fn a_global_record_without_secret_settings_and_a_lost_row_decode() {
+        let mut t = table(0, false);
+        t.entries[5] = Some(([9u8; 32], SessionStatus::Lost));
+        let full = encode_global(&t, &[]).unwrap();
+        let need = 1 + MAX_SESSIONS * TABLE_ENTRY + 2;
+        assert_eq!(full.len(), need + 2);
+        let (back, _) = decode_global(&full[..need]).expect("written before secret settings");
+        assert_eq!(back.entries[5], Some(([9u8; 32], SessionStatus::Lost)));
+        assert_eq!(back.entries[0], t.entries[0]);
+    }
+
+    #[test]
+    fn an_empty_hot_envelope_decodes() {
+        let buf = encode_hot(RecordSlot::B, 4, &key(), &[]).unwrap();
+        let parts = decode_hot(buf.as_slice()).expect("prefix only, hot_len 0");
+        assert_eq!(parts.cold_generation, 4);
+        assert!(parts.hot.as_slice().is_empty());
+    }
+}

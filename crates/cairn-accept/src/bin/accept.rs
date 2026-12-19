@@ -29,9 +29,9 @@ use std::time::Instant;
 
 use cairn_accept::mailbox::HeldClass;
 use cairn_accept::{
-    generate, generate_capped, generate_pq, heldout_seeds, last_merged_report, pq_missed, run,
-    run_carrier, unread_cases, unread_outcome, violation_line_is_printed, Carrier, Cell,
-    UnreadCase,
+    generate, generate_capped, generate_pq, heldout_seeds, last_merged_report, pq_missed,
+    pq_slow_allowed, run, run_carrier, unread_cases, unread_outcome, violation_line_is_printed,
+    Carrier, Cell, UnreadCase,
 };
 
 /// The last merged figure of each suite (U11-BASELINE), one line per suite;
@@ -400,6 +400,8 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
     // M5-WIRE: completed C1a rekey epochs, per conversation and in all; long
     // conversations; long ones that completed none.
     let (mut pq_total, mut pq_long, mut pq_missed_n) = (0u64, 0u64, 0u64);
+    // PQ-LIVE: long ones with no epoch inside the script; the longest tail.
+    let (mut pq_slow_n, mut pq_tail_max) = (0u64, 0u64);
     let mut pq_each: Vec<u64> = Vec::new();
     let (mut sent, mut delivered, mut reboots, mut power, mut refused) =
         (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -509,6 +511,8 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
         pq_each.push(outcome.stats.pq_epochs);
         let pq_miss = pq && pq_missed(&outcome.stats);
         pq_missed_n += u64::from(pq_miss);
+        pq_slow_n += u64::from(outcome.stats.pq_slow);
+        pq_tail_max = pq_tail_max.max(outcome.stats.pq_tail_rounds);
         if !outcome.violations.is_empty() || cap_missed || pq_miss {
             failing += 1;
         }
@@ -534,8 +538,9 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
         if pq_miss {
             other = true;
             out!(
-                "VIOLATION seed {seed} cell pq: long enough for a PQ epoch ({} each side), none completed",
-                cairn_accept::PQ_LONG_SENDS
+                "VIOLATION seed {seed} cell pq: long enough for a PQ epoch ({} each side), none completed after {} lossless tail rounds",
+                cairn_accept::PQ_LONG_SENDS,
+                outcome.stats.pq_tail_rounds
             );
         }
     }
@@ -584,8 +589,17 @@ fn run_cell(args: &Args, emit: &mut dyn FnMut(String)) -> CellResult {
         pq_each.iter().copied().max().unwrap_or(0),
     );
     out!(
-        "  pq: {pq_total} C1a rekey epochs completed (per conversation: min {pq_min}, max {pq_max}); {pq_long} conversations long enough to complete one; {pq_missed_n} of them completed none"
+        "  pq: {pq_total} C1a rekey epochs completed (per conversation: min {pq_min}, max {pq_max}); {pq_long} conversations long enough to complete one; {pq_missed_n} of them completed none; {pq_slow_n} completed none inside the script (at most {} may; longest lossless tail {pq_tail_max} rounds)",
+        pq_slow_allowed(pq_long)
     );
+    // PQ-LIVE: too many long conversations needed the lossless tail.
+    if pq && pq_slow_n > pq_slow_allowed(pq_long) {
+        other = true;
+        out!(
+            "VIOLATION cell pq: {pq_slow_n} of {pq_long} long conversations completed no rekey epoch inside the script; at most {} may",
+            pq_slow_allowed(pq_long)
+        );
+    }
     let w = cairn_accept::summarize_waits(&all_stats);
     out!(
         "  probe wait: longest {} ms; {} conversations over 60 s; {} at the bound; {} did not reach the probe phase",

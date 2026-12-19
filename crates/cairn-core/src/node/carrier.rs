@@ -5,8 +5,7 @@ use alloc::vec::Vec;
 use cairn_primitives::Entropy;
 use cairn_store::{Medium, SessionStatus, MAX_SESSIONS};
 
-use super::rows::shown;
-use super::{Disposition, Node, Output, Status};
+use super::{Disposition, Node, Output, Outputs, Status};
 use crate::audit::AuditEvent;
 use crate::caps::CapsFailure;
 use crate::error::{CoreError, FailureId};
@@ -40,7 +39,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// cost the one lookup event and are dropped. No trial runs, no entry is
     /// consumed, nothing is written, delivered or sent.
     pub fn on_carrier(&mut self, frame: &[u8]) -> Vec<Output> {
-        self.on_carrier_with_disposition(frame).0
+        self.carried(frame).0.into_vec()
     }
 
     /// [`Node::on_carrier`] and what the node did with the frame (draft
@@ -54,7 +53,14 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// entry consumed. That asymmetry is accepted: it is the safe direction
     /// (the cell is kept, and a later fetch finds no tag).
     pub fn on_carrier_with_disposition(&mut self, frame: &[u8]) -> (Vec<Output>, Disposition) {
-        let mut outputs = Vec::new();
+        let (outputs, disposition) = self.carried(frame);
+        (outputs.into_vec(), disposition)
+    }
+
+    /// [`Node::on_carrier_with_disposition`], its outputs still held for the
+    /// call that asked.
+    pub(super) fn carried(&mut self, frame: &[u8]) -> (Outputs, Disposition) {
+        let mut outputs = Outputs::new();
         if frame.len() > self.config.profile.max_frame {
             let held = self.oversize(frame, &mut outputs);
             let disposition = if held {
@@ -105,7 +111,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             // as usual; `Kept` if none takes it.
             if session.holds_unmarked() {
                 if session.note_unkept() {
-                    super::inbox::push_status(&mut outputs, peer, Status::Unkept);
+                    outputs.shown(peer, Status::Unkept);
                 }
                 disposition = Disposition::Kept;
                 continue;
@@ -132,21 +138,33 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                             super::inbox::push_held(&mut outputs, usize::MAX, session);
                         }
                     }
+                    // Internet-slice draft §1.1: after the receipt commit,
+                    // for the mailbox layer; never an output, never a user
+                    // body.
+                    if let Some(content) = shared.control {
+                        if self.controls.len() >= super::MAX_HELD_CONTROLS {
+                            self.controls.pop_front();
+                        }
+                        self.controls.push_back((
+                            peer,
+                            zeroize::Zeroizing::new(content.as_bytes().to_vec()),
+                        ));
+                    }
                     self.accepted(index, peer, released, &mut outputs);
                     if shared.not_held_shown {
-                        super::inbox::push_status(&mut outputs, peer, Status::NotHeld);
+                        outputs.shown(peer, Status::NotHeld);
                     }
                 }
                 // M-09, or a store already stopped: nothing was released.
                 Err(CoreError::Reject(FailureId::M09) | CoreError::Store(_)) => {
                     disposition = Self::after_error(reached);
-                    outputs.push(shown(peer, Status::StoreError));
+                    outputs.shown(peer, Status::StoreError);
                 }
                 // R7-C8: an authentic body dropped by a capability row is
                 // shown, never answered on air (draft §7.8.6).
                 Err(CoreError::Capability(row)) => {
                     disposition = Self::after_error(reached);
-                    outputs.push(shown(peer, Status::Capability(row)));
+                    outputs.shown(peer, Status::Capability(row));
                 }
                 // Authentic and dropped (M-05 to M-07), or halted by it.
                 Err(_) => disposition = Self::after_error(reached),
@@ -177,7 +195,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// accepted. No entry is used and nothing is written. Not authenticated.
     /// With no held tag it stays silent (M-03). `true` when a session holds
     /// the tag.
-    fn oversize(&mut self, frame: &[u8], outputs: &mut Vec<Output>) -> bool {
+    fn oversize(&mut self, frame: &[u8], outputs: &mut Outputs) -> bool {
         let Some(Ok(tag)) = frame.get(1..5).map(<[u8; 4]>::try_from) else {
             return false;
         };
@@ -193,20 +211,20 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         };
         let peer = session.peer();
         if session.note_oversize() {
-            outputs.push(shown(peer, Status::Capability(CapsFailure::K04)));
+            outputs.shown(peer, Status::Capability(CapsFailure::K04));
         }
         true
     }
 
     /// A capability row the session asks to show for `peer` (K-06, K-08).
-    fn show_caps(&mut self, index: usize, peer: Fingerprint, outputs: &mut Vec<Output>) {
+    fn show_caps(&mut self, index: usize, peer: Fingerprint, outputs: &mut Outputs) {
         let row = self
             .rows
             .get_mut(index)
             .and_then(|row| row.session.as_mut())
             .and_then(Session::take_caps_shown);
         if let Some(row) = row {
-            outputs.push(shown(peer, Status::Capability(row)));
+            outputs.shown(peer, Status::Capability(row));
         }
     }
 
@@ -217,7 +235,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         index: usize,
         peer: Fingerprint,
         released: Released,
-        outputs: &mut Vec<Output>,
+        outputs: &mut Outputs,
     ) {
         let Released {
             frames,
@@ -225,10 +243,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             notices,
         } = released;
         if let Some(body) = deliver {
-            outputs.push(Output::Deliver {
-                peer,
-                body: body.as_bytes().to_vec(),
-            });
+            outputs.deliver(peer, body.as_bytes().to_vec());
         }
         let mut may_send = true;
         for notice in notices {
@@ -240,7 +255,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             // RESYNC): a Pending session sends no frame.
             if self.finish_promotion(index).is_err() {
                 may_send = false;
-                outputs.push(shown(peer, Status::StoreError));
+                outputs.shown(peer, Status::StoreError);
             }
             self.show_promotion(index, peer, outputs);
         }
@@ -279,7 +294,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// answer to the ceremony in hand (lines 424, 428). Before Paired, every
     /// `InboxDiscarded` owed the peer (R7-C11 O-6, O6-R2-1, O6-R3-1): taken
     /// from the node's owed list as it is output, so no path shows one twice.
-    fn show_promotion(&mut self, index: usize, peer: Fingerprint, outputs: &mut Vec<Output>) {
+    fn show_promotion(&mut self, index: usize, peer: Fingerprint, outputs: &mut Outputs) {
         let dropped = self.pairing_runs();
         if self.rows.get(index).is_none() {
             return;
@@ -291,15 +306,15 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             return;
         };
         if core::mem::take(&mut row.promotion_owed) {
-            outputs.push(shown(peer, Status::Paired));
+            outputs.shown(peer, Status::Paired);
         }
         let result = core::mem::take(&mut row.result_owed) && !dropped;
         #[cfg(feature = "pairing")]
         if result {
-            outputs.push(Output::Controller(
+            outputs.controller(
                 crate::controller::ControllerMsg::Result(crate::controller::PairResult::Paired)
                     .encode(),
-            ));
+            );
         }
         // No controller link without the `pairing` feature.
         #[cfg(not(feature = "pairing"))]
@@ -313,24 +328,19 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         index: usize,
         peer: Fingerprint,
         frames: Vec<Vec<u8>>,
-        outputs: &mut Vec<Output>,
+        outputs: &mut Outputs,
     ) {
         if frames.is_empty() {
             return;
         }
         while let Some(at) = self.held.iter().position(|held| held.index == index) {
             if let Some(held) = self.held.remove(at) {
-                outputs.push(Output::Carrier {
-                    peer: held.peer,
-                    frame: held.frame,
-                });
+                outputs.carrier(held.peer, held.frame);
             }
         }
-        outputs.extend(
-            frames
-                .into_iter()
-                .map(|frame| Output::Carrier { peer, frame }),
-        );
+        for frame in frames {
+            outputs.carrier(peer, frame);
+        }
         self.note_frame(index);
     }
 
@@ -342,16 +352,13 @@ impl<M: Medium, E: Entropy> Node<M, E> {
 
     /// The next held boot RESYNC (Q-3). One of a session that halted since it
     /// was sealed is dropped (line 894: no frame is sent).
-    pub(super) fn release_next_held(&mut self, outputs: &mut Vec<Output>) {
+    pub(super) fn release_next_held(&mut self, outputs: &mut Outputs) {
         while let Some(held) = self.held.pop_front() {
             if self.session(held.index).is_none_or(Session::halted) {
                 continue;
             }
             self.note_frame(held.index);
-            outputs.push(Output::Carrier {
-                peer: held.peer,
-                frame: held.frame,
-            });
+            outputs.carrier(held.peer, held.frame);
             return;
         }
     }
@@ -383,8 +390,38 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// `Node::hook_fill_owed_discards` (feature `test-hooks`) fills the list
     /// that far today; no public call of a normal build does.
     pub fn send(&mut self, peer: &Fingerprint, body: &[u8]) -> Result<Vec<Output>, CoreError> {
+        self.send_app(peer, body, false)
+    }
+
+    /// Send one mailbox control message to `peer` (internet-slice draft
+    /// §1.1, a proposal; AI-written, no human review): `0x02 || content`
+    /// through the §9.2 SEND row, as [`Node::send`] sends a user body, and a
+    /// message frame for the send cap. The peer's node hands `content` to
+    /// its mailbox layer ([`Node::take_controls`]), never as a user message.
+    ///
+    /// # Errors
+    /// As [`Node::send`], except that the exchange gate does not hold it
+    /// (no K-09, also after a boot), and with K-10
+    /// ([`CoreError::Capability`]) while this node is not configured with
+    /// `mailbox_control` or the peer's accepted statement has feature bit 0
+    /// clear. `BodyTooLong` when `1 + content.len()` exceeds the body limit
+    /// B. Each refusal changes nothing.
+    pub fn send_control(
+        &mut self,
+        peer: &Fingerprint,
+        content: &[u8],
+    ) -> Result<Vec<Output>, CoreError> {
+        self.send_app(peer, content, true)
+    }
+
+    fn send_app(
+        &mut self,
+        peer: &Fingerprint,
+        body: &[u8],
+        control: bool,
+    ) -> Result<Vec<Output>, CoreError> {
         let index = self.send_row_of(peer).ok_or(CoreError::UnknownPeer)?;
-        let mut outputs = Vec::new();
+        let mut outputs = Outputs::new();
         self.finish_promotion(index)?;
         let session = self
             .rows
@@ -392,8 +429,12 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             .and_then(|row| row.session.as_mut())
             .ok_or(CoreError::Halted)?;
         let rng = Self::proposal_rng(self.rng_ok, &mut self.rng);
-        let result =
-            session.send_message::<M, E>(&mut self.store, body, self.now_ms, &mut *self.audit, rng);
+        let (store, now, audit) = (&mut self.store, self.now_ms, &mut *self.audit);
+        let result = if control {
+            session.send_control_message::<M, E>(store, body, now, audit, rng)
+        } else {
+            session.send_message::<M, E>(store, body, now, audit, rng)
+        };
         let released = match result {
             Ok(released) => released,
             Err(error) => {
@@ -403,7 +444,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 return Err(error);
             }
         };
-        let mut notices = Vec::new();
+        let mut notices = Outputs::new();
         for notice in released.notices {
             self.show(*peer, notice, &mut notices);
         }
@@ -413,9 +454,9 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             return Err(CoreError::Reject(FailureId::R04));
         }
         self.show_promotion(index, *peer, &mut outputs);
-        outputs.append(&mut notices);
+        outputs.append(notices);
         self.release(index, *peer, released.frames, &mut outputs);
-        Ok(outputs)
+        Ok(outputs.into_vec())
     }
 
     /// Monotonic time: the reply limiter of each session, the pacing of the
@@ -428,7 +469,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// (O6-R3-1, O6-R3-2).
     pub fn tick(&mut self, monotonic_ms: u64) -> Vec<Output> {
         self.now_ms = monotonic_ms;
-        let mut outputs = Vec::new();
+        let mut outputs = Outputs::new();
         // R7-C11 (draft §8.6.3 item 6): the removals come before the held
         // boot RESYNCs and before every other tick work of each session.
         self.remove_marked(&mut outputs);
@@ -443,11 +484,11 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         // R7-C11 O-6: what no row's promotion showed above; needs no store.
         self.show_owed_discards(None, &mut outputs);
         #[cfg(feature = "pairing")]
-        let outputs = self.mirror_on_link(outputs);
-        outputs
+        self.mirror_on_link(&mut outputs);
+        outputs.into_vec()
     }
 
-    fn poll_row(&mut self, index: usize, outputs: &mut Vec<Output>) {
+    fn poll_row(&mut self, index: usize, outputs: &mut Outputs) {
         if let Some((peer, _)) = self.entry(index) {
             self.show_promotion(index, peer, outputs);
         }
@@ -478,7 +519,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         let running = self.store.poisoned().is_none();
         if self.finish_promotion(index).is_err() {
             if running && self.store.poisoned().is_some() {
-                outputs.push(shown(peer, Status::StoreError));
+                outputs.shown(peer, Status::StoreError);
             }
             return;
         }
@@ -503,7 +544,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         index: usize,
         peer: Fingerprint,
         result: Result<Released, CoreError>,
-        outputs: &mut Vec<Output>,
+        outputs: &mut Outputs,
     ) {
         match result {
             Ok(released) => {
@@ -518,31 +559,34 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             // M-08: shown once, by the call that stopped the store. A stopped
             // store refuses every later call with `Store`.
             Err(CoreError::Reject(FailureId::M08)) => {
-                outputs.push(shown(peer, Status::StoreError));
+                outputs.shown(peer, Status::StoreError);
             }
             // M-08 too: the commit was refused with nothing written (1.4a) and
             // the store goes on. Shown once, until a poll succeeds.
             Err(CoreError::Store(_)) if self.store.poisoned().is_none() => {
                 if let Some(row) = self.rows.get_mut(index) {
                     if !core::mem::replace(&mut row.refusal_shown, true) {
-                        outputs.push(shown(peer, Status::StoreError));
+                        outputs.shown(peer, Status::StoreError);
                     }
                 }
             }
+            // W-1: a rekey row driven by this poll halted the session (B-03,
+            // B-05). Shown and mirrored as a halt by a frame is.
+            Err(CoreError::HaltedBy(_)) => self.report_halt(index, peer, outputs),
             Err(_) => {}
         }
     }
 
-    /// A session this frame halted (§10.3, R7-26): shown, and mirrored into
+    /// A session this frame or this poll halted (§10.3, R7-26): shown, and mirrored into
     /// the table (Q-10).
-    fn report_halt(&mut self, index: usize, peer: Fingerprint, outputs: &mut Vec<Output>) {
+    fn report_halt(&mut self, index: usize, peer: Fingerprint, outputs: &mut Outputs) {
         if !self.session(index).is_some_and(|session| session.halted()) {
             return;
         }
         self.show_promotion(index, peer, outputs);
-        outputs.push(shown(peer, Status::RePairInPerson));
+        outputs.shown(peer, Status::RePairInPerson);
         if self.mirror(index).is_err() {
-            outputs.push(shown(peer, Status::StoreError));
+            outputs.shown(peer, Status::StoreError);
         }
     }
 }

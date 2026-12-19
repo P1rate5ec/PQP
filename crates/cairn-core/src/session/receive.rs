@@ -64,6 +64,9 @@ pub(crate) struct Received {
     pub(crate) not_held_shown: bool,
     /// M5-WIRE: the rekey ACK this CHUNK made this party owe (T4, Late).
     pub(super) rekey_ack: Option<Vec<u8>>,
+    /// Internet-slice draft §1.1: the content of an accepted mailbox control
+    /// message, returned only after the commit that consumed its entry.
+    pub(crate) control: Option<Vec<u8>>,
 }
 
 /// How one receipt commits: M2's commit, or the staged commit of 1.5. A
@@ -316,7 +319,7 @@ impl Session {
                 self.commit_receipt::<M, E>(store, receipt, false, audit)?;
                 return Err(CoreError::Reject(FailureId::M06));
             }
-            App::Legacy | App::Empty | App::User | App::Statement { .. } => {}
+            App::Legacy | App::Empty | App::User | App::Statement { .. } | App::Control => {}
         }
         // Step 7. The ratchet's row first (1.7 step 5): it is pure, so a halt
         // changes nothing but the consumed entry and Halted (R7-26 (i)).
@@ -457,6 +460,15 @@ impl Session {
             }),
             _ => None,
         };
+        // Internet-slice draft §1.1: the content of a control message, for
+        // the mailbox layer, after the commit above; never a user body.
+        if matches!(app, App::Control) {
+            outcome.control = plain.take_body().map(|mut body| {
+                let content = body.get(APP_TYPE_LEN..).unwrap_or_default().to_vec();
+                body.zeroize();
+                content
+            });
+        }
         Ok(outcome)
     }
 

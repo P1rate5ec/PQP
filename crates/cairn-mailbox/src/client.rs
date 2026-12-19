@@ -60,6 +60,11 @@ pub enum CycleEnd {
     NotCommitted,
     /// The node does not serve the session: nothing was sent.
     NotServed,
+    /// A FETCH was answered NOQUEUE (draft 4.3: unknown, closed past its
+    /// cells, or past its lifetime): the relay no longer has the queue.
+    /// Nothing of that answer is offered or deleted. The layer counts it as
+    /// drained for a `Closing` queue only (draft 6.3 step 5).
+    NoQueue,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -150,7 +155,10 @@ impl QueueClient {
         let mut after_seq = 0u64;
         // Step 2: pages, until one returns no cell.
         for _ in 0..MAX_PAGES_PER_CYCLE {
-            let (page, remaining_s, expired_total) = self.fetch_page(link, after_seq)?;
+            let Some((page, remaining_s, expired_total)) = self.fetch_page(link, after_seq)? else {
+                report.end = CycleEnd::NoQueue;
+                return Ok(report);
+            };
             report.remaining_s = Some(remaining_s);
             report.expired_total = Some(expired_total);
             report.fetched += page.len();
@@ -166,22 +174,33 @@ impl QueueClient {
         Err(ClientError::BadResponse)
     }
 
-    /// One FETCH, with the response checks of draft 8.3 Q-01 and Q-06.
-    fn fetch_page(&self, link: &mut dyn Transport, after_seq: u64) -> Result<Page, ClientError> {
+    /// One FETCH, with the response checks of draft 8.3 Q-01 and Q-06;
+    /// `None` when the relay answered NOQUEUE.
+    fn fetch_page(
+        &self,
+        link: &mut dyn Transport,
+        after_seq: u64,
+    ) -> Result<Option<Page>, ClientError> {
         let mut request = wire::fetch_request(
             &self.queue.recv_id,
             self.queue.recv_cap.expose(),
             after_seq,
             self.max_cells,
         );
-        let answer = link.exchange(&request);
+        // F-1: the answer is at most a page of this queue's own cells.
+        let bound = wire::cells_answer_len(self.max_cells, self.queue.shape.cell_len);
+        let answer = link.exchange_within(&request, bound);
         request.zeroize();
         let answer = answer?;
+        let parsed = wire::parse_response(&answer, self.queue.shape.cell_len);
+        if matches!(parsed, Ok(Response::NoQueue)) {
+            return Ok(None);
+        }
         let Ok(Response::Cells {
             cells,
             remaining_s,
             expired_total,
-        }) = wire::parse_response(&answer, self.queue.shape.cell_len)
+        }) = parsed
         else {
             return Err(ClientError::BadResponse);
         };
@@ -197,7 +216,7 @@ impl QueueClient {
             }
             floor = *seq;
         }
-        Ok((cells, remaining_s, expired_total))
+        Ok(Some((cells, remaining_s, expired_total)))
     }
 
     /// Steps 3 to 6 for one page. Returns true when a frame came back

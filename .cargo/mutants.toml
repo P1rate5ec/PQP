@@ -1,0 +1,57 @@
+# cargo-mutants configuration (unit "B: no surviving mutant on the decision
+# paths", 2026-12-11; AI-written, no human review). `make mutants` runs it one
+# group at a time with the test targets that exercise the group (see the
+# Makefile); `cargo mutants --list` with this file lists every mutant in scope.
+# Only the decision paths are examined: the files below, one comment line each.
+
+examine_globs = [
+  # C1a rekey machine: every transition, chunk header check, ACK and confirm.
+  "crates/cairn-core/src/rekey/machine.rs",
+  # C1a rekey: event dispatch, object ids, the ek-sender rule.
+  "crates/cairn-core/src/rekey/mod.rs",
+  # C1a rekey cold record: decode with every S-02 consistency rule.
+  "crates/cairn-core/src/rekey/record.rs",
+  # Frame open (tag match, trial cap, M01..M05) and plaintext parse.
+  "crates/cairn-core/src/frame.rs",
+  # Store commit: generation advance, poison, create, supersede, delete, load.
+  "crates/cairn-store/src/commit.rs",
+  # Store record seal/open and the table, global and hot record decoders.
+  "crates/cairn-store/src/record.rs",
+  # Chunk accept and reassembly: header parse, push, completion, discard.
+  "crates/cairn-chunk/src/lib.rs",
+  # Resync: entry derivation, gate and decide, receiver state.
+  "crates/cairn-core/src/resync.rs",
+  # Resync sender: announcement rules, cap, backoff.
+  "crates/cairn-core/src/resync/sender.rs",
+  # Resync receiver: window build and lookup.
+  "crates/cairn-core/src/resync/receiver.rs",
+  # Relay link records: length header, nonce, AAD, seal/open, counter, close.
+  "crates/cairn-mailbox/src/link.rs",
+  # Relay side of the link: KEY_REQUEST, HELLO, record open and answer (LinkServer).
+  "crates/cairn-relay/src/server.rs",
+  # Relay side of the link: frame read/write and the per-connection loop.
+  "crates/cairn-relay/src/net.rs",
+  # Ratchet step: absorb queue, propose, accept, the epoch relation.
+  "crates/cairn-core/src/ratchet/machine.rs",
+  # Ratchet step as the session applies it.
+  "crates/cairn-core/src/session/ratchet.rs",
+]
+
+# Not decision paths: Debug/Display text, and the wipe-on-drop impls (their
+# check is the heap scan in conformance/, which cargo-mutants does not run).
+exclude_re = [
+  "impl (Debug|Display|core::fmt::Debug|fmt::Debug) for",
+  "<impl Drop for",
+  "<impl Zeroize for",
+  "<impl ZeroizeOnDrop for",
+  # Link handshake and dialing: not record handling (unit brief).
+  "link.rs.*(relay_key_hash|LinkRoot|fetch_relay_key|handshake|key_message|hello_r_message|open_relay_link|expand|message|be32)",
+  "net.rs.*(TcpDialer|TcpTransport|TcpByteStream|LoopbackServer|serve_loopback|note)",
+]
+
+# A mutant that makes a test loop is a timeout, not a pass.
+minimum_test_timeout = 60
+timeout_multiplier = 3.0
+build_timeout_multiplier = 4.0
+# Lints are not tests: a mutant that only trips a lint is still a mutant.
+cap_lints = true

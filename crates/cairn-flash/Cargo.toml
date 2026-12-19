@@ -14,3 +14,4 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
+cairn-core = { path = "../cairn-core", version = "=0.0.0" }

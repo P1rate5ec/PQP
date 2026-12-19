@@ -11,7 +11,7 @@ use cairn_core::controller::{ControllerMsg, PairResult};
 use cairn_core::frame::FrameType;
 use cairn_core::node::{Disposition, Node, NodeConfig, Output, Status};
 use cairn_core::{Audit, AuditEvent, CapsFailure, CoreError, Fingerprint, Role, MESHTASTIC};
-use cairn_mailbox::{ClientError, CoreSink};
+use cairn_mailbox::{ClientError, CoreSink, Transport};
 use cairn_primitives::{Entropy, PrimError};
 use cairn_sim::phone::Phone;
 use cairn_sim::{Channel, ChannelConfig, LossModel};
@@ -93,6 +93,14 @@ pub struct Stats {
     /// [`crate::scenario::PQ_LONG_SENDS`] user messages: this conversation
     /// must complete a rekey epoch ([`pq_missed`]).
     pub pq_long: bool,
+    /// PQ-LIVE: the conversation was long enough for a rekey epoch
+    /// (`pq_long`) and had completed none when its script and the drain's
+    /// first exchange were over ([`pq_slow_allowed`] bounds how many of a
+    /// cell's long conversations may be so).
+    pub pq_slow: bool,
+    /// PQ-LIVE: rounds of the lossless tail a slow conversation was given
+    /// (at most [`PQ_TAIL_ROUNDS`]; 0 when there was no tail).
+    pub pq_tail_rounds: u64,
     /// Drain rounds (one message per side each) before both had heard the other.
     pub drain_rounds: u64,
     /// The users kept the devices connected after pairing (see
@@ -132,6 +140,59 @@ pub struct Stats {
     /// the peer, a RESYNC frame its sender had put on the channel earlier had
     /// not yet been handed to the peer, and was handed to it later.
     pub arrived_unread_overtaken: usize,
+    /// accept-scale: every message `send` accepted that the peer never
+    /// delivered, sorted by reason ([`NotDelivered`]). Host-side bookkeeping
+    /// only: no verdict reads it.
+    pub not_delivered: NotDelivered,
+}
+
+/// accept-scale (AI-written, no human review): why each message `send`
+/// accepted (`Stats::sent`) was never delivered to the peer's application.
+/// Each such message is in exactly one field; `sent - delivered` equals the
+/// sum when every one was sorted. Reads what the driver already follows and
+/// changes no verdict.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NotDelivered {
+    /// Sim carrier: no frame of it was ever handed to the peer node (channel
+    /// loss, a `Step::Outage`, a drain fault). Spec v0.3 §7.6, claim (1):
+    /// loss delays or loses traffic; nothing retransmits a message frame.
+    pub lost_on_carrier: u64,
+    /// A frame of it was handed to the peer in a call that ended in a store
+    /// failure (an injected power cut in its receipt's commit): on the sim
+    /// carrier as `Stats::arrived_unread` excludes it; on the mailbox carrier
+    /// a held cell of class `HeldClass::LostAtCommit`. Spec v0.3 §7.4 step 7
+    /// (commit before deliver; a cut may lose the body, never deliver twice).
+    pub cut_at_receipt: u64,
+    /// Sim carrier: handed over only while the peer node was down or did not
+    /// serve the session: spec v0.3 §7.4 step 3 (no held tag, M-03).
+    pub peer_not_serving: u64,
+    /// Sim carrier: arrived while the peer served the session and was never
+    /// read: `Stats::arrived_unread`, a violation (U11-STRICT).
+    pub arrived_unread: u64,
+    /// No reason found: counted so a scale run shows it; never silently
+    /// excused (the scale table prints it beside the violations).
+    pub unclassified: u64,
+}
+
+impl NotDelivered {
+    /// Every message counted, in all fields.
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.lost_on_carrier
+            + self.cut_at_receipt
+            + self.peer_not_serving
+            + self.arrived_unread
+            + self.unclassified
+    }
+
+    /// Field-wise sum.
+    pub fn add(&mut self, other: &NotDelivered) {
+        self.lost_on_carrier += other.lost_on_carrier;
+        self.cut_at_receipt += other.cut_at_receipt;
+        self.peer_not_serving += other.peer_not_serving;
+        self.arrived_unread += other.arrived_unread;
+        self.unclassified += other.unclassified;
+    }
 }
 
 /// How long the conversations of a cell waited, in node time, for the probe
@@ -156,10 +217,36 @@ pub struct WaitSummary {
 /// M5-WIRE: a conversation long enough to complete a C1a rekey epoch
 /// (`Stats::pq_long`) that completed none. The `pq` cell counts it as a
 /// violation, as a long conversation that never stepped the classical ratchet
-/// is one.
+/// is one. PQ-LIVE: `pq_epochs` is read after the lossless tail
+/// ([`PQ_TAIL_ROUNDS`]) that a conversation with no epoch inside its script
+/// is given, so this is the rekey that is stuck, not the one still waiting
+/// for its REFILL when the script ended.
 #[must_use]
 pub fn pq_missed(stats: &Stats) -> bool {
     stats.pq_long && stats.pq_epochs == 0
+}
+
+/// PQ-LIVE: the most rounds (one user message a side, loss off) the drain
+/// gives a long conversation that has completed no rekey epoch. Draft
+/// `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §8 T11: a spent allowance is
+/// refilled after 200 user-body frames of the party that spent it; only one
+/// party emits at a time (§5), and on a lossless link one allowance carries
+/// its object (§12: 10 and 11 chunks for k = 6). The second 200 are for the
+/// chunk pace and for a boot gate still shut when the tail begins (§11; the
+/// statement is sent again after 60 s, one round is 1 s).
+pub const PQ_TAIL_ROUNDS: u64 = 400;
+
+/// PQ-LIVE: how many of `long` conversations may be slow (`Stats::pq_slow`)
+/// before the cell fails: 4.41% of them, rounded down. Draft §12, Meshtastic
+/// row at 20% loss: one pair of allowances (10 + 11) completes with
+/// probability 0.9559; a long conversation with no epoch inside its script
+/// had at least its first pair fail. Power losses (the cell has one or two
+/// per conversation) are not in the draft's figure; the run of 2026-12-11
+/// measured 69 slow in 25,000 conversations (0.28%).
+#[must_use]
+pub fn pq_slow_allowed(long: u64) -> u64 {
+    const PER_10K: u64 = 441;
+    long / 10_000 * PER_10K + long % 10_000 * PER_10K / 10_000
 }
 
 /// Summarises `Stats::probe_wait_ms` over the conversations of a cell. An
@@ -187,6 +274,12 @@ struct Tracked {
     /// store failure, or while that node did not serve the session: never
     /// counted.
     excluded: bool,
+    /// accept-scale: of `excluded`, handed over in a call that ended in a
+    /// store failure.
+    cut: bool,
+    /// accept-scale: of `excluded`, handed over while the peer node was down
+    /// or did not serve the session.
+    not_serving: bool,
     /// How many RESYNC frames its sender had put on the channel when this
     /// message's frame went on it: the sender's RESYNCs `0..resync_before`
     /// were transmitted earlier.
@@ -220,6 +313,9 @@ pub enum DrainFault {
     /// message this side sends, but the harness loses that delivery before
     /// the application sees it. Applies in every phase, not only the drain.
     LoseFirstDeliveryFrom(u8),
+    /// PQ-LIVE: the drain gives no lossless tail to a long conversation that
+    /// completed no rekey epoch (the judgment before 2026-12-19).
+    NoPqTail,
 }
 
 pub struct Outcome {
@@ -375,6 +471,8 @@ struct Driver {
     epochs: [u32; 2],
     drain: Drain,
     draining: bool,
+    /// PQ-LIVE: user messages each side sent in the lossless tail.
+    pq_tail_sent: [u64; 2],
     drawn: Rc<Cell<u64>>,
     /// The pairing link is still open: a tick's carrier frames are dropped
     /// (the link record holds the same sealed frame) and its link records are
@@ -435,6 +533,21 @@ struct Driver {
     /// the message. No run is known to show it.
     resyncs: [Vec<bool>; 2],
     resync_frames: std::collections::HashMap<Vec<u8>, (usize, usize)>,
+    /// accept-scale, mailbox carrier: every message `send` accepted (sender,
+    /// body), the SHA-256 of each of its message frames, and the SHA-256 of
+    /// every held frame the end audit sorted `HeldClass::LostAtCommit`.
+    mb_tracked: Vec<(u8, Vec<u8>)>,
+    mb_tracked_frames: std::collections::HashMap<[u8; 32], usize>,
+    lost_at_commit: std::collections::HashSet<[u8; 32]>,
+}
+
+/// A DATA, DATA_RK or CHUNK frame: one that carries an application message.
+fn is_message_frame(frame: &[u8]) -> bool {
+    frame
+        .first()
+        .copied()
+        .and_then(FrameType::from_code)
+        .is_some_and(|kind| matches!(kind, FrameType::Data | FrameType::DataRk | FrameType::Chunk))
 }
 
 fn channels(seed: u64, loss: LossModel, dup_ppm: u32, max_reorder: usize) -> [Channel; 2] {
@@ -549,9 +662,12 @@ impl Driver {
             let dropped = match self.drain.fault {
                 Some(DrainFault::DropFrom(from)) => usize::from(from & 1) == side,
                 Some(DrainFault::DropResyncsFrom(from)) => usize::from(from & 1) == side && resync,
-                Some(DrainFault::LoseBootResync | DrainFault::LoseFirstDeliveryFrom(_)) | None => {
-                    false
-                }
+                Some(
+                    DrainFault::LoseBootResync
+                    | DrainFault::LoseFirstDeliveryFrom(_)
+                    | DrainFault::NoPqTail,
+                )
+                | None => false,
             };
             if dropped {
                 return;
@@ -603,6 +719,7 @@ impl Driver {
         let Some(node) = self.nodes[side].as_mut() else {
             if let Some((index, _)) = arriving {
                 self.tracked[index].excluded = true;
+                self.tracked[index].not_serving = true;
             }
             return Ok(());
         };
@@ -649,6 +766,8 @@ impl Driver {
         if let (Op::Send(body), Ok(outputs)) = (&op, &result) {
             if !self.mailbox_mode {
                 self.track(side, body, outputs);
+            } else {
+                self.track_mailbox(side, body, outputs);
             }
         }
         if let Some((index, serving)) = arriving {
@@ -663,6 +782,11 @@ impl Driver {
                 self.tracked[index].arrived = true;
             } else {
                 self.tracked[index].excluded = true;
+                if store_failed {
+                    self.tracked[index].cut = true;
+                } else {
+                    self.tracked[index].not_serving = true;
+                }
             }
         }
         if let (Op::Send(_), Err(CoreError::Capability(CapsFailure::K09))) = (&op, &result) {
@@ -688,6 +812,8 @@ impl Driver {
             body: body.to_vec(),
             arrived: false,
             excluded: false,
+            cut: false,
+            not_serving: false,
             resync_before: 0,
             overtook: Vec::new(),
         });
@@ -705,6 +831,75 @@ impl Driver {
                 }
             }
         }
+    }
+
+    /// accept-scale, mailbox carrier: follow a message `send` accepted by the
+    /// SHA-256 of each of its message frames. Kept apart from `tracked`,
+    /// which the never-read count reads on the sim carrier only.
+    fn track_mailbox(&mut self, side: usize, body: &[u8], outputs: &[Output]) {
+        let index = self.mb_tracked.len();
+        self.mb_tracked.push((side as u8, body.to_vec()));
+        for output in outputs {
+            if let Output::Carrier { frame, .. } = output {
+                if is_message_frame(frame) {
+                    self.mb_tracked_frames
+                        .insert(cairn_primitives::hash::sha256(&[frame]), index);
+                }
+            }
+        }
+    }
+
+    /// accept-scale: every message `send` accepted that the peer never
+    /// delivered, by reason ([`NotDelivered`]). Read at the end of the run;
+    /// changes nothing.
+    fn not_delivered(&self) -> NotDelivered {
+        let delivered: std::collections::HashSet<(u8, &[u8])> = self
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Delivered { to, body } => Some((*to, body.as_slice())),
+                _ => None,
+            })
+            .collect();
+        let mut out = NotDelivered::default();
+        let followed = if self.mailbox_mode {
+            let cut: std::collections::HashSet<usize> = self
+                .lost_at_commit
+                .iter()
+                .filter_map(|digest| self.mb_tracked_frames.get(digest).copied())
+                .collect();
+            for (index, (from, body)) in self.mb_tracked.iter().enumerate() {
+                if delivered.contains(&(1 - (from & 1), body.as_slice())) {
+                    continue;
+                }
+                if cut.contains(&index) {
+                    out.cut_at_receipt += 1;
+                } else {
+                    out.unclassified += 1;
+                }
+            }
+            self.mb_tracked.len() as u64
+        } else {
+            for message in &self.tracked {
+                let from = message.from & 1;
+                if delivered.contains(&(1 - from, message.body.as_slice())) {
+                    continue;
+                }
+                if message.cut {
+                    out.cut_at_receipt += 1;
+                } else if message.not_serving {
+                    out.peer_not_serving += 1;
+                } else if message.arrived {
+                    out.arrived_unread += 1;
+                } else {
+                    out.lost_on_carrier += 1;
+                }
+            }
+            self.tracked.len() as u64
+        };
+        // Every accepted send must be followed; any gap is shown, not hidden.
+        out.unclassified += self.stats.sent.abs_diff(followed);
+        out
     }
 
     /// `Stats::arrived_unread` by sending side and class (dead direction,
@@ -989,7 +1184,9 @@ impl Driver {
                     recv_cap: parts.recv_cap,
                     cell_len: parts.cell_len,
                 };
-                parts.client.poll(&mut link, &mut sink)
+                let result = parts.client.poll(&mut link, &mut sink);
+                link.end_batch();
+                result
             }
             Some(_) | None => {
                 let mut link = ChaosLink {
@@ -997,7 +1194,10 @@ impl Driver {
                     state: parts.chaos,
                     cell_len: parts.cell_len,
                 };
-                parts.client.poll(&mut link, &mut sink)
+                // A poll cycle is one batch (draft 5.4; F-3, F-4).
+                let result = parts.client.poll(&mut link, &mut sink);
+                link.end_batch();
+                result
             }
         };
         let mut progress = false;
@@ -1262,6 +1462,7 @@ impl Driver {
                 self.pump();
             }
         }
+        self.pq_tail();
         let mut probed = [false; 2];
         let probe_start = self.now_ms;
         self.stats.probe_wait_ms = PROBE_BOUND_MS;
@@ -1345,6 +1546,67 @@ impl Driver {
 }
 
 impl Driver {
+    /// User messages `side`'s application has sent so far.
+    fn sent_by(&self, side: usize) -> u64 {
+        self.events
+            .iter()
+            .filter(|e| matches!(e, Event::Sent { from, .. } if usize::from(*from) == side))
+            .count() as u64
+    }
+
+    /// C1a rekey epochs both sides have completed.
+    fn pq_done(&self) -> u64 {
+        let pq = [0, 1].map(|side| self.pq_epoch(side).unwrap_or(1));
+        pq[0].min(pq[1]).saturating_sub(1)
+    }
+
+    /// PQ-LIVE: the lossless tail of a slow conversation. Runs in the drain,
+    /// loss off, before the probes: a conversation that will count as long
+    /// (each side's sends so far and its probe reach [`PQ_LONG_SENDS`]) and
+    /// has completed no rekey epoch goes on, one user message a side per
+    /// round, until both sides have completed one or [`PQ_TAIL_ROUNDS`]
+    /// rounds have passed. The tail's messages are ordinary sends, judged
+    /// like every other; they do not count toward `pq_long`.
+    fn pq_tail(&mut self) {
+        let long = (0..2).all(|side| self.sent_by(side) + 1 >= PQ_LONG_SENDS);
+        if !long || self.pq_done() > 0 {
+            return;
+        }
+        self.stats.pq_slow = true;
+        if self.drain.fault == Some(DrainFault::NoPqTail) {
+            return;
+        }
+        self.say(|| {
+            "-- pq tail: no rekey epoch yet; loss off, one message each way per round".to_string()
+        });
+        let tail_start = self.events.len();
+        for round in 0..PQ_TAIL_ROUNDS {
+            if self.pq_done() > 0 {
+                break;
+            }
+            self.stats.pq_tail_rounds = round + 1;
+            self.now_ms += GAP_MS;
+            self.tick_both();
+            self.pump();
+            for side in 0..2 {
+                let body = format!("{}-t{round}", name(side)).into_bytes();
+                let _ = self.call(side, Op::Send(body));
+                self.pump();
+            }
+        }
+        // The tail's sends, as `sent_by` counts them (an `Ok` with no node
+        // records no `Sent` event).
+        for (side, n) in self.pq_tail_sent.iter_mut().enumerate() {
+            *n = self.events[tail_start..]
+                .iter()
+                .filter(|e| matches!(e, Event::Sent { from, .. } if usize::from(*from) == side))
+                .count() as u64;
+        }
+        let rounds = self.stats.pq_tail_rounds;
+        let done = self.pq_done();
+        self.say(|| format!("-- pq tail over: {rounds} rounds, {done} rekey epochs completed"));
+    }
+
     /// The end audit of the mailbox carrier (review findings S1B-1, S1B-4).
     /// After the lossless drain every cell still held has its frame offered
     /// to its node once more, straight to the core and not through the queue
@@ -1399,6 +1661,12 @@ impl Driver {
         for cell in &held {
             let key = (cell.queue, cell.seq);
             let class = classify(cell, last.get(&key).copied());
+            if class == HeldClass::LostAtCommit {
+                if let Some(frame) = cell.frame.as_ref() {
+                    self.lost_at_commit
+                        .insert(cairn_primitives::hash::sha256(&[frame]));
+                }
+            }
             let event = match class {
                 HeldClass::NeverDeleted => Event::MailboxNeverDeleted { queue: cell.queue },
                 HeldClass::NotReoffered => Event::MailboxNotReoffered { queue: cell.queue },
@@ -1812,6 +2080,7 @@ fn run_on(
         epochs: [0; 2],
         drain,
         draining: false,
+        pq_tail_sent: [0; 2],
         drawn: Rc::new(Cell::new(0)),
         link_open: false,
         link_out: Vec::new(),
@@ -1834,6 +2103,9 @@ fn run_on(
         tracked_frames: std::collections::HashMap::new(),
         resyncs: [Vec::new(), Vec::new()],
         resync_frames: std::collections::HashMap::new(),
+        mb_tracked: Vec::new(),
+        mb_tracked_frames: std::collections::HashMap::new(),
+        lost_at_commit: std::collections::HashSet::new(),
     };
     if carrier != Carrier::Sim {
         let made = if carrier == Carrier::MailboxTcp {
@@ -1887,22 +2159,22 @@ fn run_on(
         )
     });
     driver.stats.long = first.count() as u64 > CADENCE_FRAMES;
-    // M5-WIRE: completed C1a rekey epochs and the pq length rule.
-    let pq = [0, 1].map(|side| driver.pq_epoch(side).unwrap_or(1));
-    driver.stats.pq_epochs = pq[0].min(pq[1]).saturating_sub(1);
-    let sent_by = |from: u8| {
+    // M5-WIRE: completed C1a rekey epochs and the pq length rule. PQ-LIVE:
+    // the messages of the lossless tail do not make a conversation long.
+    driver.stats.pq_epochs = driver.pq_done();
+    driver.stats.pq_long = (0..2).all(|side| {
         driver
-            .events
-            .iter()
-            .filter(|e| matches!(e, Event::Sent { from: f, .. } if *f == from))
-            .count() as u64
-    };
-    driver.stats.pq_long = sent_by(0) >= PQ_LONG_SENDS && sent_by(1) >= PQ_LONG_SENDS;
+            .sent_by(side)
+            .saturating_sub(driver.pq_tail_sent[side])
+            >= PQ_LONG_SENDS
+    });
+    driver.stats.pq_slow &= driver.stats.pq_long;
     // U11-STRICT: the never-read class, after every other violation.
     let by = driver.arrived_unread();
     driver.stats.arrived_unread = by[0][0] + by[0][1] + by[1][0] + by[1][1];
     driver.stats.arrived_unread_overtaken = by[0][1] + by[1][1];
     violations.extend(arrived_unread_violations(by));
+    driver.stats.not_delivered = driver.not_delivered();
     Outcome {
         events: driver.events,
         violations,

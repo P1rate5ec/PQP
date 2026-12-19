@@ -26,7 +26,7 @@ use cairn_primitives::{xwing, Entropy, SecretBytes};
 use cairn_store::{Medium, SecretSettings, SessionStatus, StoreError};
 use zeroize::Zeroize;
 
-use super::{InstallStatus, Node, Output, Status};
+use super::{InstallStatus, Node, Output, Outputs, Status};
 use crate::cert::{self, CARD_LEN, CERT_LEN, XWING_EK_LEN};
 use crate::controller::{ControllerMsg, PairResult, PairStart};
 use crate::error::{CoreError, FailureId};
@@ -128,30 +128,70 @@ fn decode_identity(secret: &SecretSettings) -> Held {
     }
 }
 
-enum Machine {
-    I(Box<Initiator>),
-    R(Box<Responder>),
+/// One value on the heap whose whole block is zeroed before it is freed
+/// (HSR-1). A pairing machine's states are enums: the bytes a state does not
+/// write keep what the stack held where it was built, and a `Box` would free
+/// them unwiped when the run ends (the 176-byte block of I's machine,
+/// `optical_ceremony_outputs_keep_no_stale_stack_at_any_offset`, x86_64
+/// Linux). Held as a vector of one so that the block can be zeroed in safe
+/// code, as `wipe_effects` does.
+struct Wiped<T>(Vec<T>);
+
+impl<T: Default> Wiped<T> {
+    fn new() -> Self {
+        let mut one = Vec::with_capacity(1);
+        one.spare_capacity_mut().zeroize();
+        one.push(T::default());
+        Self(one)
+    }
 }
+
+impl<T> Wiped<T> {
+    fn get(&self) -> Option<&T> {
+        self.0.first()
+    }
+
+    fn get_mut(&mut self) -> Option<&mut T> {
+        self.0.first_mut()
+    }
+}
+
+impl<T> Drop for Wiped<T> {
+    fn drop(&mut self) {
+        self.0.clear();
+        self.0.spare_capacity_mut().zeroize();
+    }
+}
+
+enum Machine {
+    I(Wiped<Initiator>),
+    R(Wiped<Responder>),
+}
+
+/// The state name a machine that is not there reads as; never reached, since
+/// a `Wiped` always holds its one value.
+const GONE: &str = "Failed";
 
 impl Machine {
     fn on_event(&mut self, ev: PairEvent<'_>, ctx: &PairContext<'_>) -> Vec<PairEffect> {
         match self {
-            Machine::I(m) => m.on_event(ev, ctx),
-            Machine::R(m) => m.on_event(ev, ctx),
+            Machine::I(m) => m.get_mut().map(|m| m.on_event(ev, ctx)),
+            Machine::R(m) => m.get_mut().map(|m| m.on_event(ev, ctx)),
         }
+        .unwrap_or_default()
     }
 
     fn expected_flight_len(&self) -> Option<usize> {
         match self {
-            Machine::I(m) => m.expected_flight_len(),
-            Machine::R(m) => m.expected_flight_len(),
+            Machine::I(m) => m.get().and_then(Initiator::expected_flight_len),
+            Machine::R(m) => m.get().and_then(Responder::expected_flight_len),
         }
     }
 
     fn state_name(&self) -> &'static str {
         match self {
-            Machine::I(m) => m.state_name(),
-            Machine::R(m) => m.state_name(),
+            Machine::I(m) => m.get().map_or(GONE, Initiator::state_name),
+            Machine::R(m) => m.get().map_or(GONE, Responder::state_name),
         }
     }
 }
@@ -266,6 +306,25 @@ fn wipe_effects(mut batch: Vec<PairEffect>) {
     batch.spare_capacity_mut().zeroize();
 }
 
+/// A check the platform arms before a pairing whose session may be saved
+/// only after something of its own is committed: a remote invitation's
+/// single use (internet-slice draft §11.1 "Single use", AI-drafted; S-M3 of
+/// the S0 exit review). AI-written, no human review.
+///
+/// The node asks an armed gate once, when its pairing run reaches the save
+/// of the new session (after key confirmation: R's Pending save after
+/// flight 3, I's Paired save after flight 4) and before the commit that
+/// saves it, then drops the gate. `true` lets the save go on. `false` is
+/// handled as a refused commit and writes nothing: on R the pairing fails
+/// with P-15 and sends no flight 4; on I the save fails and RESULT failed
+/// is sent. If the gate committed and the node's save then fails or the
+/// power is lost, no session is saved: the invitation is lost, never used
+/// twice.
+pub trait PairingSaveGate {
+    /// Asked once, with the peer of the session about to be saved.
+    fn before_save(&mut self, peer: &Fingerprint) -> bool;
+}
+
 /// The node's pairing-side state. RAM only, except the identity, which is
 /// loaded from the store at boot.
 pub(super) struct Wiring {
@@ -282,6 +341,9 @@ pub(super) struct Wiring {
     /// §12 framing is in force, every frame a tick releases for it also goes
     /// on the link (R7-C8, draft §7.8.5 "Over the open pairing link").
     link_peer: Option<Fingerprint>,
+    /// The gate armed for the next pairing save, if any (RAM only: a boot
+    /// disarms it).
+    save_gate: Option<Box<dyn PairingSaveGate>>,
 }
 
 impl Wiring {
@@ -295,20 +357,20 @@ impl Wiring {
             fast: FastReader::default(),
             hello: None,
             link_peer: None,
+            save_gate: None,
         }
     }
 }
 
-fn controller(msg: &ControllerMsg) -> Output {
-    Output::Controller(msg.encode())
-}
-
-fn result(r: PairResult) -> Output {
-    controller(&ControllerMsg::Result(r))
-}
-
-fn status(status: Status) -> Output {
-    Output::Status { peer: None, status }
+/// The outputs of a refusal: RESULT failed (when `result`), then `status`
+/// with no peer.
+fn refused(result: bool, status: Status) -> Outputs {
+    let mut outputs = Outputs::new();
+    if result {
+        outputs.controller(ControllerMsg::Result(PairResult::Failed).encode());
+    }
+    outputs.status(None, status);
+    outputs
 }
 
 impl<M: Medium, E: Entropy> Node<M, E> {
@@ -316,6 +378,14 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// phone's user chose to scan, I, or to display, R).
     pub fn set_pairing_role(&mut self, role: Role) {
         self.wiring.role = Some(role);
+    }
+
+    /// Arm (`Some`) or disarm (`None`) the [`PairingSaveGate`] for the next
+    /// session a pairing run saves on this node. It is asked once and then
+    /// dropped; a boot disarms it. A gate that is never asked (the pairing
+    /// failed before its save) stays armed until replaced or disarmed.
+    pub fn set_pairing_save_gate(&mut self, gate: Option<Box<dyn PairingSaveGate>>) {
+        self.wiring.save_gate = gate;
     }
 
     /// The installed certificate (§5), if any.
@@ -347,9 +417,9 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     pub fn key_report(&mut self) -> Result<Vec<Output>, CoreError> {
         match &self.wiring.identity {
             Held::Loaded(identity) => {
-                return Ok(alloc::vec![controller(&ControllerMsg::key_report(
-                    &identity.ek
-                ))])
+                let mut outputs = Outputs::new();
+                outputs.controller(ControllerMsg::key_report(&identity.ek).encode());
+                return Ok(outputs.into_vec());
             }
             Held::Unreadable => return Err(CoreError::Store(StoreError::Parse)),
             Held::None => {}
@@ -371,15 +441,21 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         self.store
             .commit_secret_settings(identity.encode(None), &mut self.rng)
             .map_err(CoreError::Store)?;
-        let out = controller(&ControllerMsg::key_report(&identity.ek));
+        let mut outputs = Outputs::new();
+        outputs.controller(ControllerMsg::key_report(&identity.ek).encode());
         self.wiring.identity = Held::Loaded(identity);
-        Ok(alloc::vec![out])
+        Ok(outputs.into_vec())
     }
 
     /// One controller message from this node's phone (§6.1). A message of
     /// unknown type, wrong length, wrong direction or undefined value is
     /// P-11: refused, and during a pairing it fails the pairing.
     pub fn on_controller(&mut self, bytes: &[u8]) -> Vec<Output> {
+        self.controller_msg(bytes).into_vec()
+    }
+
+    /// [`Node::on_controller`], its outputs still held.
+    fn controller_msg(&mut self, bytes: &[u8]) -> Outputs {
         let msg = match ControllerMsg::parse_from_phone(bytes) {
             Ok(msg) => msg,
             Err(_) => return self.bad_controller(),
@@ -403,25 +479,27 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// releases for that session also goes on the link as a §12 record, just
     /// before the same frame by carrier: one sealed frame, as the hello is
     /// (§6.4). Nothing changes while §6.2 framing is in force.
-    pub(super) fn mirror_on_link(&self, outputs: Vec<Output>) -> Vec<Output> {
+    pub(super) fn mirror_on_link(&self, outputs: &mut Outputs) {
         let Some(link_peer) = self.wiring.link_peer else {
-            return outputs;
+            return;
         };
         if self.wiring.framing != Framing::FastLink {
-            return outputs;
+            return;
         }
-        let mut mirrored = Vec::with_capacity(outputs.len());
-        for output in outputs {
-            if let Output::Carrier { peer, frame } = &output {
-                if *peer == link_peer {
-                    if let Ok(record) = fast_link_record(frame) {
-                        mirrored.push(Output::PairingLink(record));
-                    }
+        let mut at = 0;
+        while let Some(output) = outputs.get(at) {
+            let record = match output {
+                Output::Carrier { peer, frame } if *peer == link_peer => {
+                    fast_link_record(frame).ok()
                 }
+                _ => None,
+            };
+            if let Some(record) = record {
+                outputs.link_at(at, record);
+                at += 1;
             }
-            mirrored.push(output);
+            at += 1;
         }
-        mirrored
     }
 
     /// Bytes from the pairing link. While §6.2 framing is in force they go
@@ -429,7 +507,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// no instance exists; while §12 framing is in force each record is a §7
     /// frame received as from any carrier (§6.2 revision 6).
     pub fn on_pairing_link(&mut self, bytes: &[u8]) -> Vec<Output> {
-        let mut outputs = Vec::new();
+        let mut outputs = Outputs::new();
         let mut input = bytes;
         while !input.is_empty() {
             match self.wiring.framing {
@@ -450,29 +528,28 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 Framing::FastLink => {
                     let max = self.config.profile.max_frame;
                     if let Some(frame) = self.wiring.fast.next(&mut input, max) {
-                        outputs.extend(self.on_carrier(&frame));
+                        outputs.append(self.carried(&frame).0);
                     }
                 }
             }
         }
-        outputs
+        outputs.into_vec()
     }
 
-    fn bad_controller(&mut self) -> Vec<Output> {
+    fn bad_controller(&mut self) -> Outputs {
         if self.wiring.run.is_some() {
             return self.drive(PairEvent::BadController);
         }
-        alloc::vec![status(Status::Refused(FailureId::P11))]
+        refused(false, Status::Refused(FailureId::P11))
     }
 
     /// CERT_INSTALL (§5, P-13).
-    fn cert_install(&mut self, cert: Box<[u8; CERT_LEN]>) -> Vec<Output> {
-        let refused = alloc::vec![status(Status::Refused(FailureId::P13))];
+    fn cert_install(&mut self, cert: Box<[u8; CERT_LEN]>) -> Outputs {
         let Held::Loaded(identity) = &self.wiring.identity else {
-            return refused;
+            return refused(false, Status::Refused(FailureId::P13));
         };
         if cert::check_cert_install(&cert[..], &identity.ek).is_err() {
-            return refused;
+            return refused(false, Status::Refused(FailureId::P13));
         }
         let secret = identity.encode(Some(&cert));
         if self
@@ -480,12 +557,12 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             .commit_secret_settings(secret, &mut self.rng)
             .is_err()
         {
-            return alloc::vec![status(Status::StoreError)];
+            return refused(false, Status::StoreError);
         }
         if let Held::Loaded(identity) = &mut self.wiring.identity {
             identity.cert = Some(cert);
         }
-        Vec::new()
+        Outputs::new()
     }
 
     /// DELETE_SESSION (§6.1, §8; P-14 sends RESULT failed). §8 says the node
@@ -493,21 +570,20 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// it, so a deletion that succeeded sends nothing; the outputs
     /// `delete_session` returned (`Status::InboxDiscarded` for a held
     /// unmarked body, R7-C11 O-6) pass through.
-    fn delete_from_phone(&mut self, peer: &Fingerprint) -> Vec<Output> {
-        match self.delete_session(peer) {
+    fn delete_from_phone(&mut self, peer: &Fingerprint) -> Outputs {
+        match self.delete_row_of(peer) {
             Ok(outputs) => outputs,
-            Err(CoreError::Reject(FailureId::P14)) => alloc::vec![
-                result(PairResult::Failed),
-                status(Status::Refused(FailureId::P14)),
-            ],
-            Err(_) => alloc::vec![result(PairResult::Failed), status(Status::StoreError)],
+            Err(CoreError::Reject(FailureId::P14)) => {
+                refused(true, Status::Refused(FailureId::P14))
+            }
+            Err(_) => refused(true, Status::StoreError),
         }
     }
 
     /// PAIR_START: the START row of a running instance, or a fresh instance
     /// in Idle (§6.4). §6.2 framing is in force from here. A RESULT paired
     /// still owed is dropped (ruling of 2026-11-26, item 1).
-    fn pair_start(&mut self, start: PairStart) -> Vec<Output> {
+    fn pair_start(&mut self, start: PairStart) -> Outputs {
         self.drop_owed_results();
         self.wiring.framing = Framing::Flights;
         self.wiring.fast.reset();
@@ -519,10 +595,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             });
         }
         let Some(role) = self.wiring.role else {
-            return alloc::vec![
-                result(PairResult::Failed),
-                status(Status::Refused(FailureId::P11)),
-            ];
+            return refused(true, Status::Refused(FailureId::P11));
         };
         // A device that is not provisioned has no certificate to present:
         // P-01, as the machines report an unparsable own certificate.
@@ -530,22 +603,17 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             Held::Loaded(Identity {
                 cert: Some(cert), ..
             }) => cert.to_vec(),
-            _ => {
-                return alloc::vec![
-                    result(PairResult::Failed),
-                    status(Status::PairingFailed(FailureId::P01)),
-                ]
-            }
+            _ => return refused(true, Status::PairingFailed(FailureId::P01)),
         };
         let node_entropy = self.pairing_draw();
         self.wiring.reader.reset();
         self.wiring.hello = None;
         let machine = match role {
-            Role::I => Machine::I(Box::default()),
-            Role::R => Machine::R(Box::default()),
+            Role::I => Machine::I(Wiped::new()),
+            Role::R => Machine::R(Wiped::new()),
         };
         self.wiring.run = Some(Run { machine, own_cert });
-        let mut outputs = Vec::new();
+        let mut outputs = Outputs::new();
         self.step(
             PairEvent::Start {
                 start,
@@ -573,8 +641,8 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         Some(out)
     }
 
-    fn drive(&mut self, ev: PairEvent<'_>) -> Vec<Output> {
-        let mut outputs = Vec::new();
+    fn drive(&mut self, ev: PairEvent<'_>) -> Outputs {
+        let mut outputs = Outputs::new();
         if self.wiring.run.is_some() {
             self.step(ev, &mut outputs);
         }
@@ -584,7 +652,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// One event into the running instance, then its effects carried out in
     /// order. A Done or Failed instance is discarded afterwards; Done puts the
     /// §12 framing in force (§6.2 revision 6).
-    fn step(&mut self, ev: PairEvent<'_>, outputs: &mut Vec<Output>) {
+    fn step(&mut self, ev: PairEvent<'_>, outputs: &mut Outputs) {
         let effects = self.machine_event(ev);
         let saved = self.carry(effects, outputs);
         let Some(run) = self.wiring.run.as_ref() else {
@@ -626,7 +694,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// RESULT failed is sent instead. The effects a commit's answer returns
     /// follow those of `effects`, in order. Each batch's buffer is zeroed
     /// before it is given back ([`wipe_effects`]).
-    fn carry(&mut self, effects: Vec<PairEffect>, outputs: &mut Vec<Output>) -> bool {
+    fn carry(&mut self, effects: Vec<PairEffect>, outputs: &mut Outputs) -> bool {
         let mut batches: VecDeque<Vec<PairEffect>> = VecDeque::new();
         batches.push_back(effects);
         let mut saved = true;
@@ -660,14 +728,15 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         mut new: Option<Saved>,
         batches: &mut VecDeque<Vec<PairEffect>>,
         saved: &mut bool,
-        outputs: &mut Vec<Output>,
+        outputs: &mut Outputs,
     ) {
         match effect {
             PairEffect::SendFlight(mut flight) => {
-                outputs.push(Output::PairingLink(link_record(&flight)));
+                let record = link_record(&flight);
                 flight.zeroize();
+                outputs.link(record);
             }
-            PairEffect::ToPhone(msg) => outputs.push(controller(&msg)),
+            PairEffect::ToPhone(msg) => outputs.controller(msg.encode()),
             PairEffect::SavePending(_) => {
                 // P-15: commit before flight 4. A failed create destroys
                 // what it wrote of the session (§8); the machine then
@@ -683,7 +752,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             PairEffect::SavePaired(_) => {
                 if !self.save(new.take(), InstallStatus::Paired, outputs) {
                     *saved = false;
-                    outputs.push(result(PairResult::Failed));
+                    outputs.controller(ControllerMsg::Result(PairResult::Failed).encode());
                 }
             }
             // Done in the same global commit as the save (I: the store's
@@ -699,18 +768,21 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             PairEffect::SendHello => {
                 if let Some((peer, frame)) = self.wiring.hello.take() {
                     if let Ok(record) = fast_link_record(&frame) {
-                        outputs.push(Output::PairingLink(record));
+                        outputs.link(record);
                     }
-                    outputs.push(Output::Carrier { peer, frame });
+                    outputs.carrier(peer, frame);
                 }
             }
             PairEffect::Reject => {}
-            PairEffect::Fail(failure) => outputs.push(status(match failure {
-                PairFailure::Row(id) => Status::PairingFailed(id),
-                PairFailure::Cancelled | PairFailure::Restarted | PairFailure::Internal => {
-                    Status::PairingStopped
-                }
-            })),
+            PairEffect::Fail(failure) => outputs.status(
+                None,
+                match failure {
+                    PairFailure::Row(id) => Status::PairingFailed(id),
+                    PairFailure::Cancelled | PairFailure::Restarted | PairFailure::Internal => {
+                        Status::PairingStopped
+                    }
+                },
+            ),
         }
     }
 
@@ -726,7 +798,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         &mut self,
         new: Option<Saved>,
         status_as: InstallStatus,
-        outputs: &mut Vec<Output>,
+        outputs: &mut Outputs,
     ) -> bool {
         let Some(Saved {
             seed,
@@ -736,6 +808,13 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         else {
             return false;
         };
+        // The platform's gate (invitation single use), before any write.
+        if let Some(mut gate) = self.wiring.save_gate.take() {
+            if !gate.before_save(&peer) {
+                drop(seed);
+                return false;
+            }
+        }
         let old = self
             .row_of(&peer)
             .and_then(|index| u8::try_from(index).ok());
@@ -757,15 +836,13 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             (true, InstallStatus::Paired, Some(old)) => CreateAs::Replacing(old),
         };
         match self.install(seed, status_as, how) {
-            Ok(out) => {
+            Ok(mut out) => {
                 self.forget_owed_results(&peer);
                 self.wiring.link_peer = Some(peer);
-                for o in out {
-                    match o {
-                        Output::Carrier { peer, frame } => self.wiring.hello = Some((peer, frame)),
-                        other => outputs.push(other),
-                    }
+                for carrier in out.take_carriers() {
+                    self.wiring.hello = Some(carrier);
                 }
+                outputs.append(out);
                 true
             }
             Err(error) => {
@@ -776,10 +853,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                     CoreError::Reject(id) => Status::PairingFailed(id),
                     _ => Status::StoreError,
                 };
-                outputs.push(Output::Status {
-                    peer: Some(peer),
-                    status: shown,
-                });
+                outputs.shown(peer, shown);
                 false
             }
         }

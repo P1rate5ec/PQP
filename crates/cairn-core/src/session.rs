@@ -150,6 +150,10 @@ pub struct Session {
     /// M5-WIRE: when the last rekey chunk left (pacing, §12 `chunk_gap_ms`).
     /// RAM only.
     last_chunk_ms: Option<u64>,
+    /// Draft C1a §8 T13: the DUE periods already reported to the rekey
+    /// (`Event::Overdue`'s `seen`). RAM only: zero after a boot, so a
+    /// stall that outlasts a reboot is shown again.
+    stall_seen: u16,
 }
 
 /// What one session did with a frame whose trials the node shares.
@@ -167,6 +171,10 @@ pub(crate) struct Shared {
     /// R7-C11 H-01: the body was above the budget and is delivered as in
     /// v0.3; `true` the first time for this session.
     pub(crate) not_held_shown: bool,
+    /// Internet-slice draft §1.1: the content of an accepted mailbox control
+    /// message, which the node holds for `Node::take_controls`; never a
+    /// `Released::deliver`.
+    pub(crate) control: Option<Body>,
 }
 
 /// The counters of a new session (N13: only constructors and the decoder
@@ -210,6 +218,7 @@ impl Session {
             inbox: inbox::Inbox::default(),
             heal_requested: false,
             last_chunk_ms: None,
+            stall_seen: 0,
         };
         session.ensure_window();
         session
@@ -506,6 +515,7 @@ impl Session {
                 k06: false,
                 held: false,
                 not_held_shown: false,
+                control: None,
             });
         }
         if received.accepted {
@@ -516,6 +526,7 @@ impl Session {
             released.notices.push(Notice::PromoteToPaired);
         }
         released.deliver = received.body.map(Body::new);
+        let control = received.control.map(Body::new);
         // 1.7 receive step 12: the emission commit, after the receipt's.
         self.emit::<M, E>(store, received.owed, audit, &mut released);
         // M5-WIRE: the rekey ACK the receipt owes, in a commit of its own.
@@ -534,6 +545,7 @@ impl Session {
             k06: received.k06,
             held: received.held,
             not_held_shown: received.not_held_shown,
+            control,
         })
     }
 
