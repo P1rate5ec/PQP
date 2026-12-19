@@ -311,12 +311,24 @@ fn w3_a_refused_rekey_commit_leaves_ram_equal_to_the_store() {
         ((0, Idle, true, 0, true), (0, Idle, Idle, true)), // the RESYNC
         ((0, Idle, true, 1, true), (0, Idle, Idle, true)), // T1
         ((0, Idle, true, 2, true), (0, Idle, EkSending, true)), // T2 after T1
-        ((0, EkSending, true, 0, true), (0, EkSending, EkSending, true)),
-        ((1, EkReceived, true, 0, true), (1, EkReceived, EkReceived, true)), // T6
+        (
+            (0, EkSending, true, 0, true),
+            (0, EkSending, EkSending, true),
+        ),
+        (
+            (1, EkReceived, true, 0, true),
+            (1, EkReceived, EkReceived, true),
+        ), // T6
         ((1, AwaitEk, false, 0, true), (1, AwaitEk, AwaitEk, false)),
-        ((0, CtReceiving, false, 0, true), (0, CtReceiving, CtReceiving, false)),
+        (
+            (0, CtReceiving, false, 0, true),
+            (0, CtReceiving, CtReceiving, false),
+        ),
         // The second commit of a receipt in CtReceiving is the T4 ACK's.
-        ((0, CtReceiving, false, 1, false), (0, CtReceiving, AwaitEk, false)),
+        (
+            (0, CtReceiving, false, 1, false),
+            (0, CtReceiving, AwaitEk, false),
+        ),
     ];
     for (target, want) in cases {
         let hits = Run::epoch(target);

@@ -69,7 +69,10 @@ fn client(max_cells: u8) -> QueueClient {
 #[test]
 fn f1_cells_answer_len_is_the_fixed_part_and_the_cells() {
     let cell = wire::SEQ_LEN + usize::from(wire::MIN_CELL_LEN);
-    assert_eq!(wire::cells_answer_len(0, wire::MIN_CELL_LEN), wire::CELLS_FIXED_LEN);
+    assert_eq!(
+        wire::cells_answer_len(0, wire::MIN_CELL_LEN),
+        wire::CELLS_FIXED_LEN
+    );
     assert_eq!(
         wire::cells_answer_len(1, wire::MIN_CELL_LEN),
         wire::CELLS_FIXED_LEN + cell
@@ -93,7 +96,9 @@ fn f1_cells_answer_len_is_the_fixed_part_and_the_cells() {
 fn f1_the_client_bounds_a_fetch_by_its_queues_cell_len() {
     for max_cells in [1u8, 7, wire::MAX_PAGE] {
         let mut link = Bounds::default();
-        client(max_cells).poll(&mut link, &mut Serves).expect("poll");
+        client(max_cells)
+            .poll(&mut link, &mut Serves)
+            .expect("poll");
         assert_eq!(
             link.0,
             vec![(

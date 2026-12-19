@@ -67,7 +67,10 @@ fn assert_halt_stored(node: N, peer: u8, fail: Fail) {
         "mirrored for listing (Q-10)"
     );
     let (mut again, out) = boot(store.into_medium(), 9_000);
-    assert_eq!(statuses(&out), vec![(Some(fp(peer)), Status::RePairInPerson)]);
+    assert_eq!(
+        statuses(&out),
+        vec![(Some(fp(peer)), Status::RePairInPerson)]
+    );
     assert!(frames(&out).is_empty());
     assert!(again.tick(1).is_empty());
     assert_eq!(again.send(&fp(peer), b"no"), Err(CoreError::Halted));
@@ -173,6 +176,9 @@ fn w1_a_tick_that_halts_b03_at_encapsulation_is_shown_stored_and_mirrored() {
             break;
         }
     }
-    assert!(halted, "the halting tick shows re-pair in person: {shown:?}");
+    assert!(
+        halted,
+        "the halting tick shows re-pair in person: {shown:?}"
+    );
     assert_halt_stored(r, 1, Fail::B03);
 }

@@ -603,8 +603,7 @@ impl LinkState {
         }
         let body = read_body(stream, len)?;
         // Opened where it was read: no second copy of the answer (F-1).
-        let plaintext =
-            open_record_in_place(keys.r2c(), self.recv, body).ok_or(LinkError::L03)?;
+        let plaintext = open_record_in_place(keys.r2c(), self.recv, body).ok_or(LinkError::L03)?;
         self.recv += 1;
         Ok(plaintext)
     }

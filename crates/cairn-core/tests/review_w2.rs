@@ -24,7 +24,10 @@ const CHUNK: u8 = 0x03;
 const ACK: u8 = 0x04;
 
 fn rekey_frames(frames: &[Vec<u8>]) -> usize {
-    frames.iter().filter(|f| f[0] == CHUNK || f[0] == ACK).count()
+    frames
+        .iter()
+        .filter(|f| f[0] == CHUNK || f[0] == ACK)
+        .count()
 }
 
 fn rekey(node: &N, peer: u8) -> (Phase, u64) {
@@ -158,7 +161,10 @@ fn w2_no_ack_after_a_reboot_until_the_boot_statement_is_acknowledged() {
         let sent = carry(&mut i, &mut r, out.into_iter().map(|f| (1, f)).collect());
         acks += sent[0].iter().filter(|f| f[0] == ACK).count();
     }
-    assert!(acks > 0, "the stored CONF went out after the acknowledgement");
+    assert!(
+        acks > 0,
+        "the stored CONF went out after the acknowledgement"
+    );
     assert_eq!(rekey(&r, 1), (Phase::Idle, 2), "R confirmed epoch 1");
 }
 
@@ -192,15 +198,8 @@ fn edited(node: N, start: u128, edit: impl FnOnce(&mut SessionState)) -> (N, Vec
 fn w2_no_chunk_while_the_send_gate_is_closed() {
     let (i, r) = pair();
     let (mut i, out) = edited(i, 900, |state| {
-        state.hot.send = SendChain::restored(
-            0,
-            240,
-            0,
-            Vec::new(),
-            SecretBytes::new([9; 32]),
-            false,
-            240,
-        );
+        state.hot.send =
+            SendChain::restored(0, 240, 0, Vec::new(), SecretBytes::new([9; 32]), false, 240);
         state.hot.send_resync.acked = 0;
     });
     assert!(row(&i, fp(2)).capped());
