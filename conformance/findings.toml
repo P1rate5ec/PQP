@@ -783,19 +783,21 @@ tests = [
 id = "F-5"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
+status = "fixed"
 kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+check = "by inspection: hkdf_extract_sha256 wipes the PRK in its own frame (crates/cairn-primitives/src/kdf.rs); a stack value cannot be observed without unsafe code"
 
 [[finding]]
 id = "F-6"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_check_shake_zeroize.py", fn = "test_off_fails" },
+  { file = "scripts/tests/test_check_shake_zeroize.py", fn = "test_on_passes" },
+]
+note = "scripts/check_shake_zeroize.py runs in make verify"
 
 [[finding]]
 id = "F-7"

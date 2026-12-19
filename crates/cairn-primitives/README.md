@@ -122,7 +122,8 @@ seed and the X25519 scalar, plain stack arrays that `x-wing` does not wipe and C
 cannot reach), and temporary arrays built for encapsulation randomness are not
 guaranteed to be wiped. The SHAKE256 state itself is wiped on drop only because
 `ml-dsa`'s `zeroize` feature switches on `shake/zeroize` for the whole build (feature
-unification: `x-wing` does not ask for it); removing `ml-dsa` would lose it. Zeroization is best-effort against
+unification: `x-wing` does not ask for it); removing `ml-dsa` would lose it, and `make verify` then fails
+(`scripts/check_shake_zeroize.py`, fix-round review F-6). Zeroization is best-effort against
 memory disclosure after the fact; it is not a defence against a live attacker on
 the device.
 
