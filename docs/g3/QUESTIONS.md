@@ -1,5 +1,13 @@
 # The open questions
 
+> **Update 2026-12-19 (AI-written, no human review).** None of these
+> questions has a human answer. The "LLM council" of AI sessions gave AI
+> rulings on questions 1 to 8 on 2026-11-30
+> (`stages/00_design/output/council_2026-11-30.md`); among them, C1a was
+> adopted as M5 (question 5). They are rulings reversible by the owner,
+> not a cryptographer's review. The gate is now G3-AI (an AI review,
+> owner's rule of 2026-12-02), which has not run.
+
 Restated from the repository README on 2026-11-24, with the pointers a
 reviewer needs; questions 5 to 8 added on 2026-11-25 to match
 [the review packet](../review-packet.md), section 8, which is the

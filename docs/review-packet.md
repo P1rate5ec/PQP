@@ -1,5 +1,7 @@
 # Review packet for an outside cryptographer
 
+> **Update 2026-12-19 (AI-written, no human review).** This page is dated 2026-11-25 and is not refreshed below this note. Since then: the AI "LLM council" gave AI rulings on questions 1 to 8 (2026-11-30, `stages/00_design/output/council_2026-11-30.md`; C1a adopted as M5), and the owner replaced gate G3 by G3-AI, an AI review (2026-12-02), which has not run. No human cryptographer has reviewed the project. The dated state is in [docs/g3/STATUS_SNAPSHOT.md](g3/STATUS_SNAPSHOT.md); the live state is the README status table.
+
 Written 2026-11-24, updated 2026-11-25 on the integration branch `P=QP`. Design only, no code walkthrough. Cairn is research code, written largely by AI sessions under one person's direction; no human cryptographer has looked at any of it. Every "checked" below means checked by another AI session. Please assume the authors share blind spots.
 
 What would help most is finding what is wrong. Short answers are welcome. How to send them: [CONTRIBUTING.md](../CONTRIBUTING.md). Questions 1 to 6 (section 8) are about the radio core and matter most; questions 7 and 8 are about the planned extension to the internet, which is not specified or built.

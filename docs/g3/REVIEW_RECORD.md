@@ -20,7 +20,24 @@ no audit. Dates are 2026.
 | 11-23 | Store fixes (new M1) | Merged (PR 17/22); **no fresh review verdict on the fixes is recorded** — an honest gap | status page |
 | 11-23 | F0 foundation (PR 28): oracle frozen, then two re-freezes after a non-implementer's Stage E review; six units added, one extended; findings fixed; 47/47 conformance units green | On `main`; record in the re-freeze commit `7bd81dc` and `stages/02_build/loop/f0/progress.md` | same |
 | 11-24 | M3 resync + M4a pure ratchet (PR 32) | Stage E review in progress; verdict due 2026-11-24 | this package is updated when it lands |
-| — | M4b (ratchet wired to the session), M5a/M5b (Braid oracle + build), S7b (wallet adapters, PR 34 green) | Not yet reviewed | — |
+| 11-25 | M3 and M4a rebuild; M4b | PASS WITH FIXES, test-only, each | `stages/03_verify/output/rebuild_m3_review.md`, `rebuild_m4b_review.md` |
+| 11-26 | M7 slice (node on the classical ratchet) | PASS WITH FIXES: 0 high, 2 medium, 4 low | `stages/03_verify/output/m7_slice_review.md` |
+| 11-30 | LLM council on questions 1 to 8 and M5 (AI rulings, **not a review**) | C1a adopted as M5 | `stages/00_design/output/council_2026-11-30.md` |
+| 11-30 | Stage 0 exit candidate, whole branch | PASS WITH FIXES | `stages/03_verify/output/2026-11-30-stage0-exit-review.md` |
+| 12-02 | M5-WIRE (C1a wired into the node), delta | APPROVED WITH FIXES, none blocking | `stages/03_verify/output/2026-12-02-m5wire-review.md` |
+| 12-02 | Internet base (link handshake, loopback TCP), and its fix round | PASS WITH FIXES; APPROVED WITH FIXES, none blocking | `stages/03_verify/output/2026-12-02-s1-net-review.md`, `2026-12-02-s1-netfix-review.md` |
+| 12-11 | Mutation testing and fuzzing of the decision paths (a test run, not a review) | report | `stages/03_verify/output/2026-12-11-mutants.md` |
+| — | G3-AI (owner's rule of 2026-12-02) | **Not run** | — |
+| — | Any human cryptographer review; audit (G5) | **Never done** | — |
+
+Rows above "11-25" are as written on 2026-11-24; the row "11-24 ... in
+progress" is closed by the 11-25 row. Rows from 11-25 on were added on
+2026-12-19 from the review files named (AI-written, no human review); the
+full list of reviews is in the README status table.
+
+| Date | Object | Verdict | Record |
+|---|---|---|---|
+| — | M4b (ratchet wired to the session), M5a/M5b (Braid oracle + build), S7b (wallet adapters, PR 34 green) | As of 2026-11-24: not yet reviewed (M4b since reviewed, above; M5 replaced by C1a; S7b still parked) | — |
 
 What the mutation numbers mean: "7 of 25 mutations passed" means seven
 deliberate source edits of the reviewed code were not caught by any
