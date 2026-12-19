@@ -524,11 +524,14 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                     }
                 }
             }
+            // W-1: a rekey row driven by this poll halted the session (B-03,
+            // B-05). Shown and mirrored as a halt by a frame is.
+            Err(CoreError::HaltedBy(_)) => self.report_halt(index, peer, outputs),
             Err(_) => {}
         }
     }
 
-    /// A session this frame halted (§10.3, R7-26): shown, and mirrored into
+    /// A session this frame or this poll halted (§10.3, R7-26): shown, and mirrored into
     /// the table (Q-10).
     fn report_halt(&mut self, index: usize, peer: Fingerprint, outputs: &mut Outputs) {
         if !self.session(index).is_some_and(|session| session.halted()) {

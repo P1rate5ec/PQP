@@ -111,20 +111,24 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   still be opened by the cell layer, but the core answers `NoTag` (its tag is no
   longer held), so the message cannot be recovered from it. The specification allows this (v0.3 §7.4). A
   persistent inbox is being designed to close it; it is not built.
-- **The link is not reviewed.** The `*_linked` functions open it; the older
-  `create_queue`, `poll` and `put`, and `QueueClient` itself, still take any
-  `Transport`, and a caller that hands them one that is not a link sends
-  `recv_cap` and `send_cap` in the clear. The link's claims (the relay
+- **The link is not reviewed.** The `*_linked` functions open it. The older
+  `create_queue`, `poll` and `put` take any `Transport` and exist only with
+  the `test-hooks` feature (fix-round review F-7), never in a node image;
+  `QueueClient` itself still takes any `Transport`, and a caller that hands it
+  one that is not a link sends `recv_cap` and `send_cap` in the clear. The link's claims (the relay
   authenticated by `confirm_r`, design note question C1) are by design and have
   had no cryptographer's review. No network transport is in this crate. "Show
   once per relay" (L-01) and the idle close of draft 5.4 are the caller's.
 - **Wiping is best effort** (cross-family reviews, Kimi 1 and Grok 3): what
   Cairn holds is wiped when dropped, and the SHA-256, SHA3-256, SHAKE256 and
-  HMAC states are wiped by their libraries; stack copies, the library's own
-  HKDF PRK copy and X-Wing's internal key-expansion arrays are not.
-- **The AEAD open allocates** its plaintext; in `no_std` with `alloc` a failed
-  allocation there aborts (R9), unlike the read of a record's body (N-2).
-  Bounded by the record limit; deferred (`cairn-relay` README, "Harden later").
+  HMAC states are wiped by their libraries; the PRK HKDF's Extract returns is
+  wiped by `cairn-primitives` (F-5); stack copies and X-Wing's internal key-expansion arrays are not.
+- **The client opens a record in place** (fix-round review F-1): the body is
+  read with `try_reserve` (N-2) and `aead::open_in_place` decrypts it in that
+  same allocation, so no second copy is made. A FETCH answer is bounded by the
+  queue's own `cell_len` (`Transport::exchange_within`,
+  `wire::cells_answer_len`), not by the largest `cell_len`. A `Transport` that
+  does not override `exchange_within` ignores the bound.
 - **Control messages are not sent through the session**: `send_control`, type
   0x02 and feature bit 0 (draft 1.1, 1.2) are not in the core, so the layer
   builds and accepts control messages but the caller carries them. No resend

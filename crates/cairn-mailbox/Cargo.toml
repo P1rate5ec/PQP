@@ -15,5 +15,7 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [features]
 # Test hooks for the S1-U4 oracle (conformance/tests/s1-u4.rs): move the link's
-# record counters forward. Never enabled in a node image.
+# record counters forward; and the layer's plain `create_queue`, `poll` and
+# `put`, which take any transport and so bypass Q-11 (fix-round review F-7).
+# Never enabled in a node image.
 test-hooks = []

@@ -44,6 +44,7 @@ verify:
 	cargo clippy -p cairn-core --all-targets --features pairing --locked -- -D warnings
 	cargo clippy -p cairn-core --all-targets --features pairing,test-hooks --locked -- -D warnings
 	python3.11 scripts/check_baremetal_graph.py
+	python3.11 scripts/check_shake_zeroize.py
 	python3.11 scripts/check_entropy_sites.py
 	python3.11 scripts/r7_budget.py docs/spec/cairn-wire-v0.3.md
 	python3.11 scripts/run_py_tests.py

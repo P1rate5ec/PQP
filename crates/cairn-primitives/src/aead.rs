@@ -2,10 +2,11 @@
 
 use crate::{PrimError, SecretBytes};
 use aes_gcm_siv::{
-    aead::{Aead, KeyInit, Payload},
+    aead::{Aead, AeadInOut, KeyInit, Payload},
     Aes256GcmSiv, Key, Nonce,
 };
 use alloc::vec::Vec;
+use zeroize::Zeroize;
 
 /// Key length in bytes.
 pub const KEY_LEN: usize = 32;
@@ -66,6 +67,34 @@ pub fn open(
     cipher(key)
         .decrypt(&Nonce::from(*nonce), Payload { msg: sealed, aad })
         .map_err(|_| PrimError::AuthenticationFailed)
+}
+
+/// As [`open`], inside the caller's buffer: `sealed` (`ciphertext || tag`)
+/// becomes the plaintext in the same allocation, so opening makes no second
+/// copy of the message (fix-round review F-1: [`open`] allocates the
+/// plaintext, and that allocation cannot fail gracefully).
+///
+/// # Errors
+/// As [`open`]. On any error `sealed` is wiped and left empty: no plaintext
+/// and no part of one is released.
+pub fn open_in_place(
+    key: &SecretBytes<32>,
+    nonce: &[u8; 12],
+    aad: &[u8],
+    sealed: &mut Vec<u8>,
+) -> Result<(), PrimError> {
+    let result = if sealed.len() < TAG_LEN {
+        Err(PrimError::InvalidLength)
+    } else {
+        cipher(key)
+            .decrypt_in_place(&Nonce::from(*nonce), aad, sealed)
+            .map_err(|_| PrimError::AuthenticationFailed)
+    };
+    if result.is_err() {
+        sealed.zeroize();
+        sealed.clear();
+    }
+    result
 }
 
 #[cfg(test)]

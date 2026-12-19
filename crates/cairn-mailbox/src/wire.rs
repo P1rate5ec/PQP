@@ -67,6 +67,14 @@ pub const MAX_PAGE: u8 = 16;
 pub const FIRST_SEQ: u64 = 1;
 /// CELLS without its cells (draft 4.4: "10 + count x (8 + cell_len)").
 pub const CELLS_FIXED_LEN: usize = 10;
+
+/// The longest CELLS answer to a FETCH of `max_cells` (at most [`MAX_PAGE`])
+/// from a queue of `cell_len`: the fixed part and that many `seq || cell`.
+#[must_use]
+pub fn cells_answer_len(max_cells: u8, cell_len: u16) -> usize {
+    let cells = usize::from(max_cells.min(MAX_PAGE));
+    CELLS_FIXED_LEN + cells * (SEQ_LEN + usize::from(cell_len))
+}
 /// CREATED in all (draft 4.4: "49").
 pub const CREATED_LEN: usize = 49;
 

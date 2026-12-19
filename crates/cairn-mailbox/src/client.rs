@@ -174,7 +174,9 @@ impl QueueClient {
             after_seq,
             self.max_cells,
         );
-        let answer = link.exchange(&request);
+        // F-1: the answer is at most a page of this queue's own cells.
+        let bound = wire::cells_answer_len(self.max_cells, self.queue.shape.cell_len);
+        let answer = link.exchange_within(&request, bound);
         request.zeroize();
         let answer = answer?;
         let Ok(Response::Cells {

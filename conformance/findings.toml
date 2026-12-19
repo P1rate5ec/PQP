@@ -525,28 +525,37 @@ check = "wording only: the mailbox README names the caller's promises (decisions
 id = "W-1"
 source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "review of 2026-12-02; no fix found"
+status = "fixed"
+kind = "test"
+fix = "23727ca"
+tests = [
+  { file = "crates/cairn-core/tests/review_w1.rs", fn = "w1_a_tick_that_halts_b05_at_due_is_shown_stored_and_mirrored" },
+  { file = "crates/cairn-core/tests/review_w1.rs", fn = "w1_a_tick_that_halts_b03_at_encapsulation_is_shown_stored_and_mirrored" },
+]
 
 [[finding]]
 id = "W-2"
 source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "test gap; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_w2.rs", fn = "w2_no_chunk_after_a_reboot_until_the_boot_statement_is_acknowledged" },
+  { file = "crates/cairn-core/tests/review_w2.rs", fn = "w2_no_ack_after_a_reboot_until_the_boot_statement_is_acknowledged" },
+  { file = "crates/cairn-core/tests/review_w2.rs", fn = "w2_no_chunk_while_the_send_gate_is_closed" },
+]
 
 [[finding]]
 id = "W-3"
 source = "stages/03_verify/output/2026-12-02-m5wire-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "test gap; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-core/tests/review_w3.rs", fn = "w3_a_refused_rekey_commit_leaves_ram_equal_to_the_store" },
+  { file = "crates/cairn-core/tests/review_w3.rs", fn = "w3_a_b02_halt_by_a_frame_stores_the_halted_rekey_record" },
+  { file = "crates/cairn-core/tests/review_w3.rs", fn = "w3_a_b04_halt_by_a_frame_stores_the_halted_rekey_record" },
+]
 
 [[finding]]
 id = "W-4"
@@ -679,10 +688,13 @@ tests = [
 id = "N-7"
 source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "loopback limits; not in the fix table"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "n7_connections_above_the_cap_are_closed" },
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "n7_a_started_message_that_trickles_is_closed_at_the_frame_deadline" },
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f2_a_live_link_is_not_served_after_stop" },
+]
 
 [[finding]]
 id = "N-8"
@@ -706,10 +718,15 @@ check = "fixed by inspection (wrapping_add in the demo binary); no test, demo on
 id = "N-10"
 source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "test gaps; not in the fix table"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "l20_seal_record_accepts_the_limit_and_refuses_one_byte_more" },
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "s09_a_closed_live_link_server_holds_no_keys" },
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "t07_a_crashed_relay_closes_the_connection_with_no_answer" },
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "t05_timeouts_and_default_limits_are_pinned" },
+]
+note = "T08 (Interrupted) cannot be injected through a TcpStream: left"
 
 [[finding]]
 id = "N-11"
@@ -724,73 +741,91 @@ note = "a note for the draft"
 id = "F-1"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "medium"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "medium; READMEs disclose the AEAD half as harden later; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "conformance/tests/s1u4_fix.rs", fn = "f1_client_refuses_a_fetch_header_above_the_queues_own_bound" },
+  { file = "crates/cairn-mailbox/tests/review_f1.rs", fn = "f1_the_client_bounds_a_fetch_by_its_queues_cell_len" },
+  { file = "crates/cairn-mailbox/tests/review_f1.rs", fn = "f1_a_record_is_opened_in_the_buffer_it_was_read_into" },
+  { file = "crates/cairn-primitives/tests/review_f1_aead.rs", fn = "f1_open_in_place_releases_nothing_on_failure" },
+]
+note = "client side; the relay (host only) still opens with an allocating copy (cairn-relay README, Harden later)"
 
 [[finding]]
 id = "F-2"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f2_a_live_link_is_not_served_after_stop" },
+]
 
 [[finding]]
 id = "F-3"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f4_end_batch_leaves_no_idle_link_and_the_next_batch_opens_a_new_one" },
+  { file = "crates/cairn-accept/tests/internet_tcp.rs", fn = "the_tcp_cell_has_no_violation_and_matches_the_in_process_cell" },
+]
+note = "the harness ends a batch after each CREATE, put and poll cycle (Transport::end_batch)"
 
 [[finding]]
 id = "F-4"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f4_end_batch_leaves_no_idle_link_and_the_next_batch_opens_a_new_one" },
+  { file = "crates/cairn-relay/tests/review_fix_net.rs", fn = "f4_end_batch_on_a_transport_with_no_link_does_nothing" },
+]
 
 [[finding]]
 id = "F-5"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
+status = "fixed"
 kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+check = "by inspection: hkdf_extract_sha256 wipes the PRK in its own frame (crates/cairn-primitives/src/kdf.rs); a stack value cannot be observed without unsafe code"
 
 [[finding]]
 id = "F-6"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "scripts/tests/test_check_shake_zeroize.py", fn = "test_off_fails" },
+  { file = "scripts/tests/test_check_shake_zeroize.py", fn = "test_on_passes" },
+]
+note = "scripts/check_shake_zeroize.py runs in make verify"
 
 [[finding]]
 id = "F-7"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
+status = "fixed"
 kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+check = "compile-time: Mailbox::create_queue, poll and put (the plain, unlinked API) are behind cfg(feature = \"test-hooks\"); the bare-metal build line of make verify builds cairn-mailbox without them"
 
 [[finding]]
 id = "F-8"
 source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "low; listed as left by the S1-NET fix review; no fix found"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "s06_the_relay_takes_two_draws_per_hello_and_none_for_key" },
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "l09_open_relay_link_with_no_pin_dials_nothing" },
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "y02_a_configured_pin_other_than_the_stored_one_is_config" },
+  { file = "crates/cairn-relay/tests/review_f8.rs", fn = "t04_tcp_transport_refuses_a_lying_header_without_reading_the_body" },
+  { file = "conformance/tests/s1u4_fix.rs", fn = "f1_client_refuses_a_fetch_header_above_the_queues_own_bound" },
+]
+note = "L06 (try_reserve) needs a failing allocator: left; T05 (timeout value) not pinned: left"
 
 [[finding]]
 id = "Grok 3"

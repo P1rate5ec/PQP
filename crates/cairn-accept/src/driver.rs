@@ -11,7 +11,7 @@ use cairn_core::controller::{ControllerMsg, PairResult};
 use cairn_core::frame::FrameType;
 use cairn_core::node::{Disposition, Node, NodeConfig, Output, Status};
 use cairn_core::{Audit, AuditEvent, CapsFailure, CoreError, Fingerprint, Role, MESHTASTIC};
-use cairn_mailbox::{ClientError, CoreSink};
+use cairn_mailbox::{ClientError, CoreSink, Transport};
 use cairn_primitives::{Entropy, PrimError};
 use cairn_sim::phone::Phone;
 use cairn_sim::{Channel, ChannelConfig, LossModel};
@@ -1184,7 +1184,9 @@ impl Driver {
                     recv_cap: parts.recv_cap,
                     cell_len: parts.cell_len,
                 };
-                parts.client.poll(&mut link, &mut sink)
+                let result = parts.client.poll(&mut link, &mut sink);
+                link.end_batch();
+                result
             }
             Some(_) | None => {
                 let mut link = ChaosLink {
@@ -1192,7 +1194,10 @@ impl Driver {
                     state: parts.chaos,
                     cell_len: parts.cell_len,
                 };
-                parts.client.poll(&mut link, &mut sink)
+                // A poll cycle is one batch (draft 5.4; F-3, F-4).
+                let result = parts.client.poll(&mut link, &mut sink);
+                link.end_batch();
+                result
             }
         };
         let mut progress = false;
