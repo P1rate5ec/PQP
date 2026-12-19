@@ -7,41 +7,21 @@ use alloc::vec::Vec;
 use cairn_primitives::Entropy;
 use cairn_store::{Medium, MAX_SESSIONS};
 
-use super::{InboxId, Node, Output, Status};
+use super::{InboxId, Node, Outputs, Status};
 use crate::error::{CoreError, FailureId};
-use crate::session::{scrub_stack, Session};
+use crate::session::Session;
 use crate::Fingerprint;
 
 /// Push `Output::Received` for the body `session` holds, if any (draft
-/// §8.6.3 items 2 and 3). The platform's copy of the content is made in a
-/// vector of exact size; the value is built over stack just wiped, so the
-/// unused bytes of the output carry nothing an earlier call left there.
-pub(super) fn push_held(outputs: &mut Vec<Output>, at: usize, session: &Session) {
+/// §8.6.3 items 2 and 3), at `at`. The platform's copy of the content is made
+/// in a vector of exact size; [`Outputs`] builds the value over wiped stack.
+pub(super) fn push_held(outputs: &mut Outputs, at: usize, session: &Session) {
     let Some((id, content)) = session.held_release() else {
         return;
     };
     let mut body = Vec::with_capacity(content.len());
     body.extend_from_slice(content);
-    let peer = session.peer();
-    scrub_stack();
-    insert_built(outputs, at.min(outputs.len()), peer, InboxId(id), body);
-}
-
-#[inline(never)]
-fn insert_built(
-    outputs: &mut Vec<Output>,
-    at: usize,
-    peer: Fingerprint,
-    id: InboxId,
-    body: Vec<u8>,
-) {
-    outputs.insert(at, Output::Received { peer, id, body });
-}
-
-/// Push a status output of the inbox's rows over wiped stack (HSR-1), by the
-/// one helper every status output of the node uses.
-pub(super) fn push_status(outputs: &mut Vec<Output>, peer: Fingerprint, status: Status) {
-    super::rows::push_shown(outputs, Some(peer), status);
+    outputs.received_at(at, session.peer(), InboxId(id), body);
 }
 
 /// Proof that the owed-discard list had room for one more entry (R7-C11 O-6,
@@ -93,16 +73,12 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// Output, and forget, every owed `Status::InboxDiscarded` for `peer`, or
     /// for every peer when `None`, in the order owed: each entry once, over
     /// wiped stack. Needs no store, so a stopped store still shows them.
-    pub(super) fn show_owed_discards(
-        &mut self,
-        peer: Option<Fingerprint>,
-        outputs: &mut Vec<Output>,
-    ) {
+    pub(super) fn show_owed_discards(&mut self, peer: Option<Fingerprint>, outputs: &mut Outputs) {
         self.owed_discards.retain(|owed| {
             if peer.is_some_and(|peer| peer != *owed) {
                 return true;
             }
-            push_status(outputs, *owed, Status::InboxDiscarded);
+            outputs.shown(*owed, Status::InboxDiscarded);
             false
         });
     }
@@ -114,7 +90,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// body waits for the reboot. A removal refused without stopping the
     /// store (H-02) is retried at the next tick and shown once; one that
     /// stops the store is shown as any failed commit (H-03).
-    pub(super) fn remove_marked(&mut self, outputs: &mut Vec<Output>) {
+    pub(super) fn remove_marked(&mut self, outputs: &mut Outputs) {
         for index in 0..MAX_SESSIONS {
             let Some(row) = self.rows.get_mut(index) else {
                 continue;
@@ -130,11 +106,11 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             match result {
                 Ok(()) => row.removal_refusal_shown = false,
                 Err(CoreError::Reject(FailureId::M08)) => {
-                    push_status(outputs, peer, Status::StoreError);
+                    outputs.shown(peer, Status::StoreError);
                 }
                 Err(CoreError::Store(_)) if self.store.poisoned().is_none() => {
                     if !core::mem::replace(&mut row.removal_refusal_shown, true) {
-                        push_status(outputs, peer, Status::StoreError);
+                        outputs.shown(peer, Status::StoreError);
                     }
                 }
                 Err(_) => {}

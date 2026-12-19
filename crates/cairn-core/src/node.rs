@@ -38,10 +38,12 @@ use crate::error::{CoreError, FailureId};
 use crate::profile::Profile;
 use crate::session::{Diagnostics, Session, SessionView};
 use crate::Fingerprint;
+use outputs::Outputs;
 use rows::{Held, Row};
 
 mod carrier;
 mod inbox;
+mod outputs;
 mod rows;
 #[cfg(feature = "pairing")]
 mod wiring;
@@ -360,9 +362,9 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         }
         let mut rng = CheckedEntropy::new(entropy);
         let rng_ok = startup_test(&mut rng, config.rng_startup_test);
-        let mut outputs = Vec::new();
+        let mut outputs = Outputs::new();
         if !rng_ok {
-            rows::push_shown(&mut outputs, None, Status::RngError);
+            outputs.status(None, Status::RngError);
         }
         let store = match Store::boot_keeping(medium, &mut rng) {
             Ok((store, _report)) => store,
@@ -398,7 +400,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         };
         node.load_rows(&mut outputs);
         node.release_next_held(&mut outputs);
-        Ok((node, outputs))
+        Ok((node, outputs.into_vec()))
     }
 
     /// Every row of the table with the status the node runs it under, and the

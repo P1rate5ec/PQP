@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use cairn_primitives::{CheckedEntropy, Entropy};
 use cairn_store::{Medium, SessionStatus, StoreError, MAX_SESSIONS};
 
-use super::{inbox, InstallStatus, Node, Output, Status};
+use super::{inbox, InstallStatus, Node, Output, Outputs, Status};
 use crate::error::{CoreError, FailureId};
 use crate::session::{scrub_stack, CreateAs, CreateHow, FullSeed, Notice, Session};
 use crate::{Fingerprint, Role};
@@ -45,78 +45,10 @@ pub(super) struct Held {
     pub(super) frame: Vec<u8>,
 }
 
-/// The status output for `peer`.
-pub(super) fn shown(peer: Fingerprint, status: Status) -> Output {
-    Output::Status {
-        peer: Some(peer),
-        status,
-    }
-}
-
-/// Push a status output built over wiped stack (finding HSR-1). An
-/// `Output::Status` writes 36 of the 64 bytes of an `Output` on a 64-bit host,
-/// and moving it into the vector copies the other bytes from the slot it was
-/// built in: at boot, what the previous row's load or earlier calls left there,
-/// which the caller frees unwiped. [`scrub_stack`] and [`push_built`] are
-/// called from one frame, so the value is built in bytes just wiped. Cost: one
-/// stack wipe per status output.
-pub(super) fn push_shown(outputs: &mut Vec<Output>, peer: Option<Fingerprint>, status: Status) {
-    scrub_stack();
-    push_built(outputs, peer, status);
-}
-
-#[inline(never)]
-fn push_built(outputs: &mut Vec<Output>, peer: Option<Fingerprint>, status: Status) {
-    outputs.push(Output::Status { peer, status });
-}
-
-/// Push an `Output::PairingLink` over wiped stack (HSR-1, the wiring arms).
-/// The record is moved in as a `Vec`, and the `Output` is built only inside
-/// [`push_link_built`], so the bytes of its slot that the variant does not
-/// write come from stack just wiped. Reproduced on x86_64 Linux by
-/// `wiring_outputs_keep_no_stale_stack_at_any_offset` (CI of 2026-12-03).
-#[cfg(feature = "pairing")]
-pub(super) fn push_link(outputs: &mut Vec<Output>, record: Vec<u8>) {
-    scrub_stack();
-    push_link_built(outputs, record);
-}
-
-#[cfg(feature = "pairing")]
-#[inline(never)]
-fn push_link_built(outputs: &mut Vec<Output>, record: Vec<u8>) {
-    outputs.push(Output::PairingLink(record));
-}
-
-/// Push an `Output::Controller` over wiped stack (HSR-1), as [`push_link`].
-#[cfg(feature = "pairing")]
-pub(super) fn push_controller(outputs: &mut Vec<Output>, msg: Vec<u8>) {
-    scrub_stack();
-    push_controller_built(outputs, msg);
-}
-
-#[cfg(feature = "pairing")]
-#[inline(never)]
-fn push_controller_built(outputs: &mut Vec<Output>, msg: Vec<u8>) {
-    outputs.push(Output::Controller(msg));
-}
-
-/// Push an `Output::Carrier` over wiped stack (HSR-1), as [`push_link`].
-#[cfg(feature = "pairing")]
-pub(super) fn push_carrier(outputs: &mut Vec<Output>, peer: Fingerprint, frame: Vec<u8>) {
-    scrub_stack();
-    push_carrier_built(outputs, peer, frame);
-}
-
-#[cfg(feature = "pairing")]
-#[inline(never)]
-fn push_carrier_built(outputs: &mut Vec<Output>, peer: Fingerprint, frame: Vec<u8>) {
-    outputs.push(Output::Carrier { peer, frame });
-}
-
 impl<M: Medium, E: Entropy> Node<M, E> {
     /// Load every listed session (§8 boot). A row that does not load stops
     /// alone (R7-22) and nothing of it is written or destroyed.
-    pub(super) fn load_rows(&mut self, outputs: &mut Vec<Output>) {
+    pub(super) fn load_rows(&mut self, outputs: &mut Outputs) {
         // R7-C11 (draft §8.6.3 item 3): where each loaded session's outputs
         // begin, so its held body is released before any other output for
         // it, once every commit of this boot returned.
@@ -145,10 +77,10 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                     session.set_inbox_budget(self.inbox_budget());
                     releases.push((index, outputs.len()));
                     if let Some(row) = session.take_caps_shown() {
-                        push_shown(outputs, Some(peer), Status::Capability(row));
+                        outputs.shown(peer, Status::Capability(row));
                     }
                     if session.status() == SessionStatus::Pending {
-                        push_shown(outputs, Some(peer), Status::Pending);
+                        outputs.shown(peer, Status::Pending);
                     }
                     if let Some(row) = self.rows.get_mut(index) {
                         row.session = Some(session);
@@ -157,9 +89,9 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                         match notice {
                             // Q-10: the halt in the hot record is the truth.
                             Notice::HaltedAtLoad => {
-                                push_shown(outputs, Some(peer), Status::RePairInPerson);
+                                outputs.shown(peer, Status::RePairInPerson);
                                 if self.mirror(index).is_err() {
-                                    push_shown(outputs, Some(peer), Status::StoreError);
+                                    outputs.shown(peer, Status::StoreError);
                                 }
                             }
                             other => self.show(peer, other, outputs),
@@ -175,14 +107,14 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 // M-08: the boot RESYNC's commit failed. S-04 and read errors
                 // (R7-22): out of service for this boot.
                 Err(CoreError::Reject(FailureId::M08)) => {
-                    push_shown(outputs, Some(peer), Status::StoreError);
+                    outputs.shown(peer, Status::StoreError);
                 }
                 // S-01, S-02: the records do not load or do not parse, name
                 // another peer, or hold no ratchet.
                 Err(
                     CoreError::Store(StoreError::Lost | StoreError::Parse) | CoreError::Reject(_),
                 ) => self.refuse_row(index, peer, outputs),
-                Err(_) => push_shown(outputs, Some(peer), Status::StoreError),
+                Err(_) => outputs.shown(peer, Status::StoreError),
             }
         }
         // In reverse, so that each insertion leaves the earlier positions.
@@ -193,11 +125,11 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         }
     }
 
-    fn refuse_row(&mut self, index: usize, peer: Fingerprint, outputs: &mut Vec<Output>) {
+    fn refuse_row(&mut self, index: usize, peer: Fingerprint, outputs: &mut Outputs) {
         if let Some(row) = self.rows.get_mut(index) {
             row.lost = true;
         }
-        push_shown(outputs, Some(peer), Status::SessionLost);
+        outputs.shown(peer, Status::SessionLost);
     }
 
     /// Save a new session from a completed pairing, committed (§8 Session
@@ -225,6 +157,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         status: InstallStatus,
     ) -> Result<Vec<Output>, CoreError> {
         self.install(seed.into_box(), status, CreateAs::Fresh)
+            .map(Outputs::into_vec)
     }
 
     /// [`Node::install_session`] with the store call a replacing pairing
@@ -237,7 +170,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         seed: Box<FullSeed>,
         status: InstallStatus,
         how: CreateAs,
-    ) -> Result<Vec<Output>, CoreError> {
+    ) -> Result<Outputs, CoreError> {
         // A pairing has just left its secrets in this part of the stack, and
         // the outputs made below have unused bytes of their own (M7R-4).
         scrub_stack();
@@ -250,7 +183,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         seed: Box<FullSeed>,
         status: InstallStatus,
         how: CreateAs,
-    ) -> Result<Vec<Output>, CoreError> {
+    ) -> Result<Outputs, CoreError> {
         if !self.rng_ok {
             return Err(CoreError::Reject(FailureId::P10));
         }
@@ -332,7 +265,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 self.clear_row(old);
             }
         }
-        let mut outputs = Vec::new();
+        let mut outputs = Outputs::new();
         // R7-C11 O-6 (O6-R3-1): a discard owed the peer is shown by the
         // first call that shows a promotion, installs or deletes for it
         // after its commit returned, or by the next `tick` (O6L-1).
@@ -340,21 +273,22 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         for _ in 0..replacing_discards {
             // The removed rows' unmarked bodies, shown before the new row's
             // status, over wiped stack as every inbox status is.
-            inbox::push_status(&mut outputs, peer, Status::InboxDiscarded);
+            outputs.shown(peer, Status::InboxDiscarded);
         }
-        push_shown(&mut outputs, Some(peer), show);
+        outputs.shown(peer, show);
         let mut last_frame_ms = None;
         if role == Role::I && stored == SessionStatus::Paired {
             let hello = session.poll_resync::<M, E>(&mut self.store, self.now_ms, &mut *self.audit);
             match hello {
                 Ok(released) => {
                     last_frame_ms = Some(self.now_ms);
-                    let frames = released.frames.into_iter();
-                    outputs.extend(frames.map(|frame| Output::Carrier { peer, frame }));
+                    for frame in released.frames {
+                        outputs.carrier(peer, frame);
+                    }
                 }
                 // The session is saved; its hello is still due (rule (d) is
                 // read from stored state) and `tick` asks again.
-                Err(_) => outputs.push(shown(peer, Status::StoreError)),
+                Err(_) => outputs.shown(peer, Status::StoreError),
             }
         }
         if let Some(row) = self.rows.get_mut(index) {
@@ -387,6 +321,12 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// nothing changes; a store error otherwise. A commit that did not return
     /// shows nothing.
     pub fn delete_session(&mut self, peer: &Fingerprint) -> Result<Vec<Output>, CoreError> {
+        self.delete_row_of(peer).map(Outputs::into_vec)
+    }
+
+    /// [`Node::delete_session`], its outputs still held for the call that
+    /// asked.
+    pub(super) fn delete_row_of(&mut self, peer: &Fingerprint) -> Result<Outputs, CoreError> {
         let first = self.row_of(peer).ok_or(CoreError::Reject(FailureId::P14))?;
         let index = self.pending_row_of(peer).unwrap_or(first);
         // R7-C11 O-6: the deletion goes ahead even with an unmarked body; the
@@ -403,12 +343,12 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             self.clear_row(index);
         }
         result.map_err(CoreError::Store)?;
-        let mut outputs = Vec::new();
+        let mut outputs = Outputs::new();
         // O6-R2-1, O6-R3-1: first what an earlier promotion owes the peer,
         // then this row's own body.
         self.show_owed_discards(Some(*peer), &mut outputs);
         if discards_unmarked {
-            inbox::push_status(&mut outputs, *peer, Status::InboxDiscarded);
+            outputs.shown(*peer, Status::InboxDiscarded);
         }
         Ok(outputs)
     }
@@ -566,7 +506,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
 
     /// What a session notice shows on the phone (§13, R7-37). `PromoteToPaired`
     /// is the table commit of `carrier.rs`.
-    pub(super) fn show(&mut self, peer: Fingerprint, notice: Notice, outputs: &mut Vec<Output>) {
+    pub(super) fn show(&mut self, peer: Fingerprint, notice: Notice, outputs: &mut Outputs) {
         use crate::session::ShowError as E;
         let status = match notice {
             Notice::CapReleased => Status::CapReleased,
@@ -583,7 +523,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             }
             Notice::PromoteToPaired => return,
         };
-        push_shown(outputs, Some(peer), status);
+        outputs.shown(peer, status);
     }
 
     /// The node's one entropy source for a proposal, or `None` after a failed
