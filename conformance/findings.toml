@@ -810,7 +810,7 @@ source = "stages/03_verify/output/2026-12-02-s1-netfix-review.md"
 severity = "low"
 status = "fixed"
 kind = "process"
-check = "compile-time: Mailbox::create_queue, poll and put (the plain, unlinked API) are behind cfg(any(test, feature = \"test-hooks\")); the bare-metal build line of make verify builds cairn-mailbox without them"
+check = "compile-time: Mailbox::create_queue, poll and put (the plain, unlinked API) are behind cfg(feature = \"test-hooks\"); the bare-metal build line of make verify builds cairn-mailbox without them"
 
 [[finding]]
 id = "F-8"
