@@ -12,8 +12,8 @@ mod common;
 use cairn_mailbox::link::{seal_record, SealRecordError, RECORD_OVERHEAD, STREAM_MAX};
 use cairn_mailbox::wire::{self, CreateFields};
 use cairn_mailbox::{
-    recv_verifier, send_verifier, ByteStream, CellKeys, SecureLink, StreamError, Transport,
-    TransportError,
+    recv_verifier, send_verifier, ByteStream, CellKeys, LinkError, SecureLink, StreamError,
+    Transport, TransportError,
 };
 use cairn_primitives::SecretBytes;
 use cairn_relay::net::{serve_loopback_with_tap, ServeLimits, TcpTransport, DEFAULT_TIMEOUT};
@@ -149,7 +149,9 @@ fn t07_a_crashed_relay_closes_the_connection_with_no_answer() {
     // Nothing more crosses after the request: no answer frame.
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(before(&tap), after_crash);
-    assert!(t.last_error().is_some());
+    // The stream ended (not a frame the client refused, as an empty or a
+    // garbage answer would be: L-03).
+    assert_eq!(t.last_error(), Some(LinkError::Stream));
 }
 
 /// T05: the timeouts and the server's default limits are pinned.

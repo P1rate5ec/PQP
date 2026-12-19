@@ -718,10 +718,15 @@ check = "fixed by inspection (wrapping_add in the demo binary); no test, demo on
 id = "N-10"
 source = "stages/03_verify/output/2026-12-02-s1-net-review.md"
 severity = "low"
-status = "open"
-kind = "process"
-check = "none: open"
-note = "test gaps; not in the fix table"
+status = "fixed"
+kind = "test"
+tests = [
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "l20_seal_record_accepts_the_limit_and_refuses_one_byte_more" },
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "s09_a_closed_live_link_server_holds_no_keys" },
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "t07_a_crashed_relay_closes_the_connection_with_no_answer" },
+  { file = "crates/cairn-relay/tests/review_n10.rs", fn = "t05_timeouts_and_default_limits_are_pinned" },
+]
+note = "T08 (Interrupted) cannot be injected through a TcpStream: left"
 
 [[finding]]
 id = "N-11"

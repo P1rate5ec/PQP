@@ -400,6 +400,14 @@ impl LinkServer {
         self.buf.len()
     }
 
+    /// True while the link's record keys are held: from HELLO_R until the
+    /// close (draft 5.4, "Neither side keeps anything of a link after it
+    /// closes"; a test observable, review N-10 S09).
+    #[must_use]
+    pub fn holds_keys(&self) -> bool {
+        self.keys.is_some()
+    }
+
     /// The number of `XWing.Decapsulate` calls this server made (a test
     /// observable).
     #[must_use]

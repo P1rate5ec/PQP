@@ -162,10 +162,10 @@ stop signal for the demo server other than killing it.
   (`ServeLimits`: a connection cap, an idle close and a deadline per started
   message; `stop` shuts live connections down and joins their threads, F-2).
   The defaults (64 connections, 5 s) are host-demo figures, not measured.
-- **N-10, the surviving mutants' tests** (send-side inclusive limit, keys of a
-  closed live `LinkServer`, a crashed relay's close, `Interrupted`, the timeout
-  value): cheap, but beside the point of this round; the stricter send-side limit
-  is not unsafe.
+- **N-10, the surviving mutants' tests:** added in the review-fixes round of
+  2026-12-19 (`tests/review_n10.rs`: the send-side inclusive limit, keys of a
+  closed live `LinkServer`, a crashed relay's close, the timeout values). Left:
+  `Interrupted`, which cannot be injected through a `TcpStream`.
 - **N-11, `SHA-256(epk_c)` without a domain label:** a note for the P1 label
   registry round of the draft; the code follows the draft.
 - **The store is cloned whole for each commit** (`MemStore`), so a commit costs
