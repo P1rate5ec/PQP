@@ -182,6 +182,8 @@ stop signal for the demo server other than killing it.
 
 - `cairn-mailbox`: the wire codes and sizes, the `Transport` trait the in-process link implements, the cell digest and the verifier functions, and its re-export of `Zeroize`, which wipes the in-process link's kept requests and responses (they hold capabilities) when they are dropped.
 - `cairn-primitives`: `SecretBytes`, for the constant-time comparison of verifiers; X-Wing and `Entropy` for the link server.
+- `cairn-core` (dev only): the real paired nodes of the Stage 1 exit test (`tests/s1_exit.rs`, review S-M2).
+- `cairn-store` with `test-util` (dev only): the in-memory medium those nodes run on, rebooted at every power loss.
 
 `cairn-mailbox` also gives the link server its key schedule and record format (`cairn_mailbox::link`).
 

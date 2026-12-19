@@ -65,12 +65,17 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   attempt counter committed before the secret is given, `consume` (commit
   `Used` with the secret erased), expiry and the attempt limit erasing the
   secret, and `pair_start`, which puts the invitation secret into the existing
-  `PAIR_START` as the optical secret `os` (no change to `cairn-core`). Single
-  use is **not** enforced by the pairing: nothing calls `consume` before the
-  responder commits the new session (that needs a hook in `cairn-core`'s
-  pairing, not built). The caller must call `consume` after key confirmation
-  and abort the pairing if it fails; until then a secret handed out twice can
-  pair twice, within the attempt limit (review S-M3, 2026-11-30).
+  `PAIR_START` as the optical secret `os`. Single use is wired to the
+  pairing commit by `InviteGate` (feature `pairing`, unit s1-rest of
+  2026-12-19): armed with `cairn-core`'s `Node::set_pairing_save_gate` after
+  `begin_attempt`, it is asked once when the pairing reaches the save of the
+  new session (after key confirmation) and before the node's session commit;
+  it commits `Used` and refuses the save on any error, so the pairing does not
+  complete (R: P-15, no flight 4; I: RESULT failed). Arming it is still the
+  caller's job: a pairing run without the gate armed is not limited (review
+  S-M3, 2026-11-30). Tests: `tests/s1rest_invite_gate.rs` and
+  `cairn-core/tests/s1rest_pairing_gate.rs` (the node side; not a run through
+  both together).
 - `trust`: the five trust states and the transitions of draft 11.3.
 - `link` (plan unit S1-U4, 2026-12-02): **built; construction not reviewed
   (AI-written, no human review).** The link of draft section 5 over a caller's
@@ -150,12 +155,17 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   "Open gap"), and the core records the session as `Mode::Optical`; only the
   trust state holds it (`PairedByInvitation` gives `Authenticated`, never
   `Verified`), the caller must feed that event rather than `PairedInPerson`,
-  and where that state is stored is not defined. Single use is the caller's
-  promise too (see `invite` above). Pairing flights between remote devices (the rendezvous queues)
+  and where that state is stored is not defined. Arming the single-use gate
+  is the caller's job (see `invite` above). Pairing flights between remote devices (the rendezvous queues)
   are not built, so no remote pairing has been run end to end.
-- **The exit test uses a model core**, not paired `cairn-core` nodes: the real
-  core's dispositions are tested by S1-U1a and the `cairn-accept` internet
-  cells.
+- **The exit test** (`cairn-relay/tests/s1_exit.rs`) runs its scenario and
+  its four power-loss sweeps twice: over a model core, and (unit s1-rest of
+  2026-12-19, review S-M2) over two real paired `cairn-core` nodes whose
+  power losses reboot the node from its medium. In the real runs the sender's
+  outbox is still test RAM that survives a power loss (a stand-in for
+  `cairn-delivery`), control messages travel on a test side channel, not
+  through `Node::send_control`, and after a sender reboot the statements
+  travel on the session's other carrier.
 - **The relay sees who writes to which queue, and when**, and that a put repeats
   an earlier one (deterministic cells). It compares verifiers, not capabilities:
   it never holds a capability, only the hash of one.

@@ -570,70 +570,145 @@ fn a_descriptor_past_not_after_is_reported_expired_even_when_marked() {
     );
 }
 
-/// Review S-M1 (S0-FIX): the relay may erase a closed, empty queue (draft
-/// 4.3), and an `Overlap` queue may expire while the device is offline. One
-/// queue's failed fetch cycle must not stop the poll: the `Live` queue is
-/// still fetched, and the failing queue is reported. Before the fix every
-/// poll ended at the erased queue and the `Live` queue was never fetched.
+/// Review S-M1 (S0-FIX): an `Overlap` queue may expire while the device is
+/// offline. One queue's failed fetch cycle must not stop the poll: the
+/// `Live` queue is still fetched, and the failing queue is reported. Before
+/// the fix every poll ended at the erased queue and the `Live` queue was
+/// never fetched. (The `Closing` case of this test moved to
+/// `a_noqueue_on_a_closing_queue_counts_as_drained`, unit s1-rest of
+/// 2026-12-19: a NOQUEUE there now ends the queue instead of failing.)
 #[test]
 fn a_queue_the_relay_erased_does_not_stop_the_poll_of_the_others() {
-    for acknowledged in [false, true] {
-        let relay = shared();
-        let mut link = InProcessLink::new(relay.clone());
-        let (mut a, mut b) = (side(1), side(2));
-        let mut d = draws(1);
-        let mut core = ModelCore::new(8);
-        rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
-        let old = relay.lock().unwrap().store().queues()[0].recv_id;
-        tell(&b, &mut a).unwrap();
-        rotate(&mut b, &mut link, &mut d, 30 * DAY, T0 + 10);
-        tell(&b, &mut a).unwrap();
-        let state = if acknowledged {
-            // The peer acknowledges; the next poll closes the old queue.
-            tell(&a, &mut b).unwrap();
-            b.mbx
-                .poll(&mut b.region, &mut link, &mut core, T0 + 20)
-                .unwrap();
-            QueueState::Closing
-        } else {
-            QueueState::Overlap
-        };
-        assert_eq!(b.mbx.queue_states(), vec![state, QueueState::Live]);
-        // The relay erases the old queue.
-        relay
-            .lock()
-            .unwrap()
-            .store_mut()
-            .commit(vec![Change::DestroyQueue { recv_id: old }])
-            .unwrap();
-        assert_eq!(
-            a.mbx.put(&mut link, &msg_frame(0), T0 + 30).unwrap(),
-            Put::Stored { dup: false }
-        );
-        let report = b
-            .mbx
-            .poll(&mut b.region, &mut link, &mut core, T0 + 40)
-            .unwrap();
-        assert_eq!(core.delivered, vec![0], "acknowledged {acknowledged}");
-        assert_eq!(
-            report.failed,
-            vec![QueueFailure {
-                recv_id: old,
-                state,
-                error: MbxError::BadResponse,
-            }],
-            "acknowledged {acknowledged}"
-        );
-        // Every later poll goes on too.
-        assert_eq!(
-            a.mbx.put(&mut link, &msg_frame(1), T0 + 50).unwrap(),
-            Put::Stored { dup: false }
-        );
+    let relay = shared();
+    let mut link = InProcessLink::new(relay.clone());
+    let (mut a, mut b) = (side(1), side(2));
+    let mut d = draws(1);
+    let mut core = ModelCore::new(8);
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
+    let old = relay.lock().unwrap().store().queues()[0].recv_id;
+    tell(&b, &mut a).unwrap();
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0 + 10);
+    tell(&b, &mut a).unwrap();
+    let state = QueueState::Overlap;
+    assert_eq!(b.mbx.queue_states(), vec![state, QueueState::Live]);
+    // The relay erases the old queue.
+    relay
+        .lock()
+        .unwrap()
+        .store_mut()
+        .commit(vec![Change::DestroyQueue { recv_id: old }])
+        .unwrap();
+    assert_eq!(
+        a.mbx.put(&mut link, &msg_frame(0), T0 + 30).unwrap(),
+        Put::Stored { dup: false }
+    );
+    let report = b
+        .mbx
+        .poll(&mut b.region, &mut link, &mut core, T0 + 40)
+        .unwrap();
+    assert_eq!(core.delivered, vec![0]);
+    assert_eq!(
+        report.failed,
+        vec![QueueFailure {
+            recv_id: old,
+            state,
+            error: MbxError::BadResponse,
+        }],
+    );
+    // Every later poll goes on too.
+    assert_eq!(
+        a.mbx.put(&mut link, &msg_frame(1), T0 + 50).unwrap(),
+        Put::Stored { dup: false }
+    );
+    b.mbx
+        .poll(&mut b.region, &mut link, &mut core, T0 + 60)
+        .unwrap();
+    assert_eq!(core.delivered, vec![0, 1]);
+}
+
+/// Harden-later item of S-M1 (decisions.md, 2026-11-30 evening, item 2):
+/// a NOQUEUE answering the FETCH of a `Closing` queue counts as drained
+/// (draft 6.3 step 5). The relay erased it (draft 4.3: a closed, empty queue
+/// may go, and an honest relay that answers NOQUEUE no longer has its cells,
+/// as Q-05 says of a `Live` queue), so the queue goes to `Destroying`, its
+/// DESTROY is answered NOQUEUE, which is done (draft 4.3), and it is erased
+/// from the region. Nothing is reported failed, the `Live` queue is fetched,
+/// and the next planned rotation no longer waits behind it.
+#[test]
+fn a_noqueue_on_a_closing_queue_counts_as_drained() {
+    let relay = shared();
+    let mut link = InProcessLink::new(relay.clone());
+    let (mut a, mut b) = (side(1), side(2));
+    let mut d = draws(1);
+    let mut core = ModelCore::new(8);
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
+    let old = relay.lock().unwrap().store().queues()[0].recv_id;
+    tell(&b, &mut a).unwrap();
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0 + 10);
+    tell(&b, &mut a).unwrap();
+    tell(&a, &mut b).unwrap();
+    b.mbx
+        .poll(&mut b.region, &mut link, &mut core, T0 + 20)
+        .unwrap();
+    assert_eq!(
+        b.mbx.queue_states(),
+        vec![QueueState::Closing, QueueState::Live]
+    );
+    relay
+        .lock()
+        .unwrap()
+        .store_mut()
+        .commit(vec![Change::DestroyQueue { recv_id: old }])
+        .unwrap();
+    assert_eq!(
+        a.mbx.put(&mut link, &msg_frame(0), T0 + 30).unwrap(),
+        Put::Stored { dup: false }
+    );
+    let report = b
+        .mbx
+        .poll(&mut b.region, &mut link, &mut core, T0 + 40)
+        .unwrap();
+    assert_eq!(core.delivered, vec![0]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(b.mbx.queue_states(), vec![QueueState::Live]);
+    // Committed: a reboot reads the same.
+    reboot(&mut b, 2, T0 + 50);
+    assert_eq!(b.mbx.queue_states(), vec![QueueState::Live]);
+    // The guard of draft 6.3 no longer holds a planned rotation back.
+    b.mbx
+        .begin_rotation(
+            &mut b.region,
+            &mut d,
+            &queue_config(256, 14 * DAY, 30 * DAY),
+        )
+        .unwrap();
+}
+
+/// Only a `Closing` queue: a NOQUEUE on the FETCH of a `Live` queue is not
+/// "drained" (forced rotation, Q-05, is not built): it is reported failed
+/// and the queue is kept.
+#[test]
+fn a_noqueue_on_a_live_queue_is_still_a_failure() {
+    let relay = shared();
+    let mut link = InProcessLink::new(relay.clone());
+    let mut b = side(2);
+    let mut d = draws(1);
+    let mut core = ModelCore::new(8);
+    rotate(&mut b, &mut link, &mut d, 30 * DAY, T0);
+    let id = relay.lock().unwrap().store().queues()[0].recv_id;
+    relay
+        .lock()
+        .unwrap()
+        .store_mut()
+        .commit(vec![Change::DestroyQueue { recv_id: id }])
+        .unwrap();
+    assert_eq!(
         b.mbx
-            .poll(&mut b.region, &mut link, &mut core, T0 + 60)
-            .unwrap();
-        assert_eq!(core.delivered, vec![0, 1], "acknowledged {acknowledged}");
-    }
+            .poll(&mut b.region, &mut link, &mut core, T0 + 10)
+            .err(),
+        Some(MbxError::BadResponse)
+    );
+    assert_eq!(b.mbx.queue_states(), vec![QueueState::Live]);
 }
 
 /// A poll whose every queue fails still returns the error (a lost link).

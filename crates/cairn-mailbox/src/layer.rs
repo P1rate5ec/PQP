@@ -995,8 +995,9 @@ impl Mailbox {
     /// One poll (draft 4.6, 6.3 steps 4 to 6): a fetch cycle on every queue
     /// that is `Live`, `Overlap` or `Closing`; Q-07; then CLOSE of an `Overlap`
     /// queue once the peer acknowledged the own generation or the overlap
-    /// bound passed (M5); `Destroying` for a `Closing` queue found empty (M6);
-    /// DESTROY and removal (M7).
+    /// bound passed (M5); `Destroying` for a `Closing` queue found empty, or
+    /// whose FETCH the relay answered NOQUEUE (M6); DESTROY and removal (M7).
+    /// NOQUEUE on any other queue's FETCH is listed as `BadResponse`.
     ///
     /// A queue whose fetch cycle fails (a request error: `Link`,
     /// `BadResponse`, `Backoff`, ...) does not stop the poll: it is listed in
@@ -1089,6 +1090,24 @@ impl Mailbox {
             };
             report.deleted += cycle.deleted;
             if cycle.end == CycleEnd::NotServed {
+                continue;
+            }
+            if cycle.end == CycleEnd::NoQueue {
+                // S-M1, harden later (unit s1-rest of 2026-12-19): the relay
+                // no longer has the queue, so it holds no cell to drain. For
+                // a `Closing` queue that is step 5's "0 cells": on to
+                // `Destroying` (step 6 takes NOQUEUE as done). Any other
+                // state is a failure as before (forced rotation, Q-05, is
+                // not built).
+                if state == QueueState::Closing {
+                    self.set_state(region, &recv_id, QueueState::Destroying)?;
+                } else {
+                    report.failed.push(QueueFailure {
+                        recv_id,
+                        state,
+                        error: MbxError::BadResponse,
+                    });
+                }
                 continue;
             }
             self.note_expired(region, &recv_id, cycle.expired_total, &mut report)?;

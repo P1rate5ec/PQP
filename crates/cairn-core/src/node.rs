@@ -47,6 +47,8 @@ mod outputs;
 mod rows;
 #[cfg(feature = "pairing")]
 mod wiring;
+#[cfg(feature = "pairing")]
+pub use wiring::PairingSaveGate;
 
 /// Bytes of each of the two startup-test draws. This build's choice, not a
 /// specification value: the startup test's parameters are a Phase 3 choice
@@ -80,6 +82,12 @@ pub struct NodeConfig {
     /// delivery. `None` (the default) keeps v0.3's delivery; a body already
     /// held in a record is still released and removed (§8.6.5).
     pub inbox: Option<InboxConfig>,
+    /// Internet-slice draft §1.2 (`docs/spec-drafts/v0.4/internet-slice.md`,
+    /// a proposal, AI-written, no human review): the node is configured with
+    /// a mailbox layer. Its sessions then state feature bit 0, accept
+    /// application type 0x02 for [`Node::take_controls`] and may
+    /// [`Node::send_control`]. `false` (the default) keeps C8: 0x02 is K-07.
+    pub mailbox_control: bool,
 }
 
 /// The inbox's one setting (draft §8.6.4).
@@ -149,6 +157,7 @@ impl NodeConfig {
             caps_resend_gap_ms: 60_000,
             rng_startup_test: no_extra_test,
             inbox: None,
+            mailbox_control: false,
         }
     }
 }
@@ -191,6 +200,28 @@ pub enum Output {
         body: Vec<u8>,
     },
 }
+
+/// Internet-slice draft §1.1 (a proposal; AI-written, no human review): the
+/// content of one mailbox control message (application type 0x02, without
+/// its type byte), for the mailbox layer. Taken with
+/// [`Node::take_controls`]; never an [`Output`], so the platform cannot show
+/// it as a user message. The core does not parse it. It can hold the
+/// mailbox layer's secrets: the taker wipes it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Control {
+    pub peer: Fingerprint,
+    pub content: Vec<u8>,
+}
+
+impl core::fmt::Debug for Control {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Control({} bytes)", self.content.len())
+    }
+}
+
+/// The most control messages a node holds for [`Node::take_controls`]; a
+/// node policy, not a wire value. One more drops the oldest (see there).
+pub const MAX_HELD_CONTROLS: usize = 64;
 
 /// What the node did with one carrier frame (draft §1.3), computed from the
 /// path the frame took and what its receipt commit did. Exactly one per frame.
@@ -321,6 +352,10 @@ pub struct Node<M: Medium, E: Entropy> {
     /// installs or deletes for its peer, and at the latest by the next
     /// [`Node::tick`] (O6L-1). At most `MAX_SESSIONS`.
     owed_discards: Vec<Fingerprint>,
+    /// Internet-slice draft §1.1: control messages whose receipt commit
+    /// returned, not yet taken by the mailbox layer. RAM only; at most
+    /// [`MAX_HELD_CONTROLS`]. Wiped when dropped.
+    controls: VecDeque<(Fingerprint, zeroize::Zeroizing<Vec<u8>>)>,
     last_release_ms: Option<u64>,
     /// The last value of [`Node::tick`]: rate only (§7.6).
     now_ms: u64,
@@ -398,6 +433,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             rows: (0..MAX_SESSIONS).map(|_| Row::default()).collect(),
             held: VecDeque::new(),
             owed_discards: Vec::with_capacity(MAX_SESSIONS),
+            controls: VecDeque::new(),
             last_release_ms: None,
             now_ms: 0,
             audit,
@@ -520,6 +556,24 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             }
         }
         KeptReport::NotHeld
+    }
+
+    /// Internet-slice draft §1.1: every mailbox control message accepted
+    /// since the last call, oldest first, each after the receipt commit
+    /// that consumed its entry. The mailbox layer calls this after each
+    /// `on_carrier`. RAM only: a reboot before the call loses them, and
+    /// when more than [`MAX_HELD_CONTROLS`] wait the oldest is dropped; in
+    /// both cases the sender's mailbox layer, never acknowledged, sends its
+    /// state again (draft §1.1, §2.3 "owed"). Empty on a node without
+    /// `mailbox_control`.
+    pub fn take_controls(&mut self) -> Vec<Control> {
+        self.controls
+            .drain(..)
+            .map(|(peer, content)| Control {
+                peer,
+                content: content.to_vec(),
+            })
+            .collect()
     }
 
     /// The inbox budget of this configuration (`None` with the inbox off).
@@ -666,6 +720,27 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// when the continuous test refuses the draw, which clears `rng_ok` and
     /// zeroes `out`.
     pub fn holder_id(&mut self, out: &mut [u8; 16]) -> Result<(), StoreError> {
+        if !self.rng_ok {
+            return Err(StoreError::Entropy);
+        }
+        if self.rng.fill(out).is_err() {
+            out.zeroize();
+            self.rng_ok = false;
+            return Err(StoreError::Entropy);
+        }
+        Ok(())
+    }
+
+    /// The narrow draw of the internet-slice draft §1.3 (S1D-29): 32 bytes
+    /// from the checked source, for the mailbox layer's `recv_cap` and
+    /// `queue_secret` and the link client's handshake randomness. The
+    /// caller owns `out` and wipes it.
+    ///
+    /// # Errors
+    /// [`StoreError::Entropy`] while `rng_ok()` is false, `out` untouched; or
+    /// when the continuous test refuses the draw, which clears `rng_ok` and
+    /// zeroes `out`.
+    pub fn holder_draw32(&mut self, out: &mut [u8; 32]) -> Result<(), StoreError> {
         if !self.rng_ok {
             return Err(StoreError::Entropy);
         }

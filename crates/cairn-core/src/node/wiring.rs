@@ -306,6 +306,25 @@ fn wipe_effects(mut batch: Vec<PairEffect>) {
     batch.spare_capacity_mut().zeroize();
 }
 
+/// A check the platform arms before a pairing whose session may be saved
+/// only after something of its own is committed: a remote invitation's
+/// single use (internet-slice draft §11.1 "Single use", AI-drafted; S-M3 of
+/// the S0 exit review). AI-written, no human review.
+///
+/// The node asks an armed gate once, when its pairing run reaches the save
+/// of the new session (after key confirmation: R's Pending save after
+/// flight 3, I's Paired save after flight 4) and before the commit that
+/// saves it, then drops the gate. `true` lets the save go on. `false` is
+/// handled as a refused commit and writes nothing: on R the pairing fails
+/// with P-15 and sends no flight 4; on I the save fails and RESULT failed
+/// is sent. If the gate committed and the node's save then fails or the
+/// power is lost, no session is saved: the invitation is lost, never used
+/// twice.
+pub trait PairingSaveGate {
+    /// Asked once, with the peer of the session about to be saved.
+    fn before_save(&mut self, peer: &Fingerprint) -> bool;
+}
+
 /// The node's pairing-side state. RAM only, except the identity, which is
 /// loaded from the store at boot.
 pub(super) struct Wiring {
@@ -322,6 +341,9 @@ pub(super) struct Wiring {
     /// §12 framing is in force, every frame a tick releases for it also goes
     /// on the link (R7-C8, draft §7.8.5 "Over the open pairing link").
     link_peer: Option<Fingerprint>,
+    /// The gate armed for the next pairing save, if any (RAM only: a boot
+    /// disarms it).
+    save_gate: Option<Box<dyn PairingSaveGate>>,
 }
 
 impl Wiring {
@@ -335,6 +357,7 @@ impl Wiring {
             fast: FastReader::default(),
             hello: None,
             link_peer: None,
+            save_gate: None,
         }
     }
 }
@@ -355,6 +378,14 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// phone's user chose to scan, I, or to display, R).
     pub fn set_pairing_role(&mut self, role: Role) {
         self.wiring.role = Some(role);
+    }
+
+    /// Arm (`Some`) or disarm (`None`) the [`PairingSaveGate`] for the next
+    /// session a pairing run saves on this node. It is asked once and then
+    /// dropped; a boot disarms it. A gate that is never asked (the pairing
+    /// failed before its save) stays armed until replaced or disarmed.
+    pub fn set_pairing_save_gate(&mut self, gate: Option<Box<dyn PairingSaveGate>>) {
+        self.wiring.save_gate = gate;
     }
 
     /// The installed certificate (§5), if any.
@@ -777,6 +808,13 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         else {
             return false;
         };
+        // The platform's gate (invitation single use), before any write.
+        if let Some(mut gate) = self.wiring.save_gate.take() {
+            if !gate.before_save(&peer) {
+                drop(seed);
+                return false;
+            }
+        }
         let old = self
             .row_of(&peer)
             .and_then(|index| u8::try_from(index).ok());

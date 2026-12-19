@@ -9,6 +9,8 @@
 //! interface (`PairStart` in optical mode), so the core is not changed; the
 //! root does not tell a remote pairing from an in-person one (draft 11.1,
 //! "Open gap"). How pairing flights travel between remote devices is not built.
+//! With the feature `pairing`, [`InviteGate`] wires single use to the node's
+//! pairing commit (the core's `PairingSaveGate`).
 
 use crate::layer::{Draw32, Region, RegionError};
 use crate::wire::Reader;
@@ -354,5 +356,44 @@ pub fn pair_start(
         mode: cairn_core::controller::Mode::Optical,
         os,
         phone_entropy,
+    }
+}
+
+/// The invitation as the node's pairing save gate (draft 11.1 "Single use";
+/// arm it with `Node::set_pairing_save_gate` before the pairing that names
+/// the invitation, after [`Invitation::begin_attempt`]). Asked before the
+/// node commits the new session, it commits the invitation `Used` with its
+/// secret erased ([`Invitation::consume`]) and lets the save go on only if
+/// that commit returned. Any error (no attempt, already used, I-05, a power
+/// loss, a handle already borrowed) refuses the save: the pairing must not
+/// complete. AI-written, no human review.
+#[cfg(feature = "pairing")]
+pub struct InviteGate<R: Region> {
+    invitation: alloc::rc::Rc<core::cell::RefCell<Invitation>>,
+    region: alloc::rc::Rc<core::cell::RefCell<R>>,
+}
+
+#[cfg(feature = "pairing")]
+impl<R: Region> InviteGate<R> {
+    /// A gate over the platform's shared invitation and its region.
+    #[must_use]
+    pub fn new(
+        invitation: alloc::rc::Rc<core::cell::RefCell<Invitation>>,
+        region: alloc::rc::Rc<core::cell::RefCell<R>>,
+    ) -> Self {
+        InviteGate { invitation, region }
+    }
+}
+
+#[cfg(feature = "pairing")]
+impl<R: Region> cairn_core::node::PairingSaveGate for InviteGate<R> {
+    fn before_save(&mut self, _peer: &cairn_core::Fingerprint) -> bool {
+        let (Ok(mut invitation), Ok(mut region)) = (
+            self.invitation.try_borrow_mut(),
+            self.region.try_borrow_mut(),
+        ) else {
+            return false;
+        };
+        invitation.consume(&mut *region).is_ok()
     }
 }

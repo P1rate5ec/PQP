@@ -19,6 +19,13 @@ use crate::profile::Profile;
 pub const APP_USER: u8 = 0x00;
 /// Draft "Application types": a capability statement.
 pub const APP_CAPS: u8 = 0x01;
+/// Internet-slice draft §1.1 (`docs/spec-drafts/v0.4/internet-slice.md`,
+/// table "Value 0x02, mailbox control"): a mailbox control message. A
+/// proposal of that draft (P8), not part of the C8 draft.
+pub const APP_MAILBOX: u8 = 0x02;
+/// Internet-slice draft §1.2, table "Bit 0 (value 0x0001), mailbox_control":
+/// this side accepts application type 0x02 (proposal P9).
+pub const FEATURE_MAILBOX_CONTROL: u16 = 0x0001;
 /// Draft §7.8.3 "Statement version".
 pub const STATEMENT_VERSION: u8 = 0x01;
 /// Draft "Frame: capability statement", Total: 18.
@@ -76,6 +83,20 @@ impl Capabilities {
             fragmentation: FRAG_CHUNKS,
             features: 0,
         }
+    }
+
+    /// `self` with feature bit 0 (internet-slice draft §1.2) set exactly
+    /// when `mailbox` is true; the other feature bits stay clear.
+    #[must_use]
+    pub fn with_mailbox_control(mut self, mailbox: bool) -> Self {
+        self.features = if mailbox { FEATURE_MAILBOX_CONTROL } else { 0 };
+        self
+    }
+
+    /// Feature bit 0 is set.
+    #[must_use]
+    pub fn mailbox_control(&self) -> bool {
+        self.features & FEATURE_MAILBOX_CONTROL != 0
     }
 
     /// The fixed floor of draft §7.8.3 (equal to `of(&MESHCORE)`).
@@ -207,6 +228,14 @@ pub enum CapsFailure {
     K07,
     K08,
     K09,
+    /// Internet-slice draft §1.1 (proposal P5): `send_control` while either
+    /// side's feature bit 0 is clear. Not a row of the C8 draft, so not in
+    /// [`CapsFailure::all`].
+    K10,
+    /// Internet-slice draft §1.1 (proposal P5): an authentic application
+    /// message of type 0x02 with empty content, own feature bit 0 set. Not
+    /// in [`CapsFailure::all`].
+    K11,
 }
 
 const ALL: [CapsFailure; 9] = [
@@ -235,10 +264,13 @@ impl CapsFailure {
             CapsFailure::K07 => "K-07",
             CapsFailure::K08 => "K-08",
             CapsFailure::K09 => "K-09",
+            CapsFailure::K10 => "K-10",
+            CapsFailure::K11 => "K-11",
         }
     }
 
-    /// Every row, in the table's order.
+    /// Every row of the C8 draft's §7.8.6 table, in the table's order (K-01
+    /// to K-09). K-10 and K-11 are the internet-slice draft's.
     #[must_use]
     pub fn all() -> &'static [CapsFailure] {
         &ALL

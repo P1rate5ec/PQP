@@ -30,6 +30,7 @@ verify:
 	cargo test -p cairn-primitives --features pairing-frodo --locked
 	cargo test -p cairn-core --features pairing --locked
 	cargo test -p cairn-core --features pairing,test-hooks --locked
+	cargo test -p cairn-mailbox --features pairing --locked
 	cargo test --manifest-path conformance/Cargo.toml --locked --test spec_reader
 	cargo test --manifest-path conformance/Cargo.toml --locked --test m2_heap_scan
 	cargo test --manifest-path conformance/Cargo.toml --locked --release --test m2_heap_scan
@@ -43,6 +44,7 @@ verify:
 	cargo clippy -p cairn-primitives --all-targets --features pairing-frodo --locked -- -D warnings
 	cargo clippy -p cairn-core --all-targets --features pairing --locked -- -D warnings
 	cargo clippy -p cairn-core --all-targets --features pairing,test-hooks --locked -- -D warnings
+	cargo clippy -p cairn-mailbox --all-targets --features pairing --locked -- -D warnings
 	python3.11 scripts/check_baremetal_graph.py
 	python3.11 scripts/check_shake_zeroize.py
 	python3.11 scripts/check_entropy_sites.py
