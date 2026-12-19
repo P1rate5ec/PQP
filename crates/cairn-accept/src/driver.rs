@@ -93,6 +93,14 @@ pub struct Stats {
     /// [`crate::scenario::PQ_LONG_SENDS`] user messages: this conversation
     /// must complete a rekey epoch ([`pq_missed`]).
     pub pq_long: bool,
+    /// PQ-LIVE: the conversation was long enough for a rekey epoch
+    /// (`pq_long`) and had completed none when its script and the drain's
+    /// first exchange were over ([`pq_slow_allowed`] bounds how many of a
+    /// cell's long conversations may be so).
+    pub pq_slow: bool,
+    /// PQ-LIVE: rounds of the lossless tail a slow conversation was given
+    /// (at most [`PQ_TAIL_ROUNDS`]; 0 when there was no tail).
+    pub pq_tail_rounds: u64,
     /// Drain rounds (one message per side each) before both had heard the other.
     pub drain_rounds: u64,
     /// The users kept the devices connected after pairing (see
@@ -209,10 +217,36 @@ pub struct WaitSummary {
 /// M5-WIRE: a conversation long enough to complete a C1a rekey epoch
 /// (`Stats::pq_long`) that completed none. The `pq` cell counts it as a
 /// violation, as a long conversation that never stepped the classical ratchet
-/// is one.
+/// is one. PQ-LIVE: `pq_epochs` is read after the lossless tail
+/// ([`PQ_TAIL_ROUNDS`]) that a conversation with no epoch inside its script
+/// is given, so this is the rekey that is stuck, not the one still waiting
+/// for its REFILL when the script ended.
 #[must_use]
 pub fn pq_missed(stats: &Stats) -> bool {
     stats.pq_long && stats.pq_epochs == 0
+}
+
+/// PQ-LIVE: the most rounds (one user message a side, loss off) the drain
+/// gives a long conversation that has completed no rekey epoch. Draft
+/// `docs/spec-drafts/v0.4/pq-rekey-c1a.md` §8 T11: a spent allowance is
+/// refilled after 200 user-body frames of the party that spent it; only one
+/// party emits at a time (§5), and on a lossless link one allowance carries
+/// its object (§12: 10 and 11 chunks for k = 6). The second 200 are for the
+/// chunk pace and for a boot gate still shut when the tail begins (§11; the
+/// statement is sent again after 60 s, one round is 1 s).
+pub const PQ_TAIL_ROUNDS: u64 = 400;
+
+/// PQ-LIVE: how many of `long` conversations may be slow (`Stats::pq_slow`)
+/// before the cell fails: 4.41% of them, rounded down. Draft §12, Meshtastic
+/// row at 20% loss: one pair of allowances (10 + 11) completes with
+/// probability 0.9559; a long conversation with no epoch inside its script
+/// had at least its first pair fail. Power losses (the cell has one or two
+/// per conversation) are not in the draft's figure; the run of 2026-12-11
+/// measured 69 slow in 25,000 conversations (0.28%).
+#[must_use]
+pub fn pq_slow_allowed(long: u64) -> u64 {
+    const PER_10K: u64 = 441;
+    long / 10_000 * PER_10K + long % 10_000 * PER_10K / 10_000
 }
 
 /// Summarises `Stats::probe_wait_ms` over the conversations of a cell. An
@@ -279,6 +313,9 @@ pub enum DrainFault {
     /// message this side sends, but the harness loses that delivery before
     /// the application sees it. Applies in every phase, not only the drain.
     LoseFirstDeliveryFrom(u8),
+    /// PQ-LIVE: the drain gives no lossless tail to a long conversation that
+    /// completed no rekey epoch (the judgment before 2026-12-19).
+    NoPqTail,
 }
 
 pub struct Outcome {
@@ -434,6 +471,8 @@ struct Driver {
     epochs: [u32; 2],
     drain: Drain,
     draining: bool,
+    /// PQ-LIVE: user messages each side sent in the lossless tail.
+    pq_tail_sent: [u64; 2],
     drawn: Rc<Cell<u64>>,
     /// The pairing link is still open: a tick's carrier frames are dropped
     /// (the link record holds the same sealed frame) and its link records are
@@ -623,9 +662,12 @@ impl Driver {
             let dropped = match self.drain.fault {
                 Some(DrainFault::DropFrom(from)) => usize::from(from & 1) == side,
                 Some(DrainFault::DropResyncsFrom(from)) => usize::from(from & 1) == side && resync,
-                Some(DrainFault::LoseBootResync | DrainFault::LoseFirstDeliveryFrom(_)) | None => {
-                    false
-                }
+                Some(
+                    DrainFault::LoseBootResync
+                    | DrainFault::LoseFirstDeliveryFrom(_)
+                    | DrainFault::NoPqTail,
+                )
+                | None => false,
             };
             if dropped {
                 return;
@@ -1415,6 +1457,7 @@ impl Driver {
                 self.pump();
             }
         }
+        self.pq_tail();
         let mut probed = [false; 2];
         let probe_start = self.now_ms;
         self.stats.probe_wait_ms = PROBE_BOUND_MS;
@@ -1498,6 +1541,67 @@ impl Driver {
 }
 
 impl Driver {
+    /// User messages `side`'s application has sent so far.
+    fn sent_by(&self, side: usize) -> u64 {
+        self.events
+            .iter()
+            .filter(|e| matches!(e, Event::Sent { from, .. } if usize::from(*from) == side))
+            .count() as u64
+    }
+
+    /// C1a rekey epochs both sides have completed.
+    fn pq_done(&self) -> u64 {
+        let pq = [0, 1].map(|side| self.pq_epoch(side).unwrap_or(1));
+        pq[0].min(pq[1]).saturating_sub(1)
+    }
+
+    /// PQ-LIVE: the lossless tail of a slow conversation. Runs in the drain,
+    /// loss off, before the probes: a conversation that will count as long
+    /// (each side's sends so far and its probe reach [`PQ_LONG_SENDS`]) and
+    /// has completed no rekey epoch goes on, one user message a side per
+    /// round, until both sides have completed one or [`PQ_TAIL_ROUNDS`]
+    /// rounds have passed. The tail's messages are ordinary sends, judged
+    /// like every other; they do not count toward `pq_long`.
+    fn pq_tail(&mut self) {
+        let long = (0..2).all(|side| self.sent_by(side) + 1 >= PQ_LONG_SENDS);
+        if !long || self.pq_done() > 0 {
+            return;
+        }
+        self.stats.pq_slow = true;
+        if self.drain.fault == Some(DrainFault::NoPqTail) {
+            return;
+        }
+        self.say(|| {
+            "-- pq tail: no rekey epoch yet; loss off, one message each way per round".to_string()
+        });
+        let tail_start = self.events.len();
+        for round in 0..PQ_TAIL_ROUNDS {
+            if self.pq_done() > 0 {
+                break;
+            }
+            self.stats.pq_tail_rounds = round + 1;
+            self.now_ms += GAP_MS;
+            self.tick_both();
+            self.pump();
+            for side in 0..2 {
+                let body = format!("{}-t{round}", name(side)).into_bytes();
+                let _ = self.call(side, Op::Send(body));
+                self.pump();
+            }
+        }
+        // The tail's sends, as `sent_by` counts them (an `Ok` with no node
+        // records no `Sent` event).
+        for (side, n) in self.pq_tail_sent.iter_mut().enumerate() {
+            *n = self.events[tail_start..]
+                .iter()
+                .filter(|e| matches!(e, Event::Sent { from, .. } if usize::from(*from) == side))
+                .count() as u64;
+        }
+        let rounds = self.stats.pq_tail_rounds;
+        let done = self.pq_done();
+        self.say(|| format!("-- pq tail over: {rounds} rounds, {done} rekey epochs completed"));
+    }
+
     /// The end audit of the mailbox carrier (review findings S1B-1, S1B-4).
     /// After the lossless drain every cell still held has its frame offered
     /// to its node once more, straight to the core and not through the queue
@@ -1971,6 +2075,7 @@ fn run_on(
         epochs: [0; 2],
         drain,
         draining: false,
+        pq_tail_sent: [0; 2],
         drawn: Rc::new(Cell::new(0)),
         link_open: false,
         link_out: Vec::new(),
@@ -2049,17 +2154,16 @@ fn run_on(
         )
     });
     driver.stats.long = first.count() as u64 > CADENCE_FRAMES;
-    // M5-WIRE: completed C1a rekey epochs and the pq length rule.
-    let pq = [0, 1].map(|side| driver.pq_epoch(side).unwrap_or(1));
-    driver.stats.pq_epochs = pq[0].min(pq[1]).saturating_sub(1);
-    let sent_by = |from: u8| {
+    // M5-WIRE: completed C1a rekey epochs and the pq length rule. PQ-LIVE:
+    // the messages of the lossless tail do not make a conversation long.
+    driver.stats.pq_epochs = driver.pq_done();
+    driver.stats.pq_long = (0..2).all(|side| {
         driver
-            .events
-            .iter()
-            .filter(|e| matches!(e, Event::Sent { from: f, .. } if *f == from))
-            .count() as u64
-    };
-    driver.stats.pq_long = sent_by(0) >= PQ_LONG_SENDS && sent_by(1) >= PQ_LONG_SENDS;
+            .sent_by(side)
+            .saturating_sub(driver.pq_tail_sent[side])
+            >= PQ_LONG_SENDS
+    });
+    driver.stats.pq_slow &= driver.stats.pq_long;
     // U11-STRICT: the never-read class, after every other violation.
     let by = driver.arrived_unread();
     driver.stats.arrived_unread = by[0][0] + by[0][1] + by[1][0] + by[1][1];

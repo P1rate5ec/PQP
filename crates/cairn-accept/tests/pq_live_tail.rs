@@ -39,7 +39,11 @@ fn a_slow_conversation_completes_its_epoch_on_the_lossless_tail() {
     for seed in SLOW {
         let outcome = run(&generate_pq(seed), false);
         let s = outcome.stats;
-        assert!(outcome.violations.is_empty(), "{seed}: {:?}", outcome.violations);
+        assert!(
+            outcome.violations.is_empty(),
+            "{seed}: {:?}",
+            outcome.violations
+        );
         assert!(s.pq_long, "{seed}");
         assert!(s.pq_slow, "{seed}: no epoch inside the script");
         assert!(
