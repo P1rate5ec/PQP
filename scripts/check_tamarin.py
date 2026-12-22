@@ -3,6 +3,7 @@
 Usage:
   python3.11 scripts/check_tamarin.py run [--tamarin PATH] [--dir DIR] [--log PATH]
                                           [--timeout-s N] [--results PATH] [--only FILE]
+                                          [--threads N]
                                           <expected_tamarin.json>
   python3.11 scripts/check_tamarin.py check <expected_tamarin.json> <run.log>
 
@@ -21,7 +22,7 @@ section per lemma run:
   == SECONDS <file> <flags> <lemma> <seconds>
 
 The expected file is
-  {"runs": [{"file": "<x>.spthy", "defines": ["FLAG", ...],
+  {"runs": [{"file": "<x>.spthy", "defines": ["FLAG", ...], "subterm_convergence_ok": "<optional>",
              "lemmas": {"<name>": {"expect": "verified"|"falsified"|"timeout",
                                     "pv": {"query": "<ProVerif file and QUERY ID>",
                                            "result": true|false},
@@ -37,6 +38,11 @@ must carry a "disagreement" note, which the page
 stages/03_verify/output/2026-12-22-tamarin.md explains; a note on a lemma
 that agrees is a finding too, so stale notes do not survive.
 
+Tamarin's wellformedness warnings are findings, except a lone "Subterm
+Convergence Warning" for a run whose entry carries "subterm_convergence_ok":
+a written argument that its equations are convergent and have the finite
+variant property (Tamarin asks the user to check that by hand).
+
 Prints one line per finding and exits 1 if there is any, 0 if every lemma
 matched. Exit 2 is a usage error. Never raises on malformed Tamarin output or
 a malformed expected file.
@@ -44,6 +50,7 @@ a malformed expected file.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -61,7 +68,8 @@ LEMMA_RE = re.compile(
     r"(verified|falsified|analysis incomplete)\b")
 ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 FLAG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-WELLFORMED_RE = re.compile(r"WARNING: .*wellformedness check", re.IGNORECASE)
+WELLFORMED_RE = re.compile(r"WARNING: (\d+) wellformedness checks? failed", re.IGNORECASE)
+SUBTERM_MARK = "Subterm Convergence Warning"
 EXPECTS = ("verified", "falsified", "timeout")
 DEFAULT_TIMEOUT_S = 1200
 
@@ -136,13 +144,21 @@ def compare(text: str, expected: dict) -> list[str]:
     for line in text.splitlines():
         if line.startswith(ERROR_PREFIX):
             findings.append(f"tamarin error: {line[len(ERROR_PREFIX):].strip()}")
-    for key, body, _ in _sections(text):
-        if WELLFORMED_RE.search(body):
-            findings.append(f"{key[0]} [{key[1]}] {key[2]}: Tamarin reports a failed wellformedness check")
     seen = observed(text)
     runs = expected.get("runs") if isinstance(expected, dict) else None
     if not isinstance(runs, list) or not runs:
         return findings + ["expected file has no runs"]
+    justified = {(_key(r["file"], _flags_text(r.get("defines", [])), "")[:2])
+                 for r in runs if r.get("subterm_convergence_ok")}
+    for key, body, _ in _sections(text):
+        m = WELLFORMED_RE.search(body)
+        if m:
+            only_subterm = m.group(1) == "1" and SUBTERM_MARK in body
+            if not (only_subterm and key[:2] in justified):
+                findings.append(f"{key[0]} [{key[1]}] {key[2]}: Tamarin reports {m.group(1)} failed "
+                                "wellformedness check(s) not justified in the expected file")
+        elif "wellformedness check" in body and "failed" in body and "were successful" not in body:
+            findings.append(f"{key[0]} [{key[1]}] {key[2]}: Tamarin reports a failed wellformedness check")
     wanted: set[tuple[str, str, str]] = set()
     for run in runs:
         flags = _flags_text(run.get("defines", []))
@@ -184,13 +200,16 @@ def load_expected(path: pathlib.Path) -> tuple[dict | None, str]:
     if not isinstance(data, dict) or not isinstance(data.get("runs"), list) or not data["runs"]:
         return None, shape
     for run in data["runs"]:
-        if not isinstance(run, dict) or set(run) - {"file", "defines", "lemmas", "note"}:
+        if not isinstance(run, dict) or set(run) - {"file", "defines", "lemmas", "note", "subterm_convergence_ok"}:
             return None, shape
         file_name, defines, lemmas = run.get("file"), run.get("defines"), run.get("lemmas")
         if not isinstance(file_name, str) or not file_name.endswith(".spthy") or "/" in file_name:
             return None, f"{shape}; bad file {file_name!r}"
         if not isinstance(defines, list) or not all(isinstance(d, str) and FLAG_RE.match(d) for d in defines):
             return None, f"{shape}; bad defines in {file_name}"
+        if "subterm_convergence_ok" in run and (not isinstance(run["subterm_convergence_ok"], str)
+                                                or not run["subterm_convergence_ok"].strip()):
+            return None, f"{shape}; subterm_convergence_ok must be a non-empty justification"
         if not isinstance(lemmas, dict) or not lemmas:
             return None, f"{shape}; no lemmas for {file_name}"
         for name, entry in lemmas.items():
@@ -231,8 +250,12 @@ def _find_tool(tool: str) -> str | None:
 
 
 def run_lemmas(tool: str, directory: pathlib.Path, expected: dict, timeout_s: int,
-               only: str = "") -> str:
-    """Run Tamarin once per expected lemma; return the run log."""
+               only: str = "", threads: int = 2) -> str:
+    """Run Tamarin once per expected lemma; return the run log.
+
+    The model files hold UTF-8 (section signs in comments), so Tamarin runs
+    under a UTF-8 locale; `threads` caps its GHC runtime threads (shared box)."""
+    env = dict(os.environ, LC_ALL="C.UTF-8", LANG="C.UTF-8")
     log: list[str] = []
     for run in expected["runs"]:
         if only and run["file"] != only:
@@ -241,11 +264,12 @@ def run_lemmas(tool: str, directory: pathlib.Path, expected: dict, timeout_s: in
         flags = _flags_text(run["defines"])
         for lemma in run["lemmas"]:
             log.append(f"{RUN_PREFIX}{run['file']} {flags} {lemma}")
-            command = [tool, f"--prove={lemma}", *[f"-D={d}" for d in run["defines"]], str(path)]
+            command = [tool, f"--prove={lemma}", *[f"-D={d}" for d in run["defines"]], str(path),
+                       "+RTS", f"-N{threads}", "-RTS"]
             started = time.monotonic()
             try:
                 done = subprocess.run(command, capture_output=True, text=True, errors="replace",
-                                      timeout=timeout_s, check=False)
+                                      timeout=timeout_s, check=False, env=env)
                 log.append(done.stdout + done.stderr)
                 if done.returncode != 0:
                     log.append(f"{ERROR_PREFIX}{run['file']}: tamarin-prover exited with status "
@@ -284,12 +308,12 @@ def main(argv: list[str]) -> int:
     if argv and argv[0] == "run":
         options = {"--tamarin": "tamarin-prover", "--dir": "model/tamarin",
                    "--log": "target/model/tamarin/run.log", "--timeout-s": str(DEFAULT_TIMEOUT_S),
-                   "--results": "", "--only": ""}
+                   "--results": "", "--only": "", "--threads": "2"}
         rest = argv[1:]
         while len(rest) >= 2 and rest[0] in options:
             options[rest[0]] = rest[1]
             rest = rest[2:]
-        if len(rest) != 1 or not options["--timeout-s"].isdigit():
+        if len(rest) != 1 or not options["--timeout-s"].isdigit() or not options["--threads"].isdigit():
             print(__doc__)
             return 2
         expected, error = load_expected(pathlib.Path(rest[0]))
@@ -302,7 +326,7 @@ def main(argv: list[str]) -> int:
                   "see model/tamarin/README.md to install it")
             return 1
         text = run_lemmas(tool, pathlib.Path(options["--dir"]), expected,
-                          int(options["--timeout-s"]), options["--only"])
+                          int(options["--timeout-s"]), options["--only"], int(options["--threads"]))
         if options["--only"]:
             expected = {"runs": [r for r in expected["runs"] if r["file"] == options["--only"]]}
         log_path = pathlib.Path(options["--log"])
