@@ -66,7 +66,14 @@ fn held(relay: &SharedRelay) -> usize {
 }
 
 fn last_queue(relay: &SharedRelay) -> [u8; 16] {
-    relay.lock().unwrap().store().queues().last().unwrap().recv_id
+    relay
+        .lock()
+        .unwrap()
+        .store()
+        .queues()
+        .last()
+        .unwrap()
+        .recv_id
 }
 
 fn erase_at_relay(relay: &SharedRelay, recv_id: [u8; 16]) {
@@ -310,7 +317,11 @@ fn withdrawal_waits_while_a_queue_is_creating_and_is_idle_when_none() {
     assert_eq!(b.region.attempts, commits, "nothing to withdraw");
     assert_eq!(b.mbx.own_generation(), 1);
     b.mbx
-        .begin_rotation(&mut b.region, &mut d, &queue_config(256, 14 * DAY, 30 * DAY))
+        .begin_rotation(
+            &mut b.region,
+            &mut d,
+            &queue_config(256, 14 * DAY, 30 * DAY),
+        )
         .unwrap();
     let commits = b.region.attempts;
     assert_eq!(
@@ -353,7 +364,9 @@ fn a_gone_live_queue_is_replaced_by_a_forced_rotation() {
     // A reboot reads the same: the gone queue's secrets are not in the region.
     reboot(&mut b, 2, T0 + 30);
     assert_eq!(b.mbx.queue_states(), vec![QueueState::Creating]);
-    b.mbx.create_queue(&mut b.region, &mut link, T0 + 40).unwrap();
+    b.mbx
+        .create_queue(&mut b.region, &mut link, T0 + 40)
+        .unwrap();
     assert_eq!(b.mbx.queue_states(), vec![QueueState::Live]);
     assert_eq!(b.mbx.own_generation(), gen + 1);
     tell(&b, &mut a);
@@ -381,7 +394,10 @@ fn a_noqueue_on_delete_of_the_live_queue_marks_it_gone() {
         recv_id,
         armed: true,
     };
-    assert!(b.mbx.poll(&mut b.region, &mut t, &mut core, T0 + 10).is_err());
+    assert!(b
+        .mbx
+        .poll(&mut b.region, &mut t, &mut core, T0 + 10)
+        .is_err());
     assert_eq!(core.delivered, vec![0]);
     assert!(b.mbx.live_queue_gone());
 }
@@ -421,14 +437,15 @@ fn forced_rotations_are_bounded() {
     for i in 0..u32::from(FORCED_ROTATIONS_MAX) {
         erase_at_relay(&relay, last_queue(&relay));
         now += 10;
-        assert!(b.mbx.poll(&mut b.region, &mut link, &mut core, now).is_err());
+        assert!(b
+            .mbx
+            .poll(&mut b.region, &mut link, &mut core, now)
+            .is_err());
         assert!(b.mbx.live_queue_gone());
         if i > 0 {
             let commits = b.region.attempts;
             assert_eq!(
-                b.mbx
-                    .force_rotation(&mut b.region, &mut d, &cfg, now)
-                    .err(),
+                b.mbx.force_rotation(&mut b.region, &mut d, &cfg, now).err(),
                 Some(MbxError::ForcedRotationWaits),
                 "within the hour"
             );
@@ -443,12 +460,12 @@ fn forced_rotations_are_bounded() {
     // The fourth: refused, shown, nothing changed.
     erase_at_relay(&relay, last_queue(&relay));
     now += FORCED_ROTATION_INTERVAL_S;
-    assert!(b.mbx.poll(&mut b.region, &mut link, &mut core, now).is_err());
-    let commits = b.region.attempts;
-    let e = b
+    assert!(b
         .mbx
-        .force_rotation(&mut b.region, &mut d, &cfg, now)
-        .err();
+        .poll(&mut b.region, &mut link, &mut core, now)
+        .is_err());
+    let commits = b.region.attempts;
+    let e = b.mbx.force_rotation(&mut b.region, &mut d, &cfg, now).err();
     assert_eq!(e, Some(MbxError::RelayLosesQueues));
     assert_eq!(e.unwrap().shown(), Some(RELAY_LOSES_QUEUES_SHOWN));
     assert_eq!(b.region.attempts, commits);
@@ -473,7 +490,10 @@ fn a_successful_fetch_resets_the_forced_rotation_run() {
     for _ in 0..u32::from(FORCED_ROTATIONS_MAX) + 2 {
         erase_at_relay(&relay, last_queue(&relay));
         now += FORCED_ROTATION_INTERVAL_S;
-        assert!(b.mbx.poll(&mut b.region, &mut link, &mut core, now).is_err());
+        assert!(b
+            .mbx
+            .poll(&mut b.region, &mut link, &mut core, now)
+            .is_err());
         b.mbx
             .force_rotation(&mut b.region, &mut d, &cfg, now)
             .unwrap();
@@ -497,7 +517,10 @@ fn a_stopped_relay_refuses_a_planned_rotation_too() {
     for _ in 0..FORCED_ROTATIONS_MAX {
         erase_at_relay(&relay, last_queue(&relay));
         now += FORCED_ROTATION_INTERVAL_S;
-        assert!(b.mbx.poll(&mut b.region, &mut link, &mut core, now).is_err());
+        assert!(b
+            .mbx
+            .poll(&mut b.region, &mut link, &mut core, now)
+            .is_err());
         b.mbx
             .force_rotation(&mut b.region, &mut d, &cfg, now)
             .unwrap();
