@@ -370,6 +370,24 @@ pub fn revocation_frame(preimage: &[u8; 32]) -> Result<Vec<u8>, ContactError> {
     Ok(out)
 }
 
+/// Where a §17 operation takes its randomness. Any [`cairn_primitives::Entropy`] is one
+/// (the oracle's test sources); on a node it is `node::ContactNode`'s narrow draw through
+/// `Node::holder_draw32`, so randomness enters the node only through its one checked
+/// source (threat T7) and no source is lent out (unit C9O-3). P2-SESSION.
+pub trait Draw {
+    /// Fills `out`.
+    ///
+    /// # Errors
+    /// CT-12 (`Entropy`) when the source fails; `out` is then not to be used.
+    fn draw(&mut self, out: &mut [u8]) -> Result<(), ContactError>;
+}
+
+impl<T: cairn_primitives::Entropy> Draw for T {
+    fn draw(&mut self, out: &mut [u8]) -> Result<(), ContactError> {
+        self.fill(out).map_err(|_| ContactError::Entropy)
+    }
+}
+
 /// Constant-time equality of two byte strings of the same public length (fingerprints,
 /// keys, hashes). Strings of different lengths are unequal.
 pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {

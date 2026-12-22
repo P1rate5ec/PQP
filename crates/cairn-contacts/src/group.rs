@@ -6,12 +6,12 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cairn_primitives::hash::sha256;
-use cairn_primitives::{aead, Entropy, SecretBytes};
+use cairn_primitives::{aead, SecretBytes};
 use zeroize::Zeroizing;
 
 use crate::kdf::{group_next, group_position};
 use crate::{
-    ct_eq, ContactError, Fingerprint, GroupEvent, APP_GROUP_KEY, FP_LEN, GROUP_DIST_FIXED,
+    ct_eq, ContactError, Draw, Fingerprint, GroupEvent, APP_GROUP_KEY, FP_LEN, GROUP_DIST_FIXED,
     GROUP_ID_LEN, GROUP_MAX_CANDIDATES, GROUP_MAX_MEMBERS, GROUP_MIN_MEMBERS, GROUP_OVERHEAD,
     GROUP_WINDOW, T_GROUP, VERSION,
 };
@@ -70,10 +70,9 @@ struct Dist {
     body_hash: [u8; 32],
 }
 
-fn draw_chain(rng: &mut impl Entropy) -> Result<SecretBytes<32>, ContactError> {
+fn draw_chain(rng: &mut impl Draw) -> Result<SecretBytes<32>, ContactError> {
     let mut raw = Zeroizing::new([0u8; 32]);
-    rng.fill(raw.as_mut_slice())
-        .map_err(|_| ContactError::Entropy)?;
+    rng.draw(raw.as_mut_slice())?;
     Ok(SecretBytes::new(*raw))
 }
 
@@ -176,7 +175,7 @@ impl Group {
     pub fn create(
         own: &Fingerprint,
         members: &[Fingerprint],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Group, ContactError> {
         if !(GROUP_MIN_MEMBERS..=GROUP_MAX_MEMBERS).contains(&members.len()) {
             return Err(ContactError::GroupBadMembers);
@@ -190,7 +189,7 @@ impl Group {
             return Err(ContactError::GroupNotMember);
         }
         let mut id = [0u8; GROUP_ID_LEN];
-        rng.fill(&mut id).map_err(|_| ContactError::Entropy)?;
+        rng.draw(&mut id)?;
         let ck = draw_chain(rng)?;
         Ok(Group {
             own: *own,
@@ -215,7 +214,7 @@ impl Group {
         own: &Fingerprint,
         from: &Fingerprint,
         body: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Group, ContactError> {
         let d = parse_dist(body)?;
         check_members(&d, own, from)?;
@@ -299,7 +298,7 @@ impl Group {
         &mut self,
         from: &Fingerprint,
         body: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<GroupEvent, ContactError> {
         let d = parse_dist(body)?;
         if !ct_eq(&d.id, &self.id) {
@@ -370,7 +369,7 @@ impl Group {
     pub fn remove_member(
         &mut self,
         member: &Fingerprint,
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<(), ContactError> {
         if !ct_eq(&self.own, &self.admin) {
             return Err(ContactError::GroupNotAdmin);

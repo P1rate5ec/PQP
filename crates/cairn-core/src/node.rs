@@ -780,30 +780,6 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         Ok(())
     }
 
-    /// P2-SESSION (proposed ruling P2S-1, not adopted): one operation of the
-    /// contacts layer (draft §17) run on this node's checked source, so that
-    /// randomness still enters the node at one place (threat T7) and §17
-    /// draws pass the continuous test. The source is lent to `f` for the call
-    /// only; `f` returns its result and whether a draw failed, which clears
-    /// `rng_ok` until the next boot's test (§6.5), as a refused draw of the
-    /// store does.
-    ///
-    /// # Errors
-    /// [`StoreError::Entropy`] while `rng_ok()` is false, `f` not called.
-    pub fn with_checked_draws<R>(
-        &mut self,
-        f: impl FnOnce(&mut CheckedEntropy<E>) -> (R, bool),
-    ) -> Result<R, StoreError> {
-        if !self.rng_ok {
-            return Err(StoreError::Entropy);
-        }
-        let (result, failed) = f(&mut self.rng);
-        if failed {
-            self.rng_ok = false;
-        }
-        Ok(result)
-    }
-
     fn note_result(&mut self, result: Result<(), StoreError>) -> Result<(), StoreError> {
         if let Err(error) = result {
             self.note_store_error(error);

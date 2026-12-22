@@ -17,18 +17,18 @@ use cairn_primitives::sig::{
     ed25519_verify, mldsa65_verify, ED25519_PK_LEN, ED25519_SIG_LEN, MLDSA65_PK_LEN,
     MLDSA65_SIG_LEN,
 };
-use cairn_primitives::{aead, xwing, Entropy, PrimError, SecretBytes};
+use cairn_primitives::{aead, xwing, PrimError, SecretBytes};
 use zeroize::Zeroizing;
 
 use crate::kdf::{self, ColdSecrets, IntroSecrets};
 use crate::{
-    ct_eq, ColdFirst, ColdReply, ContactError, ContactView, Established, Fingerprint, IntroStep,
-    Mark, RevocationOutcome, APP_INTRODUCTION, CARD_LEN, COLD_CONFIRM_LEN, COLD_CONTENT_MAX,
-    COLD_CONTENT_MIN, COLD_FIRST_FIXED, COLD_PENDING_CAP, COLD_REPLY_FIXED, CONTACT_LIMIT, FP_LEN,
-    INTRO_BODY_LEN, INTRO_H1_LEN, INTRO_H2_LEN, INTRO_H3_LEN, LABEL_MTK, MTK_HELD, MTK_LEN,
-    MTK_MAX_LIFETIME_S, MTK_SIGNED_LEN, REPLAY_CAP, REVOCATION_RECORDS, REVOKE_LEN, SUITE,
-    T_COLD_CONFIRM, T_COLD_FIRST, T_COLD_REPLY, T_INTRO_H1, T_INTRO_H2, T_INTRO_H3, T_REVOKE,
-    VERSION, XWING_CT_LEN, XWING_EK_LEN,
+    ct_eq, ColdFirst, ColdReply, ContactError, ContactView, Draw, Established, Fingerprint,
+    IntroStep, Mark, RevocationOutcome, APP_INTRODUCTION, CARD_LEN, COLD_CONFIRM_LEN,
+    COLD_CONTENT_MAX, COLD_CONTENT_MIN, COLD_FIRST_FIXED, COLD_PENDING_CAP, COLD_REPLY_FIXED,
+    CONTACT_LIMIT, FP_LEN, INTRO_BODY_LEN, INTRO_H1_LEN, INTRO_H2_LEN, INTRO_H3_LEN, LABEL_MTK,
+    MTK_HELD, MTK_LEN, MTK_MAX_LIFETIME_S, MTK_SIGNED_LEN, REPLAY_CAP, REVOCATION_RECORDS,
+    REVOKE_LEN, SUITE, T_COLD_CONFIRM, T_COLD_FIRST, T_COLD_REPLY, T_INTRO_H1, T_INTRO_H2,
+    T_INTRO_H3, T_REVOKE, VERSION, XWING_CT_LEN, XWING_EK_LEN,
 };
 
 const N0: [u8; 12] = [0u8; 12];
@@ -184,10 +184,15 @@ fn ct_of(frame: &[u8]) -> Result<&Ct, ContactError> {
 /// fails the FIPS 203 check (no stored key was checked by then).
 fn encaps(
     ek: &Ek,
-    rng: &mut impl Entropy,
+    rng: &mut impl Draw,
     bad_key: ContactError,
 ) -> Result<(Ct, SecretBytes<32>), ContactError> {
-    xwing::encaps(ek, rng).map_err(|e| match e {
+    // The key check before the draw, as `xwing::encaps` orders them.
+    xwing::check_encaps_key(ek).map_err(|_| bad_key)?;
+    let mut raw = Zeroizing::new([0u8; xwing::ENCAPS_SEED_LEN]);
+    rng.draw(raw.as_mut_slice())?;
+    let seed = SecretBytes::new(*raw);
+    xwing::encaps_derand(ek, &seed).map_err(|e| match e {
         PrimError::Entropy => ContactError::Entropy,
         _ => bad_key,
     })
@@ -576,7 +581,7 @@ impl Contacts {
         &mut self,
         a: &Fingerprint,
         b: &Fingerprint,
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<(Vec<u8>, Vec<u8>), ContactError> {
         self.guard()?;
         if !self.is_paired(a) || !self.is_paired(b) {
@@ -586,8 +591,7 @@ impl Contacts {
             return Err(ContactError::IntroBadPeer);
         }
         let mut seed = Zeroizing::new([0u8; 32]);
-        rng.fill(seed.as_mut_slice())
-            .map_err(|_| ContactError::Entropy)?;
+        rng.draw(seed.as_mut_slice())?;
         let msg = |peer: &Fingerprint| {
             let mut m = Vec::with_capacity(INTRO_BODY_LEN);
             m.push(APP_INTRODUCTION);
@@ -669,7 +673,7 @@ impl Contacts {
         &mut self,
         peer: &Fingerprint,
         card: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Option<Vec<u8>>, ContactError> {
         self.guard()?;
         let idx = self
@@ -741,7 +745,7 @@ impl Contacts {
     pub fn on_intro_frame(
         &mut self,
         frame: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<IntroStep, ContactError> {
         self.guard()?;
         match (frame.first().copied(), frame.len()) {
@@ -753,7 +757,7 @@ impl Contacts {
     }
 
     /// INTRO_H1 at R.
-    fn on_h1(&mut self, frame: &[u8], rng: &mut impl Entropy) -> Result<IntroStep, ContactError> {
+    fn on_h1(&mut self, frame: &[u8], rng: &mut impl Draw) -> Result<IntroStep, ContactError> {
         let ct_r = ct_of(frame)?;
         let (head, tag) = frame
             .split_at_checked(HEAD)
@@ -919,12 +923,11 @@ impl Contacts {
     /// CT-11, CT-12.
     pub fn begin_medium_term_key(
         &mut self,
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<[u8; XWING_EK_LEN], ContactError> {
         self.guard()?;
         let mut raw = Zeroizing::new([0u8; 32]);
-        rng.fill(raw.as_mut_slice())
-            .map_err(|_| ContactError::Entropy)?;
+        rng.draw(raw.as_mut_slice())?;
         let (dk, ek) =
             xwing::keygen_derand(&SecretBytes::new(*raw)).map_err(|_| ContactError::Entropy)?;
         self.pending_mtk = Some(Box::new(MtkKeys { ek, dk }));
@@ -976,7 +979,7 @@ impl Contacts {
         peer_card: &[u8],
         peer_mtk: &[u8],
         content: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Vec<u8>, ContactError> {
         self.guard()?;
         if !(COLD_CONTENT_MIN..=COLD_CONTENT_MAX).contains(&content.len()) {
@@ -1101,7 +1104,7 @@ impl Contacts {
         &mut self,
         peer: &Fingerprint,
         content: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Vec<u8>, ContactError> {
         self.guard()?;
         let idx = self

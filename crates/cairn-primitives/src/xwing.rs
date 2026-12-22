@@ -69,6 +69,16 @@ pub fn encaps_derand(
     Ok(encaps_to(&ek, seed))
 }
 
+/// The FIPS 203 encapsulation-key check of [`encaps`], alone, for a caller that
+/// draws its encapsulation randomness elsewhere and must refuse a bad key before
+/// it draws (as [`encaps`] does).
+///
+/// # Errors
+/// [`PrimError::InvalidPublicKey`] when the ML-KEM part of `pk` fails the check.
+pub fn check_encaps_key(pk: &[u8; PK_LEN]) -> Result<(), PrimError> {
+    check_pk(pk).map(|_| ())
+}
+
 /// The encapsulation-key check, done before any entropy is drawn.
 fn check_pk(pk: &[u8; PK_LEN]) -> Result<EncapsulationKey, PrimError> {
     <EncapsulationKey as TryKeyInit>::new(&(*pk).into()).map_err(|_| PrimError::InvalidPublicKey)
