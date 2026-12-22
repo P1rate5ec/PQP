@@ -128,6 +128,27 @@ class CompareTests(unittest.TestCase):
         findings = check_tamarin.compare(text, EXPECTED)
         self.assertTrue(any("wellformedness" in f for f in findings), findings)
 
+    def test_subterm_convergence_warning_needs_recorded_justification(self):
+        warn = ("WARNING: the following wellformedness checks failed!\n"
+                "Subterm Convergence Warning\n  User-defined equations must be convergent ...\n"
+                "  WARNING: 1 wellformedness check failed!\nsummary of summaries:")
+        text = fixture("tamarin_run.txt").replace("summary of summaries:", warn, 1)
+        findings = check_tamarin.compare(text, EXPECTED)
+        self.assertTrue(any("wellformedness" in f for f in findings), findings)
+        expected = copy.deepcopy(EXPECTED)
+        expected["runs"][0]["subterm_convergence_ok"] = "one rule, right side irreducible"
+        self.assertEqual(check_tamarin.compare(text, expected), [])
+
+    def test_justification_does_not_cover_other_wellformedness_failures(self):
+        warn = ("WARNING: the following wellformedness checks failed!\n"
+                "Subterm Convergence Warning\n  ...\nUnbound variables\n  ...\n"
+                "  WARNING: 2 wellformedness checks failed!\nsummary of summaries:")
+        text = fixture("tamarin_run.txt").replace("summary of summaries:", warn, 1)
+        expected = copy.deepcopy(EXPECTED)
+        expected["runs"][0]["subterm_convergence_ok"] = "one rule, right side irreducible"
+        findings = check_tamarin.compare(text, expected)
+        self.assertTrue(any("wellformedness" in f for f in findings), findings)
+
     def test_incomplete_never_matches(self):
         text = fixture("tamarin_run.txt").replace(
             "M1 (all-traces): verified (40 steps)", "M1 (all-traces): analysis incomplete (3 steps)")
