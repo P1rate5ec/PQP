@@ -20,6 +20,9 @@ pub mod transport;
 pub mod trust;
 pub mod wire;
 
+#[cfg(kani)]
+mod kani_proofs;
+
 /// The disposition the node returns for each offered frame (plan unit
 /// S1-U1a), re-exported for callers that implement [`CoreSink`].
 pub use cairn_core::node::Disposition;

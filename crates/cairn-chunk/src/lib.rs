@@ -341,6 +341,9 @@ fn rebuild(pending: Pending, rs: &ReedSolomon) -> Result<Vec<u8>, ChunkError> {
     Ok(object)
 }
 
+#[cfg(kani)]
+mod kani_proofs;
+
 #[cfg(test)]
 extern crate std;
 
