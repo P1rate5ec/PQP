@@ -16,7 +16,7 @@ use cairn_contacts::session::{session_seed, LABEL_CONTACT_X0};
 use cairn_contacts::*;
 use cairn_core::labels::{LABEL_SESSION_BRAID_INIT, LABEL_SESSION_CLASSICAL_ROOT};
 use cairn_core::node::{InstallStatus, Node, NodeConfig, Output};
-use cairn_core::{FullSeed, MESHTASTIC};
+use cairn_core::{FullSeed, Profile, MESHTASTIC, RETICULUM};
 use cairn_primitives::{hkdf_expand_sha256, x25519};
 use cairn_store::mem::MemMedium;
 use cairn_store::SessionStatus;
@@ -24,8 +24,8 @@ use common::*;
 
 type CN = ContactNode<MemMedium, TestRng>;
 
-fn contact_node(dev: &Dev, tag: u64) -> CN {
-    let mut config = NodeConfig::new(MESHTASTIC);
+fn contact_node(dev: &Dev, tag: u64, profile: Profile) -> CN {
+    let mut config = NodeConfig::new(profile);
     config.contacts = true;
     let node = Node::boot(MemMedium::new(4, 16), TestRng::new(9000 + tag), config)
         .unwrap()
@@ -45,20 +45,20 @@ struct Mesh {
 
 impl Mesh {
     fn new(devs: &[&Dev]) -> Mesh {
+        Mesh::with_profile(devs, MESHTASTIC)
+    }
+
+    fn with_profile(devs: &[&Dev], profile: Profile) -> Mesh {
         Mesh {
             fps: devs.iter().map(|d| d.fp).collect(),
             nodes: devs
                 .iter()
                 .enumerate()
-                .map(|(i, d)| contact_node(d, i as u64))
+                .map(|(i, d)| contact_node(d, i as u64, profile))
                 .collect(),
             seen: Vec::new(),
             now_ms: 0,
         }
-    }
-
-    fn index(&self, fp: &Fingerprint) -> usize {
-        self.fps.iter().position(|f| f == fp).unwrap()
     }
 
     /// Carries the frames in `events` (from node `from`) and everything they call for.
@@ -190,8 +190,7 @@ fn session_seed_follows_the_pairing_derivation() {
         let seed = session_seed(&own, &est).unwrap();
         let expand = |label: &str| {
             let mut out = [0u8; 32];
-            hkdf_expand_sha256(&SecretBytes::new([0x99; 32]), label.as_bytes(), &mut out)
-                .unwrap();
+            hkdf_expand_sha256(&SecretBytes::new([0x99; 32]), label.as_bytes(), &mut out).unwrap();
             out
         };
         assert_eq!(seed.role, role);
@@ -242,10 +241,20 @@ fn cold_contact_through_the_nodes_gives_a_working_session() {
     let seen = mesh.take_seen();
     assert!(seen.iter().any(|(i, e)| *i == 0
         && matches!(e, Event::ColdReply { peer, content } if *peer == ben.fp && content == b"hi Ann")));
-    assert_eq!(established(&seen, 0), vec![(ben.fp, Mark::ColdAuthenticated)]);
-    assert_eq!(established(&seen, 1), vec![(ann.fp, Mark::ColdAuthenticated)]);
+    assert_eq!(
+        established(&seen, 0),
+        vec![(ben.fp, Mark::ColdAuthenticated)]
+    );
+    assert_eq!(
+        established(&seen, 1),
+        vec![(ann.fp, Mark::ColdAuthenticated)]
+    );
     assert_eq!(mesh.status(0, 1), Some(SessionStatus::Paired));
-    assert_eq!(mesh.status(1, 0), Some(SessionStatus::Paired), "promoted by the hello");
+    assert_eq!(
+        mesh.status(1, 0),
+        Some(SessionStatus::Paired),
+        "promoted by the hello"
+    );
     let th_a = mesh.nodes[0].node().session_th(&ben.fp).unwrap();
     assert_eq!(Some(th_a), mesh.nodes[1].node().session_th(&ann.fp));
     mesh.settle();
@@ -297,16 +306,29 @@ fn introduction_through_the_nodes_gives_a_working_session() {
     let seen = mesh.take_seen();
     assert_eq!(
         established(&seen, 1),
-        vec![(carol.fp, Mark::IntroducedBy { introducer: alice.fp })]
+        vec![(
+            carol.fp,
+            Mark::IntroducedBy {
+                introducer: alice.fp
+            }
+        )]
     );
     assert_eq!(
         established(&seen, 2),
-        vec![(bob.fp, Mark::IntroducedBy { introducer: alice.fp })]
+        vec![(
+            bob.fp,
+            Mark::IntroducedBy {
+                introducer: alice.fp
+            }
+        )]
     );
     assert_eq!(mesh.status(1, 2), Some(SessionStatus::Paired));
     assert_eq!(mesh.status(2, 1), Some(SessionStatus::Paired));
     mesh.settle();
-    assert_eq!(mesh.user_message(1, 2, b"hi Carol"), vec![b"hi Carol".to_vec()]);
+    assert_eq!(
+        mesh.user_message(1, 2, b"hi Carol"),
+        vec![b"hi Carol".to_vec()]
+    );
     assert_eq!(mesh.user_message(2, 1, b"hi Bob"), vec![b"hi Bob".to_vec()]);
     assert!(
         mesh.nodes[0].node().session_th(&bob.fp).is_some(),
@@ -316,11 +338,14 @@ fn introduction_through_the_nodes_gives_a_working_session() {
 
 /// §17.9 through three paired nodes: the admin's distribution and every member's own go
 /// over the session channel (type 0x04); GROUP frames on the carrier reach the others.
+/// A three-member distribution (187 bytes) is above a Meshtastic session's body limit,
+/// and §11 chunking of the session channel is not wired, so this runs on the Reticulum
+/// profile; on Meshtastic `create_group` reports `NotSent` (`BodyTooLong`).
 #[test]
 fn a_group_through_the_nodes() {
     let (alice, bob, carol) = (Dev::new(21), Dev::new(22), Dev::new(23));
     let devs = [&alice, &bob, &carol];
-    let mut mesh = Mesh::new(&devs);
+    let mut mesh = Mesh::with_profile(&devs, RETICULUM);
     pair(&mut mesh, &devs, 0, 1, 1);
     pair(&mut mesh, &devs, 0, 2, 2);
     pair(&mut mesh, &devs, 1, 2, 3);
@@ -330,19 +355,29 @@ fn a_group_through_the_nodes() {
         .create_group(&[alice.fp, bob.fp, carol.fp])
         .unwrap();
     mesh.carry(0, out);
-    let _ = mesh.take_seen();
-    for (from, text) in [(0usize, b"from the admin".as_slice()), (1, b"from Bob"), (2, b"from Carol")] {
+    let keys = mesh.take_seen();
+    assert!(
+        !keys
+            .iter()
+            .any(|(_, e)| matches!(e, Event::NotSent { .. } | Event::Refused(_))),
+        "every distribution sent and taken"
+    );
+    for (from, text) in [
+        (0usize, b"from the admin".as_slice()),
+        (1, b"from Bob"),
+        (2, b"from Carol"),
+    ] {
         let frame = mesh.nodes[from].send_group(&id, text).unwrap();
         mesh.carry(from, vec![Event::Carrier(frame)]);
         let got: Vec<usize> = mesh
             .take_seen()
             .into_iter()
             .filter_map(|(i, e)| match e {
-                Event::GroupMessage { group, sender, content }
-                    if group == id && sender == mesh.fps[from] && content == text =>
-                {
-                    Some(i)
-                }
+                Event::GroupMessage {
+                    group,
+                    sender,
+                    content,
+                } if group == id && sender == mesh.fps[from] && content == text => Some(i),
                 _ => None,
             })
             .collect();
@@ -361,7 +396,10 @@ fn revocation_deletes_the_session() {
     let mut mesh = Mesh::new(&devs);
     pair(&mut mesh, &devs, 0, 1, 1);
     let bad = mesh.nodes[0].on_carrier(&[T_REVOKE; 10]);
-    assert!(matches!(bad.as_slice(), [Event::Refused(ContactError::RevokeMalformed)]));
+    assert!(matches!(
+        bad.as_slice(),
+        [Event::Refused(ContactError::RevokeMalformed)]
+    ));
     assert_eq!(mesh.status(0, 1), Some(SessionStatus::Paired));
     let revoke = revocation_frame(&ben.preimage).unwrap();
     let out = mesh.nodes[0].on_carrier(&revoke);
@@ -377,7 +415,7 @@ fn revocation_deletes_the_session() {
 #[test]
 fn register_paired_needs_a_session() {
     let (ann, ben) = (Dev::new(41), Dev::new(42));
-    let mut cn = contact_node(&ann, 0);
+    let mut cn = contact_node(&ann, 0, MESHTASTIC);
     assert_eq!(cn.register_paired(&ben.card), Err(WireError::NoSession));
     assert_eq!(cn.contacts().contact(&ben.fp), None);
     assert_eq!(
