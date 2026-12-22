@@ -20,9 +20,9 @@ const OFF_ID: usize = 2;
 const OFF_EPOCH: usize = OFF_ID + GROUP_ID_LEN;
 const OFF_N: usize = OFF_EPOCH + 4;
 const OFF_MEMBERS: usize = OFF_N + 1;
-/// Smallest valid distribution: two members (§17.9.2 step 1, "below 123").
+/// Smallest valid distribution: two members (§17.9.2 step 1, "below 155").
 const DIST_MIN: usize = GROUP_DIST_FIXED + GROUP_MIN_MEMBERS * FP_LEN;
-const _: () = assert!(DIST_MIN == 123);
+const _: () = assert!(DIST_MIN == 155);
 /// GROUP frame header: type and tag (§17.9.3).
 const GROUP_HEAD: usize = 1 + 4;
 
@@ -61,6 +61,8 @@ struct Dist {
     members: Vec<Fingerprint>,
     ck: SecretBytes<32>,
     start: u32,
+    /// The admin the sender names (proposed ruling P2S-2, review C-M1).
+    admin: Fingerprint,
     body_hash: [u8; 32],
 }
 
@@ -124,13 +126,15 @@ fn parse_dist(body: &[u8]) -> Result<Dist, ContactError> {
     }
     let tail = body.get(members_end..).ok_or(bad)?;
     let (ck, rest) = tail.split_first_chunk::<32>().ok_or(bad)?;
-    let start = u32::from_be_bytes(*rest.first_chunk::<4>().ok_or(bad)?);
+    let (start, rest) = rest.split_first_chunk::<4>().ok_or(bad)?;
+    let admin: Fingerprint = *rest.first_chunk::<FP_LEN>().ok_or(bad)?;
     Ok(Dist {
         id,
         epoch,
         members,
         ck: SecretBytes::new(*ck),
-        start,
+        start: u32::from_be_bytes(*start),
+        admin,
         body_hash: sha256(&[body]),
     })
 }
@@ -195,11 +199,14 @@ impl Group {
         })
     }
 
-    /// Joins from the first distribution received, `from` taken as the admin (§17.9.2,
-    /// "Join").
+    /// Joins from the first distribution received, from any member; the admin is the one
+    /// the distribution names (§17.9.2 "Join", proposed ruling P2S-2, review C-M1: before,
+    /// `from` was taken as the admin, so a member's redistribution that arrived first made
+    /// that member the admin here).
     ///
     /// # Errors
-    /// GR-01, GR-03, GR-02, CT-12.
+    /// GR-01, GR-03 (also when the named admin is not a member), GR-02 (also when the named
+    /// admin is the receiver), CT-12.
     pub fn join(
         own: &Fingerprint,
         from: &Fingerprint,
@@ -208,13 +215,21 @@ impl Group {
     ) -> Result<Group, ContactError> {
         let d = parse_dist(body)?;
         check_members(&d, own, from)?;
+        // Proposed ruling P2S-2: the named admin is another member. In `on_distribution`
+        // the same follows from the admin check there (the group's admin is a member).
+        if !contains(&d.members, &d.admin) {
+            return Err(ContactError::GroupBadMembers);
+        }
+        if ct_eq(&d.admin, own) {
+            return Err(ContactError::GroupNotMember);
+        }
         let ck = draw_chain(rng)?;
         Ok(Group {
             own: *own,
             id: d.id,
             epoch: d.epoch,
             members: d.members,
-            admin: *from,
+            admin: d.admin,
             own_chain: Chain { ck, next: 0 },
             peers: alloc::vec![Peer {
                 fp: *from,
@@ -268,6 +283,7 @@ impl Group {
         }
         out.extend_from_slice(self.own_chain.ck.expose());
         out.extend_from_slice(&self.own_chain.next.to_be_bytes());
+        out.extend_from_slice(&self.admin);
         Ok(out)
     }
 
@@ -291,6 +307,10 @@ impl Group {
         }
         if !d.members.iter().all(|m| contains(&self.members, m)) {
             return Err(ContactError::GroupBadMembers);
+        }
+        // Proposed ruling P2S-2 (review C-M1): the admin never changes.
+        if !ct_eq(&d.admin, &self.admin) {
+            return Err(ContactError::GroupConflict);
         }
         if d.epoch > self.epoch {
             if !ct_eq(from, &self.admin) {

@@ -232,7 +232,8 @@ fn with_members(body: &[u8], members: &[[u8; 32]]) -> Vec<u8> {
     for m in members {
         out.extend_from_slice(m);
     }
-    out.extend_from_slice(&body[body.len() - 36..]);
+    // chain_key, start and the named admin (proposed ruling P2S-2: 32 + 4 + 32 bytes).
+    out.extend_from_slice(&body[body.len() - 68..]);
     out
 }
 

@@ -73,8 +73,10 @@ const _: () = assert!(COLD_REPLY_FIXED == 1 + XWING_CT_LEN + AEAD_TAG_LEN);
 
 /// REVOKE (§17.5 "Total: 33").
 pub const REVOKE_LEN: usize = 33;
-/// Group sender key fixed part (§17.9.2 "Total: 59 + 32 n").
-pub const GROUP_DIST_FIXED: usize = 59;
+/// Group sender key fixed part (§17.9.2 "Total: 91 + 32 n"): type, version, group id,
+/// epoch, `n`, chain key, start and the named admin (proposed ruling P2S-2, review C-M1).
+pub const GROUP_DIST_FIXED: usize = 91;
+const _: () = assert!(GROUP_DIST_FIXED == 1 + 1 + GROUP_ID_LEN + 4 + 1 + 32 + 4 + FP_LEN);
 /// GROUP frame overhead (§17.9.3 "Total: 21 + len").
 pub const GROUP_OVERHEAD: usize = 21;
 /// Group id length (§17.9.2).

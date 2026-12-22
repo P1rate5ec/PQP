@@ -50,7 +50,7 @@ The notation is v0.3 §1 (line 11 onwards): `u32`, `u64` big-endian, `LP(x) = u3
 | 0x27 | REVOKE | on air | 33 (§17.5) |
 | 0x28 | GROUP | on air | 21 + content (§17.9.3) |
 | app 0x03 | introduction | inside a paired session (§7.8.1) | 66 (§17.7.1) |
-| app 0x04 | group sender key | inside a pairwise session (§7.8.1) | 59 + 32 n (§17.9.2) |
+| app 0x04 | group sender key | inside a pairwise session (§7.8.1) | 91 + 32 n (§17.9.2; 59 + 32 n before proposed ruling P2S-2) |
 
 Decision (v0.4 contacts): one type byte per frame, as v0.3 §7.1 tells control content apart; 0x21 to 0x28 are free in v0.3 (types 0x01 to 0x05, lines 494 to 498; pairing flights 0x11 to 0x14, lines 264 to 304) and in the internet slice (0x10 to 0x14 on its link).
 
@@ -397,21 +397,25 @@ Sent inside the pairwise session with each other member, as an application messa
 | members | 32 n | Fingerprints, strictly ascending, the sender and the recipient included |
 | chain_key | 32 | The sender's chain key at position `start` |
 | start | 4 | u32, the sender's next position |
+| admin | 32 | Fingerprint of the group's admin, one of `members` (proposed ruling P2S-2, review C-M1) |
 
-Total: 59 + 32 n
+Total: 91 + 32 n
+
+Proposed ruling P2S-2 (P2-SESSION run, 2026-12-22; AI-written, not adopted by the owner): the distribution names the admin. Before it, a joining member took the sender of the first distribution it received as the admin, so a member's own redistribution that reached a third member before the admin's made that member the admin there; removing that member then did not re-key the third member, which refused the admin's next epoch (GR-05). Reversal: drop the field and the checks it adds below.
 
 **Receipt**, `from` being the pairwise session's peer, in this order:
 
-1. Length below 123, `(length - 59)` not a multiple of 32, app_type not 0x04, version not 0x01, `n` not `(length - 59) / 32`, or epoch 0: GR-01.
+1. Length below 155, `(length - 91)` not a multiple of 32, app_type not 0x04, version not 0x01, `n` not `(length - 91) / 32`, or epoch 0: GR-01.
 2. `group_id` differs from the group's: GR-11 (not checked at join).
 3. `n` outside 2 to 16, or members not strictly ascending: GR-03.
 4. `from` or the receiver not in the members, or `from` is the receiver: GR-02.
 5. Epoch below the current: GR-04.
 6. A member not in the receiver's current members: GR-03 (not checked at join).
+6a. (P2S-2) `admin` differs from the group's admin: GR-06 (not checked at join).
 7. Epoch above the current and `from` is not the admin: GR-05. From the admin: the receiver erases every chain, adopts the epoch and members, draws a new own chain (CT-12 on failure, nothing changed), stores the admin's chain, and must send its own distribution to every other member (**Rekeyed**).
 8. Same epoch: members differ from the current: GR-06. A distribution from `from` for this epoch was already accepted: byte-identical is **Duplicate** (no change), otherwise GR-06. Else store the chain (**SenderKey**).
 
-**Join.** A member that holds no state for the group takes the first distribution it receives as from the admin: checks 1, 3 and 4 (epoch 0 is GR-01); it draws its own chain and must distribute it.
+**Join.** A member that holds no state for the group joins from the first distribution it receives, from any member: checks 1, 3 and 4 (epoch 0 is GR-01); then (P2S-2) `admin` not among the members: GR-03; `admin` is the receiver: GR-02. The group's admin is the one the distribution names, not its sender. It draws its own chain and must distribute it.
 
 **Removal.** Only the admin (GR-07); the removed device is a member other than the admin (GR-02); at least 2 members remain (GR-03). The admin erases every chain, increments the epoch, draws a new own chain and distributes it to every remaining member. Each remaining member re-keys on receipt (step 7). The removed device receives nothing of the new epoch. Cost: about n x (n - 1) pairwise messages. Until a member has received the admin's new distribution it still sends under the old epoch, which the removed device can read: stated, not prevented.
 
@@ -502,7 +506,7 @@ Every row rejects, delivers nothing and changes nothing except where it says so 
 | COLD_FIRST | 2427 + content | 12 or more |
 | COLD_REPLY | 1137 + content | 6 or more |
 | GROUP | 21 + content | 1 |
-| Group sender key (16 members, inside a session) | 571 + 21 | 3 |
+| Group sender key (16 members, inside a session) | 603 + 21 (P2S-2; 571 + 21 before) | 4 (3 before) |
 
 COLD_FIRST is larger than design:124 assumed (about 9 chunks), because it carries the whole sender card (1290 bytes) rather than a fingerprint and key. Chunking of these frames (v0.3 §11) is the carrier layer's and outside this draft.
 
