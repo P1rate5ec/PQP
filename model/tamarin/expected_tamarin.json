@@ -42,6 +42,214 @@
       }
     },
     {
+      "file": "pairing.spthy",
+      "defines": [
+        "P1"
+      ],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "P1_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p1.pv QUERY P1 (sub-query 1)",
+            "result": true
+          }
+        },
+        "P1_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p1.pv QUERY P1 (sub-query 2)",
+            "result": true
+          }
+        },
+        "X_reach_pairing_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p1.pv QUERY X_reach_pairing (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_pairing_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p1.pv QUERY X_reach_pairing (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "pairing.spthy",
+      "defines": [
+        "P2a"
+      ],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "P2a_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2a.pv QUERY P2a (sub-query 1)",
+            "result": true
+          }
+        },
+        "P2a_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2a.pv QUERY P2a (sub-query 2)",
+            "result": true
+          }
+        },
+        "X_reach_pairing_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2a.pv QUERY X_reach_pairing (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_pairing_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2a.pv QUERY X_reach_pairing (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "pairing.spthy",
+      "defines": [
+        "P2b"
+      ],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "P2b_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2b.pv QUERY P2b (sub-query 1)",
+            "result": true
+          }
+        },
+        "P2b_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2b.pv QUERY P2b (sub-query 2)",
+            "result": true
+          }
+        },
+        "X_reach_pairing_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2b.pv QUERY X_reach_pairing (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_pairing_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2b.pv QUERY X_reach_pairing (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "pairing.spthy",
+      "defines": [
+        "P2c"
+      ],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "P2c": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2c.pv QUERY P2c",
+            "result": true
+          }
+        },
+        "X_reach_pairing_both": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p2c.pv QUERY X_reach_pairing",
+            "result": false
+          }
+        },
+        "X_P2c_plain_I": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/pairing_p2c.pv QUERY X_P2c_plain (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_P2c_plain_R": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/pairing_p2c.pv QUERY X_P2c_plain (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "pairing.spthy",
+      "defines": [
+        "P3OPT"
+      ],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "P3_done_pending": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p3_optical.pv QUERY P3 (sub-query 1)",
+            "result": true
+          }
+        },
+        "P3_promoted_done": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p3_optical.pv QUERY P3 (sub-query 2)",
+            "result": true
+          }
+        },
+        "X_reach_pairing_promoted": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p3_optical.pv QUERY X_reach_pairing",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "pairing.spthy",
+      "defines": [
+        "P3SAS"
+      ],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "P3_done_pending": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p3_sas.pv QUERY P3 (sub-query 1)",
+            "result": true
+          }
+        },
+        "P3_promoted_done": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p3_sas.pv QUERY P3 (sub-query 2)",
+            "result": true
+          }
+        },
+        "X_reach_pairing_promoted": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/pairing_p3_sas.pv QUERY X_reach_pairing",
+            "result": false
+          }
+        }
+      }
+    },
+    {
       "file": "healing.spthy",
       "defines": [],
       "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
@@ -169,6 +377,146 @@
           "expect": "verified",
           "pv": {
             "query": "model/proposals/rekey_c1a_conf.pv QUERY X_reach (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "contacts_intro.spthy",
+      "defines": [],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "IN1_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_intro.pv QUERY IN1 (sub-query 1)",
+            "result": true
+          }
+        },
+        "IN1_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_intro.pv QUERY IN1 (sub-query 2)",
+            "result": true
+          }
+        },
+        "IN2_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_intro.pv QUERY IN2 (sub-query 1)",
+            "result": true
+          }
+        },
+        "IN2_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_intro.pv QUERY IN2 (sub-query 2)",
+            "result": true
+          }
+        },
+        "IN3": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/contacts_intro.pv QUERY IN3",
+            "result": false
+          }
+        },
+        "X_reach_intro_I": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_intro.pv QUERY X_reach_intro (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_intro_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_intro.pv QUERY X_reach_intro (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "contacts_cold.spthy",
+      "defines": [],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "CC1_A": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC1 (sub-query 1)",
+            "result": true
+          }
+        },
+        "CC1_B": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC1 (sub-query 2)",
+            "result": true
+          }
+        },
+        "CC2_A": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC2 (sub-query 1)",
+            "result": true
+          }
+        },
+        "CC2_B": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC2 (sub-query 2)",
+            "result": true
+          }
+        },
+        "CC3": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC3",
+            "result": true
+          }
+        },
+        "CC4": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC4",
+            "result": false
+          }
+        },
+        "CC5": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC5",
+            "result": false
+          }
+        },
+        "CC6": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC6",
+            "result": false
+          }
+        },
+        "CC7": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY CC7",
+            "result": false
+          }
+        },
+        "X_reach_cold_A": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY X_reach_cold (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_cold_B": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/contacts_cold.pv QUERY X_reach_cold (sub-query 2)",
             "result": false
           }
         }

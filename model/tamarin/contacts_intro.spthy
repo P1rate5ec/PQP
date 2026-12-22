@@ -1,0 +1,122 @@
+/* Cairn symbolic model, Tamarin port: introduction (draft
+   docs/spec-drafts/v0.4/contacts.md §17.7). Ported from
+   model/contacts_intro.pv, which stays the reference; each lemma names the
+   ProVerif query it mirrors.
+   AI-written, no human review, not a security claim.
+
+   Abstractions as the ProVerif file: X-Wing is one sound KEM; Combine,
+   Expand and the transcript hash are free functions; the AEAD tag over the
+   empty plaintext is mac(key, ad); a card is its static public key and its
+   fingerprint is fpr(card). The introducer Alice is honest when she
+   introduces (her sessions with Bob and Carol are private channels, linear
+   facts Chan here), then every seed she makes is published at once. She also
+   introduces Bob, and Carol, to devices the attacker names. Bob and Carol
+   each play I and R, unboundedly often.
+
+   Differences from the ProVerif file:
+   - Decapsulation is total (an equation): a ciphertext not made for the key
+     leaves kdec(sk, ct), which only the key holder can compute; the ProVerif
+     file makes decapsulation fail.
+   - Equality tests are restrictions (Eq). Ghost values (ProVerif's
+     senc(root, sI) outputs, guarded by fp_p = fp_h) are actions carrying
+     fp_p and fp_h; the lemmas require the two to be equal.
+   - Bob's and Carol's keys are made once (restriction OnlyOnce), as the
+     ProVerif free names skB, skC. */
+theory CairnContactsIntro
+begin
+
+functions: pk/1, kct/2, kss/2, kdec/2, fpr/1, combine/6, hexpand/2, h/2, mac/2
+equations: kdec(sk, kct(pk(sk), r)) = kss(pk(sk), r)
+
+restriction Eq: "All x y #i. Eq(x, y) @ #i ==> x = y"
+restriction OnlyOnce: "All t #i #j. OnlyOnce(t) @ #i & OnlyOnce(t) @ #j ==> #i = #j"
+
+/* Bob (channel ab, honest partner Carol) and Carol (ac, honest partner Bob). */
+rule Setup:
+  [ Fr(~skB), Fr(~skC) ]
+--[ OnlyOnce('setup') ]->
+  [ Out(pk(~skB)), Out(pk(~skC)),
+    !Dev(~skB, 'ab', fpr(pk(~skC))), !Dev(~skC, 'ac', fpr(pk(~skB))),
+    !Fps(fpr(pk(~skB)), fpr(pk(~skC))) ]
+
+/* §17.7.1: Alice introduces Bob and Carol; every seed is published. */
+rule Alice_BC:
+  [ !Fps(fpb, fpc), Fr(~seed) ]
+-->
+  [ Out(~seed), Chan('ab', <fpc, ~seed>), Chan('ac', <fpb, ~seed>) ]
+
+/* ... and each to a device the attacker names. */
+rule Alice_B_x:
+  [ !Fps(fpb, fpc), In(fpx), Fr(~seed) ]
+-->
+  [ Out(~seed), Chan('ab', <fpx, ~seed>) ]
+
+rule Alice_C_x:
+  [ !Fps(fpb, fpc), In(fpx), Fr(~seed) ]
+-->
+  [ Out(~seed), Chan('ac', <fpx, ~seed>) ]
+
+/* §17.7.4, side I: the early root (ghost for IN3), then H1. */
+rule Init_h1:
+  let fpm = fpr(pk(skm))
+      ctr = kct(pkp, ~r)
+      ssr = kss(pkp, ~r)
+      k1 = combine('lab_h1', fpm, fpp, 'ZERO', 'FPA', <seed, ssr, ctr, pkp>)
+      h1 = <'H1', ctr, mac(k1, <'H1', ctr>)>
+  in
+  [ !Dev(skm, chan, fph), Chan(chan, <fpp, seed>), In(pkp), Fr(~r) ]
+--[ IEarly(fpp, fph, combine('early', fpm, fpp, 'ZERO', 'FPA', seed)), Eq(fpr(pkp), fpp) ]->
+  [ Out(h1), StI(skm, fph, fpm, fpp, seed, ssr, ctr, pkp, h1) ]
+
+/* H2 received: decapsulate; th; root; check t2; Running; H3; Done if the
+   partner is the honest one. */
+rule Init_h3:
+  let ssi = kdec(skm, cti)
+      th = h('th', <h1, <'H2', cti>>)
+      root = combine('root', fpm, fpp, th, 'FPA', <seed, ssr, ctr, pkp, ssi, cti, pk(skm)>)
+  in
+  [ StI(skm, fph, fpm, fpp, seed, ssr, ctr, pkp, h1), In(<'H2', cti, t2>) ]
+--[ Eq(t2, mac(hexpand(root, 'cr'), th)), IRunning(fpm, fpp, root), IDone(fpm, fpp, fph, root) ]->
+  [ Out(<'H3', mac(hexpand(root, 'ci'), th)>) ]
+
+/* §17.7.4, side R: H1 checked; H2. */
+rule Resp_h2:
+  let fpm = fpr(pk(skm))
+      ssr = kdec(skm, ctr)
+      k1 = combine('lab_h1', fpp, fpm, 'ZERO', 'FPA', <seed, ssr, ctr, pk(skm)>)
+      cti = kct(pkp, ~r)
+      ssi = kss(pkp, ~r)
+      th = h('th', <<'H1', ctr, t1>, <'H2', cti>>)
+      root = combine('root', fpp, fpm, th, 'FPA', <seed, ssr, ctr, pk(skm), ssi, cti, pkp>)
+  in
+  [ !Dev(skm, chan, fph), Chan(chan, <fpp, seed>), In(pkp), In(<'H1', ctr, t1>), Fr(~r) ]
+--[ Eq(fpr(pkp), fpp), Eq(t1, mac(k1, <'H1', ctr>)), RRunning(fpp, fpm, root) ]->
+  [ Out(<'H2', cti, mac(hexpand(root, 'cr'), th)>), StR(fph, fpm, fpp, th, root) ]
+
+/* H3 checked; Done if the partner is the honest one. */
+rule Resp_done:
+  [ StR(fph, fpm, fpp, th, root), In(<'H3', t3>) ]
+--[ Eq(t3, mac(hexpand(root, 'ci'), th)), RDone(fpp, fpm, fph, root) ]->
+  [ ]
+
+/* Mirrors contacts_intro.pv QUERY IN1 (sub-query 1), attacker(sI). */
+lemma IN1_I: "All x y k #i. IDone(x, y, y, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors QUERY IN1 (sub-query 2), attacker(sR). */
+lemma IN1_R: "All x y k #i. RDone(x, y, x, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors QUERY IN2 (sub-query 1): inj-event(IDoneH(x,y,k)) ==> inj-event(RRunning(x,y,k)). */
+lemma IN2_I:
+  "All x y k #i. IDone(x, y, y, k) @ #i
+     ==> (Ex #j. RRunning(x, y, k) @ #j & #j < #i)
+         & not (Ex #i2. IDone(x, y, y, k) @ #i2 & not (#i2 = #i))"
+/* Mirrors QUERY IN2 (sub-query 2): inj-event(RDoneH(x,y,k)) ==> inj-event(IRunning(x,y,k)). */
+lemma IN2_R:
+  "All x y k #i. RDone(x, y, x, k) @ #i
+     ==> (Ex #j. IRunning(x, y, k) @ #j & #j < #i)
+         & not (Ex #i2. RDone(x, y, x, k) @ #i2 & not (#i2 = #i))"
+/* Mirrors QUERY IN3 (stated limit, ProVerif false): the early root is secret. */
+lemma IN3: "All x k #i. IEarly(x, x, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirror QUERY X_reach_intro (sub-queries 1, 2). */
+lemma X_reach_intro_I: exists-trace "Ex x y k #i. IDone(x, y, y, k) @ #i"
+lemma X_reach_intro_R: exists-trace "Ex x y k #i. RDone(x, y, x, k) @ #i"
+
+end
