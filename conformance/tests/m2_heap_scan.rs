@@ -2121,3 +2121,229 @@ fn oversize_outputs_keep_no_stale_stack_at_any_offset() {
         "oversize outputs over planted stack (shift, during on_carrier, dropping): {found:?}"
     );
 }
+
+// ---------------------------------------------------------------- C-M2
+//
+// Stage 0 exit review (2026-11-30), finding C-M2: erased contact and group
+// secrets must not stay in freed heap blocks (draft
+// `docs/spec-drafts/v0.4/contacts.md` §17.6 "erased", §17.9.1 "erases").
+// The review names the medium-term key seed, the `ss1` of a pending cold
+// contact and the group chain keys. Each unit runs a whole life (made,
+// used, erased by the protocol, dropped) with the needle armed, the state
+// held in a `Box` as a node holds it. AI-written, no human review.
+
+use cairn_contacts::{Contacts, Group, GroupEvent, CARD_LEN, LABEL_MTK, SUITE, VERSION};
+use cairn_primitives::hash::sha256;
+use cairn_primitives::xwing;
+use cairn_sim::phone::Phone;
+
+const C_NOW: u64 = 1_900_000_000;
+const C_DAY: u64 = 86_400;
+
+/// A 32-byte test secret; distinct tags never share a 16-byte window.
+fn c_key(tag: &str, n: u8) -> [u8; 32] {
+    sha256(&[tag.as_bytes(), &[n]])
+}
+
+/// Hands out one fixed 32-byte draw (a medium-term seed), on the stack.
+struct OneDraw([u8; 32]);
+
+impl Entropy for OneDraw {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), PrimError> {
+        if out.len() != 32 {
+            return Err(PrimError::Entropy);
+        }
+        out.copy_from_slice(&self.0);
+        Ok(())
+    }
+}
+
+/// A device: its phone, its certificate and static seed, and its card.
+struct CDevice {
+    phone: Phone,
+    cert: Vec<u8>,
+    seed: [u8; 32],
+}
+
+impl CDevice {
+    fn new(tag: u8) -> CDevice {
+        let mut phone = Phone::from_seed(7000 + u64::from(tag));
+        let seed = c_key("c-m2 static", tag);
+        let (_, ek) = xwing::keygen_derand(&SecretBytes::new(seed)).unwrap();
+        let cert = phone.issue_certificate(&ek, C_NOW - C_DAY, C_NOW + 30 * C_DAY);
+        CDevice { phone, cert, seed }
+    }
+
+    fn card(&self) -> &[u8] {
+        &self.cert[..CARD_LEN]
+    }
+
+    /// The node's §17 state, boxed as a node holds it.
+    fn node(&self) -> Box<Contacts> {
+        Box::new(Contacts::new(&self.cert, &SecretBytes::new(self.seed), C_NOW).unwrap())
+    }
+
+    /// A signed §17.6 medium-term key object for `ek` (draft table "medium-term key
+    /// object"; sizes checked by the contacts crate on install).
+    fn mtk_object(&self, serial: u32, ek: &[u8]) -> Vec<u8> {
+        let mut body = vec![VERSION, SUITE];
+        body.extend_from_slice(&cairn_core::cert::device_fingerprint(self.card()));
+        body.extend_from_slice(&serial.to_be_bytes());
+        body.extend_from_slice(&(C_NOW - C_DAY).to_be_bytes());
+        body.extend_from_slice(&(C_NOW + 6 * C_DAY).to_be_bytes());
+        body.extend_from_slice(ek);
+        body.extend_from_slice(&self.phone.identity_public_key()[2..]);
+        self.phone.sign_labelled(LABEL_MTK, &body)
+    }
+}
+
+fn c_needle(secret: &[u8; 32]) -> [u8; NEEDLE_LEN] {
+    secret[..NEEDLE_LEN].try_into().unwrap()
+}
+
+/// C-M2 (`erase_mtk`, the rotation of §17.6): three keys installed, so the
+/// first is erased by the third's install, and the third at the drop. No
+/// freed block holds either seed.
+#[test]
+fn c_m2_erased_medium_term_seed_leaves_no_copy() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ben = CDevice::new(1);
+    for victim in [1u8, 3] {
+        let needle = c_needle(&c_key("c-m2 mtk", victim));
+        let ((), hits) = freed_blocks_holding(&needle, || {
+            let mut node = ben.node();
+            for serial in 1..=3u8 {
+                let ek = node
+                    .begin_medium_term_key(&mut OneDraw(c_key("c-m2 mtk", serial)))
+                    .unwrap();
+                let object = ben.mtk_object(u32::from(serial), &ek);
+                assert_eq!(node.install_medium_term_key(&object), Ok(u32::from(serial)));
+            }
+            assert_eq!(node.medium_term_serials(), vec![3, 2], "key 1 erased");
+            drop(node);
+        });
+        assert_eq!(hits, NONE, "freed blocks holding medium-term seed {victim}");
+    }
+}
+
+/// A recipient of cold contacts: card and current medium-term key object.
+struct CRecipient {
+    card: Vec<u8>,
+    mtk: Vec<u8>,
+    dk: xwing::DecapsKey,
+}
+
+fn c_recipient(tag: u8) -> CRecipient {
+    let dev = CDevice::new(tag);
+    let (dk, ek) =
+        xwing::keygen_derand(&SecretBytes::new(c_key("c-m2 recipient mtk", tag))).unwrap();
+    CRecipient {
+        card: dev.card().to_vec(),
+        mtk: dev.mtk_object(1, &ek),
+        dk,
+    }
+}
+
+/// Ann's cold first messages to each recipient, her state dropped at the end.
+fn ann_sends(ann: &CDevice, to: &[CRecipient]) -> Vec<Vec<u8>> {
+    let mut node = ann.node();
+    let mut rng = SeqEntropy { next: 900 };
+    let frames = to
+        .iter()
+        .map(|r| {
+            node.cold_first(&r.card, &r.mtk, b"hello", &mut rng)
+                .unwrap()
+        })
+        .collect();
+    drop(node);
+    frames
+}
+
+/// C-M2 (`pending_out`, §17.8.1): five pending outgoing cold contacts, more
+/// than the table's first allocation holds; no freed block holds the first
+/// one's `ss1`, while it is pending or after the drop.
+#[test]
+fn c_m2_pending_cold_secret_leaves_no_copy() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ann = CDevice::new(20);
+    let to: Vec<CRecipient> = (21..26).map(c_recipient).collect();
+    let frames = ann_sends(&ann, &to);
+    let ct1: [u8; xwing::CT_LEN] = frames[0][1..1 + xwing::CT_LEN].try_into().unwrap();
+    let ss1 = xwing::decaps(&to[0].dk, &ct1);
+    let needle = c_needle(ss1.expose());
+    let (again, hits) = freed_blocks_holding(&needle, || ann_sends(&ann, &to));
+    assert_eq!(again, frames, "premise: the run is deterministic");
+    assert_eq!(hits, NONE, "freed blocks holding the first pending ss1");
+}
+
+const C_MEMBERS: usize = 6;
+
+fn c_members() -> Vec<[u8; 32]> {
+    (0..C_MEMBERS as u8).map(|i| [0x60 + i; 32]).collect()
+}
+
+/// Wipes a distribution body (it carries a chain key) before it is freed.
+fn wiped(mut body: Vec<u8>) {
+    body.fill(0);
+    drop(body);
+}
+
+/// A group of six, every distribution delivered (each member then holds
+/// five receiving chains), the admin seals twice and every member opens
+/// both. Returns the admin's chain key at position 0, read from its first
+/// distribution, and drops every member's state.
+fn group_life() -> [u8; 32] {
+    let fps = c_members();
+    let mut rng = SeqEntropy { next: 5000 };
+    let mut gs: Vec<Box<Group>> = vec![Box::new(Group::create(&fps[0], &fps, &mut rng).unwrap())];
+    let mut ck0 = [0u8; 32];
+    for fp in &fps[1..] {
+        let body = gs[0].distribution_for(fp).unwrap();
+        let at = body.len() - 32 - 4 - 32;
+        ck0.copy_from_slice(&body[at..at + 32]);
+        gs.push(Box::new(Group::join(fp, &fps[0], &body, &mut rng).unwrap()));
+        wiped(body);
+    }
+    for x in 1..C_MEMBERS {
+        for y in 0..C_MEMBERS {
+            if x == y {
+                continue;
+            }
+            let body = gs[x].distribution_for(&fps[y]).unwrap();
+            assert_eq!(
+                gs[y].on_distribution(&fps[x], &body, &mut rng),
+                Ok(GroupEvent::SenderKey)
+            );
+            wiped(body);
+        }
+    }
+    for content in [b"zero".as_slice(), b"one".as_slice()] {
+        let frame = gs[0].seal(content).unwrap();
+        for g in &mut gs[1..] {
+            assert_eq!(g.open(&frame), Ok((fps[0], content.to_vec())));
+        }
+    }
+    drop(gs);
+    ck0
+}
+
+/// C-M2 (`group.rs` chain keys, §17.9.1): the admin's chain keys at
+/// positions 0 and 1, each erased when its position is used, are in no freed
+/// block.
+#[test]
+fn c_m2_used_group_chain_key_leaves_no_copy() {
+    let _serial = SCAN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ck0 = group_life();
+    let ck1 = cairn_contacts::kdf::group_next(&SecretBytes::new(ck0)).unwrap();
+    for (name, key) in [("ck_0", ck0), ("ck_1", *ck1.expose())] {
+        let (again, hits) = freed_blocks_holding(&c_needle(&key), group_life);
+        assert_eq!(again, ck0, "premise: the run is deterministic");
+        assert_eq!(hits, NONE, "freed blocks holding the admin's {name}");
+    }
+}
