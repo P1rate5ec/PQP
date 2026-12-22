@@ -88,6 +88,13 @@ pub struct NodeConfig {
     /// application type 0x02 for [`Node::take_controls`] and may
     /// [`Node::send_control`]. `false` (the default) keeps C8: 0x02 is K-07.
     pub mailbox_control: bool,
+    /// Contacts draft §7.8.1 change (`docs/spec-drafts/v0.4/contacts.md`,
+    /// P2-SESSION, proposed ruling P2S-1, not adopted; AI-written, no human
+    /// review): the node runs a contacts layer. Its full sessions then accept
+    /// application types 0x03 (introduction) and 0x04 (group sender key) for
+    /// [`Node::take_contact_messages`], never as user messages, and may
+    /// [`Node::send_contact`]. `false` (the default) keeps C8: both are K-07.
+    pub contacts: bool,
 }
 
 /// The inbox's one setting (draft §8.6.4).
@@ -158,6 +165,7 @@ impl NodeConfig {
             rng_startup_test: no_extra_test,
             inbox: None,
             mailbox_control: false,
+            contacts: false,
         }
     }
 }
@@ -574,6 +582,17 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 content: content.to_vec(),
             })
             .collect()
+    }
+
+    /// Contacts draft §7.8.1 change (P2S-1): every contacts application
+    /// message (types 0x03 and 0x04) accepted since the last call, oldest
+    /// first, each after the receipt commit that consumed its entry, with
+    /// its type byte. RAM only, as [`Node::take_controls`]: a reboot before
+    /// the call loses them, and past [`MAX_HELD_CONTROLS`] the oldest is
+    /// dropped. They can hold secrets (an introduction seed, a chain key):
+    /// the taker wipes them. Empty on a node without `contacts`.
+    pub fn take_contact_messages(&mut self) -> Vec<Control> {
+        Vec::new()
     }
 
     /// The inbox budget of this configuration (`None` with the inbox off).

@@ -414,6 +414,26 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         self.send_app(peer, content, true)
     }
 
+    /// Send one contacts application message to `peer` (contacts draft
+    /// §7.8.1 change, P2S-1): `body` starts with its type, 0x03 or 0x04, and
+    /// goes through the §9.2 SEND row as a mailbox control message does
+    /// (not held by the exchange gate). The peer's node hands it to its
+    /// contacts layer ([`Node::take_contact_messages`]). The caller wipes
+    /// `body`.
+    ///
+    /// # Errors
+    /// K-10 ([`CoreError::Capability`]) while this node is not configured
+    /// with `contacts`; K-07 when `body` does not start with 0x03 or 0x04;
+    /// then as [`Node::send_control`]. Each refusal changes nothing.
+    pub fn send_contact(
+        &mut self,
+        peer: &Fingerprint,
+        body: &[u8],
+    ) -> Result<Vec<Output>, CoreError> {
+        let _ = (peer, body);
+        Err(CoreError::Capability(crate::caps::CapsFailure::K10))
+    }
+
     fn send_app(
         &mut self,
         peer: &Fingerprint,
