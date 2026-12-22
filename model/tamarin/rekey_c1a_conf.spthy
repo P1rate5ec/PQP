@@ -1,0 +1,89 @@
+/* Cairn proposal C1a+ (post-quantum re-key, council rule list of
+   2026-11-30), Tamarin port of model/proposals/rekey_c1a_conf.pv, which
+   stays the reference; each lemma names the ProVerif query it mirrors.
+   AI-written, no human review, not a security claim.
+
+   Scope as the ProVerif file: one post-quantum epoch E1; attacker L1 holds
+   every chain key, so every EK, CT and ACK frame is public and may be
+   injected; the attacker holds neither the authenticator A(E1) nor dk.
+   Scenarios S_CONF (rule list as adopted) and S_NOCONF (control: the ek
+   receiver confirms on any ACK), one session each (restriction OnlyOnce).
+   ML-KEM decapsulation is total, as in the ProVerif file: kdec of a
+   ciphertext not made for ek(dk) stays the term kdec(dk, ct), which only
+   the holder of dk can compute (ProVerif: reject_ss(dk, ct)).
+   MAC checks are restrictions (Eq). */
+theory CairnRekeyC1aConf
+begin
+
+functions: ek/1, kct/2, kss/2, kdec/2, h/1, kdf/2, kdf_root/3, kdf_mac/3, mac/2
+equations: kdec(dk, kct(ek(dk), r)) = kss(ek(dk), r)
+
+restriction Eq: "All x y #i. Eq(x, y) @ #i ==> x = y"
+restriction OnlyOnce: "All t #i #j. OnlyOnce(t) @ #i & OnlyOnce(t) @ #j ==> #i = #j"
+
+rule Pair_CONF:
+  [ Fr(~root0), Fr(~mac0), Fr(~dk) ]
+--[ OnlyOnce('S_CONF') ]->
+  [ Out(<'E1', 'EK', ek(~dk), mac(~mac0, <'mac_ek', 'E1', ek(~dk)>)>),
+    Sender('S_CONF', ~root0, ~mac0, ~dk), Receiver('S_CONF', ~root0, ~mac0) ]
+
+rule Pair_NOCONF:
+  [ Fr(~root0), Fr(~mac0), Fr(~dk) ]
+--[ OnlyOnce('S_NOCONF') ]->
+  [ Out(<'E1', 'EK', ek(~dk), mac(~mac0, <'mac_ek', 'E1', ek(~dk)>)>),
+    Sender('S_NOCONF', ~root0, ~mac0, ~dk), Receiver('S_NOCONF', ~root0, ~mac0) ]
+
+/* ek sender: Decaps; K_pq, K_auth; A'(e+1); check MAC_ct; accept; ACK with CONF. */
+rule EkSender:
+  let ekv = ek(dk)
+      ss = kdec(dk, ct)
+      kpq = kdf(ss, <'key', 'E1', h(ekv), h(ct)>)
+      kau = kdf(ss, <'auth_input', 'E1', h(ekv), h(ct)>)
+      mac1 = kdf_mac(root0, kau, 'E1')
+  in
+  [ Sender(scn, root0, mac0, dk), In(<'E1', 'CT', ct, mc>) ]
+--[ Eq(mc, mac(mac1, <'mac_ct', 'E1', ct>)), Accept(scn, 'E1', kpq) ]->
+  [ Out(<'E1', 'ACK', mac(mac1, <'confirm', 'E1', h(ct)>)>) ]
+
+/* ek receiver: check MAC_ek under A(e); Encaps; K_pq, K_auth; A(e+1); CT. */
+rule EkReceiver_ct:
+  let ct = kct(ekr, ~r)
+      ss = kss(ekr, ~r)
+      kpq = kdf(ss, <'key', 'E1', h(ekr), h(ct)>)
+      kau = kdf(ss, <'auth_input', 'E1', h(ekr), h(ct)>)
+      mac1 = kdf_mac(root0, kau, 'E1')
+  in
+  [ Receiver(scn, root0, mac0), In(<'E1', 'EK', ekr, mh>), Fr(~r) ]
+--[ Eq(mh, mac(mac0, <'mac_ek', 'E1', ekr>)), Made(scn, 'E1', kpq) ]->
+  [ Out(<'E1', 'CT', ct, mac(mac1, <'mac_ct', 'E1', ct>)>), Waiting(scn, ct, kpq, mac1) ]
+
+/* S_CONF: mark confirmed only on an ACK whose CONF verifies under A(e+1). */
+rule EkReceiver_confirm:
+  [ Waiting('S_CONF', ct, kpq, mac1), In(<'E1', 'ACK', cf>) ]
+--[ Eq(cf, mac(mac1, <'confirm', 'E1', h(ct)>)), Confirmed('S_CONF', 'E1', kpq) ]->
+  [ ]
+
+/* S_NOCONF (control): confirm on any ACK. */
+rule EkReceiver_confirm_noconf:
+  [ Waiting('S_NOCONF', ct, kpq, mac1), In(<'E1', 'ACK', cf>) ]
+--[ Confirmed('S_NOCONF', 'E1', kpq) ]->
+  [ ]
+
+/* Mirrors rekey_c1a_conf.pv QUERY L3r. */
+lemma L3r:
+  "All k #i. Confirmed('S_CONF', 'E1', k) @ #i ==> (Ex #j. Accept('S_CONF', 'E1', k) @ #j & #j < #i)"
+/* Mirrors QUERY L3r_control (ProVerif false). */
+lemma L3r_control:
+  "All k #i. Confirmed('S_NOCONF', 'E1', k) @ #i ==> (Ex #j. Accept('S_NOCONF', 'E1', k) @ #j & #j < #i)"
+/* Mirrors QUERY L3. */
+lemma L3:
+  "All k #i. Accept('S_CONF', 'E1', k) @ #i ==> (Ex #j. Made('S_CONF', 'E1', k) @ #j & #j < #i)"
+/* Mirrors QUERY L1_S: the K_pq the ek sender accepts (S_CONF) is secret. */
+lemma L1_S: "All k #i. Accept('S_CONF', 'E1', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors QUERY L1_R: the K_pq the ek receiver confirms (S_CONF) is secret. */
+lemma L1_R: "All k #i. Confirmed('S_CONF', 'E1', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirror QUERY X_reach (sub-queries 1, 2). */
+lemma X_reach_conf: exists-trace "Ex k #i. Confirmed('S_CONF', 'E1', k) @ #i"
+lemma X_reach_noconf: exists-trace "Ex k #i. Confirmed('S_NOCONF', 'E1', k) @ #i"
+
+end

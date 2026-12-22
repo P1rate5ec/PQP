@@ -1,0 +1,178 @@
+{
+  "runs": [
+    {
+      "file": "messages.spthy",
+      "defines": [],
+      "lemmas": {
+        "M1": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/messages.pv QUERY M1",
+            "result": true
+          }
+        },
+        "M2": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/messages.pv QUERY M2",
+            "result": true
+          }
+        },
+        "X_M1_lazy": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/messages.pv QUERY X_M1_lazy",
+            "result": false
+          }
+        },
+        "X_reach_messages_1": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/messages.pv QUERY X_reach_messages (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_messages_2": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/messages.pv QUERY X_reach_messages (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "healing.spthy",
+      "defines": [],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "H1a_1": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY H1a (sub-query 1)",
+            "result": true
+          }
+        },
+        "H1a_2": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY H1a (sub-query 2)",
+            "result": true
+          }
+        },
+        "H1b_1": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY H1b (sub-query 1)",
+            "result": true
+          }
+        },
+        "H1b_2": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY H1b (sub-query 2)",
+            "result": true
+          }
+        },
+        "H2": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/healing.pv QUERY H2",
+            "result": false
+          }
+        },
+        "H2b": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/healing.pv QUERY H2b",
+            "result": false
+          }
+        },
+        "X_reach_healing_I_H1": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY X_reach_healing (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_healing_R_H1": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY X_reach_healing (sub-query 2)",
+            "result": false
+          }
+        },
+        "X_reach_healing_I_H2b": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY X_reach_healing (sub-query 3)",
+            "result": false
+          }
+        },
+        "X_reach_healing_R_H2b": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/healing.pv QUERY X_reach_healing (sub-query 4)",
+            "result": false
+          }
+        }
+      }
+    },
+    {
+      "file": "rekey_c1a_conf.spthy",
+      "defines": [],
+      "subterm_convergence_ok": "Each equation is the only rule for its head symbol (a destructor that occurs on no other left side and on no right side); its right side is built from constructors and the rule's variables, so it is irreducible for any irreducible instance (optimally reducing, hence the finite variant property); there are no critical pairs (confluent) and every step removes a destructor (terminating). Argued by hand, AI-written, no human review.",
+      "lemmas": {
+        "L3r": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/proposals/rekey_c1a_conf.pv QUERY L3r",
+            "result": true
+          }
+        },
+        "L3r_control": {
+          "expect": "falsified",
+          "pv": {
+            "query": "model/proposals/rekey_c1a_conf.pv QUERY L3r_control",
+            "result": false
+          }
+        },
+        "L3": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/proposals/rekey_c1a_conf.pv QUERY L3",
+            "result": true
+          }
+        },
+        "L1_S": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/proposals/rekey_c1a_conf.pv QUERY L1_S",
+            "result": true
+          }
+        },
+        "L1_R": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/proposals/rekey_c1a_conf.pv QUERY L1_R",
+            "result": true
+          }
+        },
+        "X_reach_conf": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/proposals/rekey_c1a_conf.pv QUERY X_reach (sub-query 1)",
+            "result": false
+          }
+        },
+        "X_reach_noconf": {
+          "expect": "verified",
+          "pv": {
+            "query": "model/proposals/rekey_c1a_conf.pv QUERY X_reach (sub-query 2)",
+            "result": false
+          }
+        }
+      }
+    }
+  ]
+}
