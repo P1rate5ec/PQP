@@ -3,6 +3,7 @@
 //! Every refused call changes nothing: each operation computes its result first and
 //! changes the state only at the end, after every check and every entropy draw.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cairn_primitives::hash::sha256;
 use cairn_primitives::{aead, Entropy, SecretBytes};
@@ -40,6 +41,8 @@ struct Peer {
     body_hash: [u8; 32],
 }
 
+// Review C-M2: the boxed receiving chains are deliberate (see `peers`).
+#[allow(clippy::vec_box)]
 /// One member's state of one group: id, epoch, members, admin, its own sending chain and
 /// the other members' receiving chains of the current epoch.
 pub struct Group {
@@ -50,8 +53,9 @@ pub struct Group {
     members: Vec<Fingerprint>,
     admin: Fingerprint,
     own_chain: Chain,
-    /// In member (ascending) order.
-    peers: Vec<Peer>,
+    /// In member (ascending) order. Boxed (review C-M2): `insert` and growth move only
+    /// pointers, so no chain key is left in the buffer's spare capacity or a freed block.
+    peers: Vec<Box<Peer>>,
 }
 
 /// A parsed distribution; the chain key is wiped on drop.
@@ -231,14 +235,14 @@ impl Group {
             members: d.members,
             admin: d.admin,
             own_chain: Chain { ck, next: 0 },
-            peers: alloc::vec![Peer {
+            peers: alloc::vec![Box::new(Peer {
                 fp: *from,
                 chain: Chain {
                     ck: d.ck,
                     next: d.start,
                 },
                 body_hash: d.body_hash,
-            }],
+            })],
         })
     }
 
@@ -320,14 +324,14 @@ impl Group {
             self.epoch = d.epoch;
             self.members = d.members;
             self.own_chain = Chain { ck, next: 0 };
-            self.peers = alloc::vec![Peer {
+            self.peers = alloc::vec![Box::new(Peer {
                 fp: *from,
                 chain: Chain {
                     ck: d.ck,
                     next: d.start,
                 },
                 body_hash: d.body_hash,
-            }];
+            })];
             return Ok(GroupEvent::Rekeyed);
         }
         if d.members.len() != self.members.len()
@@ -346,14 +350,14 @@ impl Group {
                 Err(ContactError::GroupConflict)
             };
         }
-        let peer = Peer {
+        let peer = Box::new(Peer {
             fp: *from,
             chain: Chain {
                 ck: d.ck,
                 next: d.start,
             },
             body_hash: d.body_hash,
-        };
+        });
         let at = self.peers.partition_point(|p| p.fp < *from);
         self.peers.insert(at, peer);
         Ok(GroupEvent::SenderKey)
@@ -461,14 +465,16 @@ impl Group {
                 ck = next_ck;
             }
         }
-        for (i, pos, mk, nonce, next_ck) in candidates {
-            let Some(peer) = self.peers.get_mut(i) else {
+        // By reference (review C-M2): moving a candidate out would leave its keys in the
+        // buffer, which is freed without a wipe; dropped in place, each is wiped.
+        for (i, pos, mk, nonce, next_ck) in &candidates {
+            let Some(peer) = self.peers.get_mut(*i) else {
                 continue;
             };
             let a = aad(&tag, &self.id, self.epoch, &peer.fp);
-            if let Ok(content) = aead::open(&mk, &nonce, &a, sealed) {
+            if let Ok(content) = aead::open(mk, nonce, &a, sealed) {
                 peer.chain = Chain {
-                    ck: next_ck,
+                    ck: SecretBytes::new(*next_ck.expose()),
                     next: pos + 1,
                 };
                 return Ok((peer.fp, content));
