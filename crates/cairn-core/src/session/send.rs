@@ -198,6 +198,55 @@ impl Session {
         result
     }
 
+    /// One contacts message (contacts draft §7.8.1 change, P2S-1): `body`,
+    /// type byte first (0x03 or 0x04), through the §9.2 SEND row as a mailbox
+    /// control message goes, with the RESYNC the block-start rules call for,
+    /// all released after the one commit. Not held by the exchange gate.
+    ///
+    /// # Errors
+    /// `Halted`, `Pending`, K-10 (no contacts layer, or not a full session),
+    /// `BodyEmpty`, K-07 (another type), `BodyTooLong`, `Capped`, M-10 at the
+    /// counter limit and at LIMIT, `EpochLimit`, with nothing changed; then
+    /// as [`Session::send_message`].
+    pub(crate) fn send_contact_message<M: Medium, E: Entropy>(
+        &mut self,
+        store: &mut Store<M>,
+        body: &[u8],
+        monotonic_ms: u64,
+        audit: &mut dyn Audit,
+        rng: Option<&mut CheckedEntropy<E>>,
+    ) -> Result<Released, CoreError> {
+        if self.refuses_all() {
+            return Err(CoreError::Halted);
+        }
+        if self.status == SessionStatus::Pending {
+            return Err(CoreError::Pending);
+        }
+        if !self.is_full() || !self.contacts_on() {
+            return Err(CoreError::Capability(CapsFailure::K10));
+        }
+        match body.first() {
+            None => return Err(CoreError::BodyEmpty),
+            Some(&crate::caps::APP_INTRODUCTION | &crate::caps::APP_GROUP_KEY) => {}
+            Some(_) => return Err(CoreError::Capability(CapsFailure::K07)),
+        }
+        let framed = body.len().saturating_add(FRAME_OVERHEAD + DATA_RK_FIXED);
+        if body.len().saturating_sub(1) > self.caps_limits().max_user_body
+            || framed > self.profile.max_frame
+        {
+            return Err(CoreError::BodyTooLong);
+        }
+        self.message_gate_check()?;
+        self.tick(monotonic_ms);
+        let mut undo = self.undo_point()?;
+        let result = self.send_staged::<M, E>(store, body, audit, rng, &mut undo);
+        if result.is_err() {
+            self.roll_back(undo);
+        }
+        self.ensure_window();
+        result
+    }
+
     /// The counter limit and the send cap of a message frame (G2; R7-12).
     fn message_gate_check(&self) -> Result<(), CoreError> {
         match resync::gate(

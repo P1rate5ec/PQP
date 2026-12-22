@@ -57,6 +57,10 @@ pub(super) struct CapsRam {
     /// layer (`NodeConfig::mailbox_control`), so the own statement carries
     /// feature bit 0. Set at creation and at load, never after.
     mailbox: bool,
+    /// Contacts draft §7.8.1 change (P2S-1): the node runs a contacts layer
+    /// (`NodeConfig::contacts`), so types 0x03 and 0x04 are taken for it.
+    /// RAM only, stated nowhere; set by the node after creation and load.
+    contacts: bool,
 }
 
 impl Default for CapsRam {
@@ -75,6 +79,7 @@ impl Default for CapsRam {
             boot_gen: 0,
             again_block: 0,
             mailbox: false,
+            contacts: false,
         }
     }
 }
@@ -95,6 +100,9 @@ pub(super) enum App {
     /// Internet-slice draft §1.1: a mailbox control message with content,
     /// own feature bit 0 set: handed to the mailbox layer after the commit.
     Control,
+    /// Contacts draft §7.8.1 change (P2S-1): type 0x03 or 0x04 on a node with
+    /// a contacts layer, handed to it after the commit with its type byte.
+    Contact,
     /// Dropped before any §9 row: the row, and whether it is counted.
     Refuse(CapsFailure, bool),
 }
@@ -110,6 +118,17 @@ impl Session {
     /// Called before `restate_at_load` and before a creation's commit.
     pub(super) fn set_mailbox_control(&mut self, mailbox: bool) {
         self.caps.mailbox = mailbox;
+    }
+
+    /// Contacts draft §7.8.1 change (P2S-1): whether types 0x03 and 0x04 are
+    /// taken for the node's contacts layer.
+    pub(crate) fn set_contacts(&mut self, contacts: bool) {
+        self.caps.contacts = contacts;
+    }
+
+    /// Whether this session takes contacts messages (P2S-1).
+    pub(super) fn contacts_on(&self) -> bool {
+        self.caps.contacts
     }
 
     /// What this side states (draft §7.8.2 "What a side states", with
@@ -297,6 +316,9 @@ impl Session {
                     App::Control
                 }
             }
+            // Contacts draft §7.8.1 change (P2S-1): with the node's contacts
+            // layer off, K-07 below, as C8 says.
+            caps::APP_INTRODUCTION | caps::APP_GROUP_KEY if self.caps.contacts => App::Contact,
             _ => App::Refuse(CapsFailure::K07, true),
         }
     }

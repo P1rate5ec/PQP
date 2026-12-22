@@ -364,6 +364,8 @@ pub struct Node<M: Medium, E: Entropy> {
     /// returned, not yet taken by the mailbox layer. RAM only; at most
     /// [`MAX_HELD_CONTROLS`]. Wiped when dropped.
     controls: VecDeque<(Fingerprint, zeroize::Zeroizing<Vec<u8>>)>,
+    /// P2S-1: contacts messages for [`Node::take_contact_messages`].
+    contact_msgs: VecDeque<(Fingerprint, zeroize::Zeroizing<Vec<u8>>)>,
     last_release_ms: Option<u64>,
     /// The last value of [`Node::tick`]: rate only (§7.6).
     now_ms: u64,
@@ -442,6 +444,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             held: VecDeque::new(),
             owed_discards: Vec::with_capacity(MAX_SESSIONS),
             controls: VecDeque::new(),
+            contact_msgs: VecDeque::new(),
             last_release_ms: None,
             now_ms: 0,
             audit,
@@ -592,7 +595,13 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// dropped. They can hold secrets (an introduction seed, a chain key):
     /// the taker wipes them. Empty on a node without `contacts`.
     pub fn take_contact_messages(&mut self) -> Vec<Control> {
-        Vec::new()
+        self.contact_msgs
+            .drain(..)
+            .map(|(peer, content)| Control {
+                peer,
+                content: content.to_vec(),
+            })
+            .collect()
     }
 
     /// The inbox budget of this configuration (`None` with the inbox off).

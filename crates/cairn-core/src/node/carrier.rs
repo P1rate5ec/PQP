@@ -141,6 +141,17 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                     // Internet-slice draft §1.1: after the receipt commit,
                     // for the mailbox layer; never an output, never a user
                     // body.
+                    // P2S-1: the same for the contacts layer, type byte
+                    // included.
+                    if let Some(content) = shared.contact {
+                        if self.contact_msgs.len() >= super::MAX_HELD_CONTROLS {
+                            self.contact_msgs.pop_front();
+                        }
+                        self.contact_msgs.push_back((
+                            peer,
+                            zeroize::Zeroizing::new(content.as_bytes().to_vec()),
+                        ));
+                    }
                     if let Some(content) = shared.control {
                         if self.controls.len() >= super::MAX_HELD_CONTROLS {
                             self.controls.pop_front();
@@ -390,7 +401,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// `Node::hook_fill_owed_discards` (feature `test-hooks`) fills the list
     /// that far today; no public call of a normal build does.
     pub fn send(&mut self, peer: &Fingerprint, body: &[u8]) -> Result<Vec<Output>, CoreError> {
-        self.send_app(peer, body, false)
+        self.send_app(peer, body, AppKind::User)
     }
 
     /// Send one mailbox control message to `peer` (internet-slice draft
@@ -411,7 +422,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         peer: &Fingerprint,
         content: &[u8],
     ) -> Result<Vec<Output>, CoreError> {
-        self.send_app(peer, content, true)
+        self.send_app(peer, content, AppKind::Control)
     }
 
     /// Send one contacts application message to `peer` (contacts draft
@@ -430,15 +441,17 @@ impl<M: Medium, E: Entropy> Node<M, E> {
         peer: &Fingerprint,
         body: &[u8],
     ) -> Result<Vec<Output>, CoreError> {
-        let _ = (peer, body);
-        Err(CoreError::Capability(crate::caps::CapsFailure::K10))
+        if !self.config.contacts {
+            return Err(CoreError::Capability(crate::caps::CapsFailure::K10));
+        }
+        self.send_app(peer, body, AppKind::Contact)
     }
 
     fn send_app(
         &mut self,
         peer: &Fingerprint,
         body: &[u8],
-        control: bool,
+        kind: AppKind,
     ) -> Result<Vec<Output>, CoreError> {
         let index = self.send_row_of(peer).ok_or(CoreError::UnknownPeer)?;
         let mut outputs = Outputs::new();
@@ -450,10 +463,10 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             .ok_or(CoreError::Halted)?;
         let rng = Self::proposal_rng(self.rng_ok, &mut self.rng);
         let (store, now, audit) = (&mut self.store, self.now_ms, &mut *self.audit);
-        let result = if control {
-            session.send_control_message::<M, E>(store, body, now, audit, rng)
-        } else {
-            session.send_message::<M, E>(store, body, now, audit, rng)
+        let result = match kind {
+            AppKind::Control => session.send_control_message::<M, E>(store, body, now, audit, rng),
+            AppKind::Contact => session.send_contact_message::<M, E>(store, body, now, audit, rng),
+            AppKind::User => session.send_message::<M, E>(store, body, now, audit, rng),
         };
         let released = match result {
             Ok(released) => released,
@@ -643,4 +656,13 @@ mod tests {
         );
         assert_eq!(TestNode::after_error(Reached::Done), Disposition::Accepted);
     }
+}
+
+/// What `send_app` sends: a user message, a mailbox control message or a
+/// contacts message (P2S-1).
+#[derive(Clone, Copy)]
+enum AppKind {
+    User,
+    Control,
+    Contact,
 }
