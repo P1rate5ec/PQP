@@ -23,7 +23,7 @@ use alloc::vec::Vec;
 use cairn_core::caps::{APP_GROUP_KEY, APP_INTRODUCTION};
 use cairn_core::node::{InstallStatus, Node, Output};
 use cairn_core::CoreError;
-use cairn_primitives::{Entropy, PrimError, SecretBytes};
+use cairn_primitives::{CheckedEntropy, Entropy, SecretBytes};
 use cairn_store::Medium;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -98,20 +98,19 @@ impl From<ContactError> for WireError {
     }
 }
 
-/// The node's checked source as an [`Entropy`] for §17 (32 bytes per draw).
-struct Draw<'a, M: Medium, E: Entropy>(&'a mut Node<M, E>);
-
-impl<M: Medium, E: Entropy> Entropy for Draw<'_, M, E> {
-    fn fill(&mut self, out: &mut [u8]) -> Result<(), PrimError> {
-        let mut block = Zeroizing::new([0u8; 32]);
-        for chunk in out.chunks_mut(32) {
-            self.0
-                .holder_draw32(&mut block)
-                .map_err(|_| PrimError::Entropy)?;
-            chunk.copy_from_slice(block.get(..chunk.len()).ok_or(PrimError::Entropy)?);
-        }
-        Ok(())
-    }
+/// Runs one §17 operation on the node's checked source (`Node::with_checked_draws`):
+/// randomness enters the node at one place only (threat T7). A refused draw (CT-12)
+/// clears the node's `rng_ok`; while it is clear every operation that draws is CT-12.
+fn drawn<M: Medium, E: Entropy, R>(
+    node: &mut Node<M, E>,
+    f: impl FnOnce(&mut CheckedEntropy<E>) -> Result<R, ContactError>,
+) -> Result<R, ContactError> {
+    node.with_checked_draws(|rng| {
+        let result = f(rng);
+        let failed = matches!(result, Err(ContactError::Entropy));
+        (result, failed)
+    })
+    .unwrap_or(Err(ContactError::Entropy))
 }
 
 /// A node and its §17 state. Each group is boxed so its own chain key never moves when
@@ -189,9 +188,9 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
     /// # Errors
     /// CT-11, CT-12.
     pub fn begin_medium_term_key(&mut self) -> Result<[u8; XWING_EK_LEN], WireError> {
-        Ok(self
-            .contacts
-            .begin_medium_term_key(&mut Draw(&mut self.node))?)
+        Ok(drawn(&mut self.node, |rng| {
+            self.contacts.begin_medium_term_key(rng)
+        })?)
     }
 
     /// §17.6 step 2.
@@ -212,9 +211,9 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
         peer_mtk: &[u8],
         content: &[u8],
     ) -> Result<Vec<u8>, WireError> {
-        Ok(self
-            .contacts
-            .cold_first(peer_card, peer_mtk, content, &mut Draw(&mut self.node))?)
+        Ok(drawn(&mut self.node, |rng| {
+            self.contacts.cold_first(peer_card, peer_mtk, content, rng)
+        })?)
     }
 
     /// §17.8.3: a COLD_REPLY for the carrier.
@@ -222,9 +221,9 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
     /// # Errors
     /// As `Contacts::cold_reply`.
     pub fn cold_reply(&mut self, peer: &Fingerprint, content: &[u8]) -> Result<Vec<u8>, WireError> {
-        Ok(self
-            .contacts
-            .cold_reply(peer, content, &mut Draw(&mut self.node))?)
+        Ok(drawn(&mut self.node, |rng| {
+            self.contacts.cold_reply(peer, content, rng)
+        })?)
     }
 
     /// §17.7.1, introducer: introduces `a` and `b` over the paired sessions, `a` first.
@@ -234,7 +233,7 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
     /// # Errors
     /// As `Contacts::introduce`; a refused send as `Core`.
     pub fn introduce(&mut self, a: &Fingerprint, b: &Fingerprint) -> Result<Vec<Event>, WireError> {
-        let (to_a, to_b) = self.contacts.introduce(a, b, &mut Draw(&mut self.node))?;
+        let (to_a, to_b) = drawn(&mut self.node, |rng| self.contacts.introduce(a, b, rng))?;
         let (to_a, to_b) = (Zeroizing::new(to_a), Zeroizing::new(to_b));
         let mut events = Vec::new();
         for (peer, body) in [(a, &to_a), (b, &to_b)] {
@@ -257,9 +256,9 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
         peer: &Fingerprint,
         card: &[u8],
     ) -> Result<Option<Vec<u8>>, WireError> {
-        Ok(self
-            .contacts
-            .on_intro_card(peer, card, &mut Draw(&mut self.node))?)
+        Ok(drawn(&mut self.node, |rng| {
+            self.contacts.on_intro_card(peer, card, rng)
+        })?)
     }
 
     /// §17.9: creates a group with this node as admin and sends its distribution to every
@@ -272,7 +271,7 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
         members: &[Fingerprint],
     ) -> Result<([u8; GROUP_ID_LEN], Vec<Event>), WireError> {
         let own = self.contacts.fingerprint();
-        let group = Group::create(&own, members, &mut Draw(&mut self.node))?;
+        let group = drawn(&mut self.node, |rng| Group::create(&own, members, rng))?;
         let id = group.id();
         self.groups.push(Box::new(group));
         let mut events = Vec::new();
@@ -312,7 +311,7 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
             .position(|g| g.id() == *group)
             .ok_or(WireError::NoGroup)?;
         let g = self.groups.get_mut(at).ok_or(WireError::NoGroup)?;
-        g.remove_member(member, &mut Draw(&mut self.node))?;
+        drawn(&mut self.node, |rng| g.remove_member(member, rng))?;
         let mut events = Vec::new();
         self.distribute(at, &mut events);
         Ok(events)
@@ -340,10 +339,9 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
                 Err(e) => events.push(Event::Refused(e)),
             },
             Some(T_INTRO_H1 | T_INTRO_H2 | T_INTRO_H3) => {
-                match self
-                    .contacts
-                    .on_intro_frame(frame, &mut Draw(&mut self.node))
-                {
+                match drawn(&mut self.node, |rng| {
+                    self.contacts.on_intro_frame(frame, rng)
+                }) {
                     Ok(IntroStep::Reply(h2)) => events.push(Event::Carrier(h2)),
                     Ok(IntroStep::Done { established, reply }) => {
                         self.establish(established, reply, &mut events);
@@ -471,8 +469,7 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
         let at = self.groups.iter().position(|g| g.id() == id);
         let result = match at {
             Some(at) => match self.groups.get_mut(at) {
-                Some(g) => g
-                    .on_distribution(from, body, &mut Draw(&mut self.node))
+                Some(g) => drawn(&mut self.node, |rng| g.on_distribution(from, body, rng))
                     .map(|event| (at, event, event == GroupEvent::Rekeyed)),
                 None => Err(ContactError::GroupMalformed),
             },
@@ -488,7 +485,7 @@ impl<M: Medium, E: Entropy> ContactNode<M, E> {
                     Err(ContactError::GroupNotMember)
                 } else {
                     let own = self.contacts.fingerprint();
-                    Group::join(&own, from, body, &mut Draw(&mut self.node)).map(|g| {
+                    drawn(&mut self.node, |rng| Group::join(&own, from, body, rng)).map(|g| {
                         self.groups.push(Box::new(g));
                         // A join reports the distribution it took; the own one is sent.
                         (self.groups.len() - 1, GroupEvent::SenderKey, true)
