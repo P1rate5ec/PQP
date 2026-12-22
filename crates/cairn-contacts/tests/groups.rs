@@ -458,3 +458,98 @@ fn create_and_join_refusals() {
     ));
     assert!(Group::join(&sixteen[5], &sixteen[0], &body, &mut rng).is_ok());
 }
+
+/// Review C-M1 (stage 0 exit review, 2026-11-30): a member that hears another member's
+/// distribution before the admin's must still take the admin as admin, so a removal by the
+/// admin re-keys it and the removed member cannot read its next frame. Proposed ruling
+/// P2S-2 (not adopted): the distribution names the admin.
+#[test]
+fn c_m1_a_member_first_heard_from_a_non_admin_still_follows_the_admin() {
+    let fps: Vec<[u8; 32]> = (0..3).map(|i| gfp(1500 + i)).collect();
+    let mut rng = TestRng::new(15);
+    let mut admin = Group::create(&fps[0], &fps, &mut rng).unwrap();
+    let to_m1 = admin.distribution_for(&fps[1]).unwrap();
+    let mut m1 = Group::join(&fps[1], &fps[0], &to_m1, &mut rng).unwrap();
+    // M1's own distribution reaches M2 before the admin's.
+    let m1_to_m2 = m1.distribution_for(&fps[2]).unwrap();
+    let mut m2 = Group::join(&fps[2], &fps[1], &m1_to_m2, &mut rng).unwrap();
+    assert_eq!(
+        m2.admin(),
+        fps[0],
+        "the admin named in the frame, not the first sender"
+    );
+    let a_to_m2 = admin.distribution_for(&fps[2]).unwrap();
+    assert_eq!(
+        m2.on_distribution(&fps[0], &a_to_m2, &mut rng),
+        Ok(GroupEvent::SenderKey)
+    );
+    let m2_to_a = m2.distribution_for(&fps[0]).unwrap();
+    assert_eq!(
+        admin.on_distribution(&fps[2], &m2_to_a, &mut rng),
+        Ok(GroupEvent::SenderKey)
+    );
+    let m2_to_m1 = m2.distribution_for(&fps[1]).unwrap();
+    assert_eq!(
+        m1.on_distribution(&fps[2], &m2_to_m1, &mut rng),
+        Ok(GroupEvent::SenderKey)
+    );
+    // The admin removes M1; M2 re-keys on the admin's epoch 2.
+    admin.remove_member(&fps[1], &mut rng).unwrap();
+    let rekey = admin.distribution_for(&fps[2]).unwrap();
+    assert_eq!(
+        m2.on_distribution(&fps[0], &rekey, &mut rng),
+        Ok(GroupEvent::Rekeyed)
+    );
+    assert_eq!(m2.epoch(), 2);
+    let after = m2.distribution_for(&fps[0]).unwrap();
+    assert_eq!(
+        admin.on_distribution(&fps[2], &after, &mut rng),
+        Ok(GroupEvent::SenderKey)
+    );
+    let f = m2.seal(b"after removal").unwrap();
+    assert_eq!(
+        m1.open(&f),
+        Err(ContactError::GroupNoMatch),
+        "M1 cannot read M2's next frame"
+    );
+    assert_eq!(admin.open(&f), Ok((fps[2], b"after removal".to_vec())));
+}
+
+/// C-M1, proposed ruling P2S-2: the admin a distribution names is checked. Not a member:
+/// GR-03; the receiver itself at join: GR-02; another admin than the group's: GR-06. Each
+/// refusal changes nothing.
+#[test]
+fn c_m1_the_named_admin_is_checked() {
+    let (fps, mut gs, mut rng) = setup(3, 16);
+    let admin_at = |b: &[u8]| b.len() - FP_LEN;
+    let body = gs[1].distribution_for(&fps[2]).unwrap();
+    assert_eq!(
+        &body[admin_at(&body)..],
+        &fps[0],
+        "the admin closes the frame"
+    );
+    let mut stranger = body.clone();
+    let at = admin_at(&body);
+    stranger[at..].copy_from_slice(&gfp(4321));
+    assert!(matches!(
+        Group::join(&fps[2], &fps[1], &stranger, &mut rng),
+        Err(ContactError::GroupBadMembers)
+    ));
+    let mut own = body.clone();
+    own[at..].copy_from_slice(&fps[2]);
+    assert!(matches!(
+        Group::join(&fps[2], &fps[1], &own, &mut rng),
+        Err(ContactError::GroupNotMember)
+    ));
+    let _ = gs[1].seal(b"move on").unwrap();
+    let fresh = gs[1].distribution_for(&fps[2]).unwrap();
+    let mut other = fresh.clone();
+    other[at..].copy_from_slice(&fps[1]);
+    assert_eq!(
+        gs[2].on_distribution(&fps[1], &other, &mut rng),
+        Err(ContactError::GroupConflict)
+    );
+    assert_eq!(gs[2].admin(), fps[0]);
+    let f = gs[0].seal(b"unchanged").unwrap();
+    assert_eq!(gs[2].open(&f), Ok((fps[0], b"unchanged".to_vec())));
+}
