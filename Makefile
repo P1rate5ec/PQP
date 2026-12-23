@@ -348,3 +348,16 @@ MODEL_CONTACTS_TIMEOUT_S ?= 1800
 model-contacts:
 	@command -v "$(PROVERIF)" >/dev/null 2>&1 || { echo "model-contacts: ProVerif not found ('$(PROVERIF)'); see model/README.md"; exit 1; }
 	python3.11 scripts/check_model.py run --proverif "$(PROVERIF)" --timeout-s $(MODEL_CONTACTS_TIMEOUT_S) --log target/model/contacts/run.log --results model/results_contacts.txt model/expected_contacts.json $(CONTACTS_MODELS)
+
+# Tamarin port of the symbolic models (model/tamarin/). Not part of `verify`
+# or `model`: Tamarin and Maude are not on every machine, and some lemmas run
+# for minutes. One Tamarin process per lemma, each with its own timeout
+# (1200 s); a lemma whose result differs from model/tamarin/expected_tamarin.json
+# fails the target. See model/tamarin/README.md.
+TAMARIN ?= tamarin-prover
+MODEL_TAMARIN_TIMEOUT_S ?= 1200
+
+.PHONY: model-tamarin
+model-tamarin:
+	@command -v "$(TAMARIN)" >/dev/null 2>&1 || { echo "model-tamarin: tamarin-prover not found ('$(TAMARIN)'); see model/tamarin/README.md"; exit 1; }
+	python3.11 scripts/check_tamarin.py run --tamarin "$(TAMARIN)" --dir model/tamarin --timeout-s $(MODEL_TAMARIN_TIMEOUT_S) --log target/model/tamarin/run.log --results model/tamarin/results.txt model/tamarin/expected_tamarin.json
