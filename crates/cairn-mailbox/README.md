@@ -139,14 +139,22 @@ R7-C10. `no_std` with `alloc`, `forbid(unsafe_code)`, builds for
   builds and accepts control messages but the caller carries them. No resend
   intervals, no "answer owed" mark, no RAM send queue (7.2), no outbox carrier
   bit (7.1, needs the C9 re-freeze of P11).
-- **No point M8**: the delete list is RAM only, so a cell accepted just before a
-  power loss stays at the relay (draft 4.6 "Residue") until retention erases it,
-  and is then reported "may have been lost" (over-report, never under-report).
-  Such a cell in a closed queue also keeps that queue (and so the next planned
-  rotation) waiting until retention, because a closed queue is destroyed only
-  when found empty (a kept frame may still be needed).
-- **Not built in the layer**: withdrawal (M4), forced rotation after NOQUEUE on
-  FETCH (Q-05, Q-10; such a NOQUEUE is a `BadResponse`), a deleted or replaced
+- **Point M8 (2026-12-22, AI-written, no human review)**: the layer commits
+  each page's delete list in its record (`pending_delete`) before the DELETE
+  and sends a committed list again at the first poll of a boot, before any
+  FETCH. `QueueClient::poll` alone keeps S1-U1's RAM-only list
+  (`poll_committed` takes a `DeleteCommit`). A cell accepted just before a
+  power loss that came before M8 still stays at the relay (draft 4.6
+  "Residue") until retention erases it, and is then reported "may have been
+  lost" (over-report, never under-report). Such a cell in a closed queue also
+  keeps that queue waiting until retention.
+- **Withdrawal (M4) and forced rotation (Q-05, Q-10)** are explicit calls
+  (`Mailbox::withdraw`, `Mailbox::force_rotation`, `Mailbox::user_allows_relay`):
+  nothing starts them by itself, because the draft is not ruled. A NOQUEUE on
+  the FETCH or DELETE of the `Live` queue is still reported as a failed queue
+  (`BadResponse`) and marks it gone (`live_queue_gone`). The forced-rotation
+  counter and the hourly bound are RAM only (draft 7.4).
+- **Not built in the layer**: a deleted or replaced
   session (M9, M10, draft 7.6), D-09, D-10 (the sender does not compare
   `cell_len` with the peer's statement; a frame too long waits), and the region marker and `cairn_store::Store` binding of
   7.4 (the layer takes any `Region`).

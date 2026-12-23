@@ -90,6 +90,36 @@ pub enum ClientError {
     Link,
     /// A response that is malformed or does not answer the request (Q-01, Q-06).
     BadResponse,
+    /// The delete list could not be committed (point M8, draft 4.6 step 6):
+    /// no DELETE was sent. The caller holds the commit's own error.
+    Commit,
+}
+
+/// Where a page's delete list is committed before its DELETE is sent (point
+/// M8, draft 4.6 step 6 and 7.5). The mailbox layer commits it in the
+/// mailbox region; [`QueueClient::poll`] keeps S1-U1's RAM-only list.
+pub trait DeleteCommit {
+    /// Commits `list` for queue `recv_id`, replacing the previous list.
+    /// Returns false when nothing was committed for certain (a refusal, or a
+    /// power loss): then no DELETE is sent.
+    fn commit_delete_list(&mut self, recv_id: &[u8; 16], list: &[(u64, [u8; 32])]) -> bool;
+}
+
+/// S1-U1's RAM-only delete list: nothing to commit.
+struct RamOnly;
+
+impl DeleteCommit for RamOnly {
+    fn commit_delete_list(&mut self, _recv_id: &[u8; 16], _list: &[(u64, [u8; 32])]) -> bool {
+        true
+    }
+}
+
+/// How one page ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageEnd {
+    Next,
+    NotCommitted,
+    NoQueue,
 }
 
 impl From<crate::transport::TransportError> for ClientError {
@@ -139,6 +169,23 @@ impl QueueClient {
         link: &mut dyn Transport,
         core: &mut dyn CoreSink,
     ) -> Result<CycleReport, ClientError> {
+        self.poll_committed(link, core, &mut RamOnly)
+    }
+
+    /// [`QueueClient::poll`] with each page's delete list committed through
+    /// `lists` before its DELETE is sent (point M8, draft 4.6 step 6). A
+    /// DELETE answered NOQUEUE ends the cycle as [`CycleEnd::NoQueue`] (draft
+    /// 8.3 Q-05: NOQUEUE on FETCH or DELETE).
+    ///
+    /// # Errors
+    /// As [`QueueClient::poll`]; `Commit` when `lists` refused: no DELETE was
+    /// sent for that page and the cycle stopped.
+    pub fn poll_committed(
+        &mut self,
+        link: &mut dyn Transport,
+        core: &mut dyn CoreSink,
+        lists: &mut dyn DeleteCommit,
+    ) -> Result<CycleReport, ClientError> {
         let mut report = CycleReport {
             end: CycleEnd::NotServed,
             deleted: 0,
@@ -166,9 +213,16 @@ impl QueueClient {
                 return Ok(report);
             };
             after_seq = *last_seq;
-            if self.process_page(link, core, page, &mut report)? {
-                report.end = CycleEnd::NotCommitted;
-                return Ok(report);
+            match self.process_page(link, core, lists, page, &mut report)? {
+                PageEnd::Next => {}
+                PageEnd::NotCommitted => {
+                    report.end = CycleEnd::NotCommitted;
+                    return Ok(report);
+                }
+                PageEnd::NoQueue => {
+                    report.end = CycleEnd::NoQueue;
+                    return Ok(report);
+                }
             }
         }
         Err(ClientError::BadResponse)
@@ -219,15 +273,17 @@ impl QueueClient {
         Ok(Some((cells, remaining_s, expired_total)))
     }
 
-    /// Steps 3 to 6 for one page. Returns true when a frame came back
-    /// `NotCommitted` (the cycle ends after the delete).
+    /// Steps 3 to 6 for one page: `NotCommitted` when a frame came back
+    /// `NotCommitted` (the cycle ends after the delete), `NoQueue` when the
+    /// DELETE was answered NOQUEUE.
     fn process_page(
         &mut self,
         link: &mut dyn Transport,
         core: &mut dyn CoreSink,
+        lists: &mut dyn DeleteCommit,
         page: Vec<(u64, Vec<u8>)>,
         report: &mut CycleReport,
-    ) -> Result<bool, ClientError> {
+    ) -> Result<PageEnd, ClientError> {
         let mut delete_list: Vec<(u64, [u8; 32])> = Vec::new();
         let mut accepted: Vec<[u8; 32]> = Vec::new();
         let mut candidates: Vec<Candidate> = Vec::new();
@@ -279,32 +335,45 @@ impl QueueClient {
                 break;
             }
         }
-        // Step 6: DELETE the list, after every listed frame's disposition was
-        // returned. An empty list sends nothing (draft `count` is 1 to 16).
-        self.delete_listed(link, &delete_list, &accepted, report)?;
-        Ok(not_committed)
+        // Step 6: commit the list (M8), then DELETE it, after every listed
+        // frame's disposition was returned. An empty list commits and sends
+        // nothing (draft `count` is 1 to 16).
+        if !delete_list.is_empty() && !lists.commit_delete_list(&self.queue.recv_id, &delete_list) {
+            return Err(ClientError::Commit);
+        }
+        if !self.delete_listed(link, &delete_list, &accepted, report)? {
+            return Ok(PageEnd::NoQueue);
+        }
+        Ok(if not_committed {
+            PageEnd::NotCommitted
+        } else {
+            PageEnd::Next
+        })
     }
 
+    /// DELETE of `delete_list`; on DONE the `accepted` digests join the
+    /// deleted-digest set. False when the relay answered NOQUEUE.
     fn delete_listed(
         &mut self,
         link: &mut dyn Transport,
         delete_list: &[(u64, [u8; 32])],
         accepted: &[[u8; 32]],
         report: &mut CycleReport,
-    ) -> Result<(), ClientError> {
+    ) -> Result<bool, ClientError> {
         let Some(mut request) = wire::delete_request(
             &self.queue.recv_id,
             self.queue.recv_cap.expose(),
             delete_list,
         ) else {
-            return Ok(());
+            return Ok(true);
         };
         let answer = link.exchange(&request);
         request.zeroize();
         let answer = answer?;
-        let Ok(Response::Done { n }) = wire::parse_response(&answer, self.queue.shape.cell_len)
-        else {
-            return Err(ClientError::BadResponse);
+        let n = match wire::parse_response(&answer, self.queue.shape.cell_len) {
+            Ok(Response::Done { n }) => n,
+            Ok(Response::NoQueue) => return Ok(false),
+            _ => return Err(ClientError::BadResponse),
         };
         // A relay cannot have erased more cells than were named.
         if usize::from(n) > delete_list.len() {
@@ -317,7 +386,39 @@ impl QueueClient {
             }
             self.deleted.push_back(*digest);
         }
-        Ok(())
+        Ok(true)
+    }
+
+    /// Sends a committed delete list again (draft 4.6 step 6: "At boot, a
+    /// committed list is sent as DELETE before anything else"). On DONE the
+    /// listed digests join the deleted-digest set (each was `Accepted` or
+    /// refused by an E-row, so none can be needed again). Returns the cells
+    /// the relay erased, or `None` when it answered NOQUEUE.
+    ///
+    /// # Errors
+    /// `Link`; `BadResponse` for any other answer, or a list of more than 16.
+    pub fn resend_delete(
+        &mut self,
+        link: &mut dyn Transport,
+        list: &[(u64, [u8; 32])],
+    ) -> Result<Option<usize>, ClientError> {
+        if list.len() > usize::from(wire::MAX_PAGE) {
+            return Err(ClientError::BadResponse);
+        }
+        let digests: Vec<[u8; 32]> = list.iter().map(|(_, d)| *d).collect();
+        let mut report = CycleReport {
+            end: CycleEnd::Drained,
+            deleted: 0,
+            envelope_refused: 0,
+            fetched: 0,
+            remaining_s: None,
+            expired_total: None,
+        };
+        if self.delete_listed(link, list, &digests, &mut report)? {
+            Ok(Some(report.deleted))
+        } else {
+            Ok(None)
+        }
     }
 
     /// CLOSE (draft 4.2, 4.3): the relay refuses every later PUT; FETCH and

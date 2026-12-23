@@ -4,13 +4,19 @@
 //! rule (2.3, 6.2), the retention report (Q-07) and the mailbox session record
 //! (7.4), committed through a [`Region`] at the points of 7.5.
 //!
+//! Also (2026-12-22): the committed delete list (M8, 4.6 step 6), withdrawal
+//! (M4, 6.3) and the forced rotation with its bound (Q-05, Q-10, 6.3).
+//! Withdrawal and the forced rotation are explicit calls: nothing starts them
+//! by itself (the draft is not ruled; see the session page of 2026-12-22).
+//!
 //! **Experimental: do not rely on this for safety.** AI-written, no human
-//! review. Not built here: withdrawal (M4), forced rotation (Q-05, Q-10), the
-//! persistent delete list (M8), a deleted or replaced session (M9, M10), D-09,
+//! review. Not built here: a deleted or replaced session (M9, M10), D-09,
 //! D-10, the RAM send queue (7.2), resend intervals.
 
 use crate::cell::{recv_verifier, send_verifier, CellKeys, QueueShape};
-use crate::client::{put_frame, ClientError, CoreSink, CycleEnd, PutError, PutOutcome};
+use crate::client::{
+    put_frame, ClientError, CoreSink, CycleEnd, DeleteCommit, PutError, PutOutcome,
+};
 use crate::client::{QueueClient, RecvQueue};
 use crate::control::{
     self, read_addr, read_descriptor, state_digest, write_addr, Addr, ControlError, ControlMessage,
@@ -36,6 +42,17 @@ pub const OVERLAP_BOUND_S: u32 = 72 * 3_600;
 pub const CREATE_ATTEMPTS_MAX: u8 = 16;
 /// At most two receive queues per session (draft 6.3).
 pub const QUEUES_MAX: usize = 2;
+/// At most one forced rotation per session per hour (draft 6.3, Decision
+/// (v0.4 draft), reversible).
+pub const FORCED_ROTATION_INTERVAL_S: u32 = 3_600;
+/// After three forced rotations in a row on one relay with no successful
+/// FETCH between them, no queue is created there until the user acts (draft
+/// 6.3, Q-10).
+pub const FORCED_ROTATIONS_MAX: u8 = 3;
+/// What the user is shown for Q-10 (draft 6.3).
+pub const RELAY_LOSES_QUEUES_SHOWN: &str = "the mailbox at this relay keeps losing queues";
+/// `pending_delete` holds at most 16 entries (draft 7.4: "u8 m (0 to 16)").
+const PENDING_DELETE_MAX: usize = 16;
 /// Mailbox session record version (draft 7.4: "0x01").
 const RECORD_VERSION: u8 = 0x01;
 /// `peer_state` "none yet" (draft 7.4).
@@ -140,6 +157,16 @@ pub enum MbxError {
     /// Q-11 (draft 5.1, 8.3): no pin is configured for the relay: no CREATE
     /// was sent, nothing was committed. Shown as [`NO_PIN_SHOWN`].
     NoPin,
+    /// A withdrawal waits while a queue is `Creating` (proposed ruling of
+    /// 2026-12-22: its CREATED would state a DESCRIPTOR again).
+    WithdrawalWaits,
+    /// No `Live` queue was answered NOQUEUE in this boot: no forced rotation.
+    NoGoneQueue,
+    /// A forced rotation within an hour of the last one (draft 6.3 bound).
+    ForcedRotationWaits,
+    /// Q-10: no queue is created on this relay until the user acts. Shown as
+    /// [`RELAY_LOSES_QUEUES_SHOWN`].
+    RelayLosesQueues,
 }
 
 /// What the user is shown for Q-11 (draft 8.3, row Q-11).
@@ -151,6 +178,7 @@ impl MbxError {
     pub fn shown(self) -> Option<&'static str> {
         match self {
             MbxError::NoPin => Some(NO_PIN_SHOWN),
+            MbxError::RelayLosesQueues => Some(RELAY_LOSES_QUEUES_SHOWN),
             _ => None,
         }
     }
@@ -245,6 +273,7 @@ impl From<ClientError> for MbxError {
         match e {
             ClientError::Link => MbxError::Link,
             ClientError::BadResponse => MbxError::BadResponse,
+            ClientError::Commit => MbxError::Store,
         }
     }
 }
@@ -340,6 +369,8 @@ struct Record {
     /// `None`: none yet (generation 0).
     peer_state: Option<MailboxState>,
     queues: Vec<OwnQueue>,
+    /// Point M8's list (draft 7.4 `pending_delete`): (recv_id, seq, digest).
+    pending_delete: Vec<([u8; 16], u64, [u8; 32])>,
 }
 
 fn write_state(state: &MailboxState, out: &mut Vec<u8>) {
@@ -395,8 +426,13 @@ impl Record {
             out.extend_from_slice(&q.token);
             write_addr(&q.addr, &mut out);
         }
-        // pending_delete: the M8 list is not built in this unit; always empty.
-        out.push(0);
+        // pending_delete: point M8's list (draft 7.4).
+        out.push(u8::try_from(self.pending_delete.len()).unwrap_or(u8::MAX));
+        for (recv_id, seq, digest) in &self.pending_delete {
+            out.extend_from_slice(recv_id);
+            out.extend_from_slice(&seq.to_be_bytes());
+            out.extend_from_slice(digest);
+        }
         out
     }
 
@@ -462,8 +498,25 @@ impl Record {
                 addr,
             });
         }
-        if r.u8()? != 0 {
+        // pending_delete: at most 16 entries, each naming a queue of this
+        // record that has identifiers (a list of a removed queue is dropped
+        // in the commit that removes it).
+        let m = usize::from(r.u8()?);
+        if m > PENDING_DELETE_MAX {
             return Err(Malformed);
+        }
+        let mut pending_delete = Vec::with_capacity(m);
+        for _ in 0..m {
+            let recv_id: [u8; 16] = r.array()?;
+            let seq = r.u64()?;
+            let digest: [u8; 32] = r.array()?;
+            if !queues
+                .iter()
+                .any(|q| q.state != QueueState::Creating && q.recv_id == recv_id)
+            {
+                return Err(Malformed);
+            }
+            pending_delete.push((recv_id, seq, digest));
         }
         r.finished()?;
         Ok(Record {
@@ -475,7 +528,19 @@ impl Record {
             peer_gen,
             peer_state,
             queues,
+            pending_delete,
         })
+    }
+
+    /// Drops delete-list entries of queues the record no longer holds with
+    /// identifiers: they can never be sent.
+    fn prune_pending(&mut self) {
+        let queues = &self.queues;
+        self.pending_delete.retain(|(id, _, _)| {
+            queues
+                .iter()
+                .any(|q| q.state != QueueState::Creating && q.recv_id == *id)
+        });
     }
 
     /// A second copy, through the encoding (so every record held is one the
@@ -486,6 +551,42 @@ impl Record {
         bytes.zeroize();
         out
     }
+}
+
+/// The draft's ranges for a new queue (4.2 CREATE).
+fn check_config(cfg: &QueueConfig) -> Result<(), MbxError> {
+    if cfg.cell_len < wire::MIN_CELL_LEN
+        || cfg.quota_cells == 0
+        || cfg.retention_s == 0
+        || cfg.lifetime_s == 0
+        || cfg.token.len() > wire::TOKEN_MAX
+    {
+        return Err(MbxError::Config);
+    }
+    Ok(())
+}
+
+/// A new queue `Creating` with fresh `recv_cap` and `queue_secret` and
+/// `create_attempts` = 1 (draft 4.1, M1). Nothing is committed here.
+fn new_creating(draw: &mut dyn Draw32, cfg: &QueueConfig) -> Result<OwnQueue, MbxError> {
+    let recv_cap = draw.draw32().ok_or(MbxError::Draw)?;
+    let queue_secret = draw.draw32().ok_or(MbxError::Draw)?;
+    Ok(OwnQueue {
+        state: QueueState::Creating,
+        create_attempts: 1,
+        recv_cap,
+        queue_secret,
+        recv_id: [0; 16],
+        send_id: [0; 16],
+        cell_len: cfg.cell_len,
+        quota_cells: cfg.quota_cells,
+        retention_s: cfg.retention_s,
+        lifetime_s: cfg.lifetime_s,
+        expired_seen: 0,
+        relay_key_hash: cfg.relay_key_hash,
+        token: cfg.token.clone(),
+        addr: cfg.addr.clone(),
+    })
 }
 
 /// The mailbox layer of one session.
@@ -503,6 +604,59 @@ pub struct Mailbox {
     overlap_since: Vec<([u8; 16], u32)>,
     /// RAM: one client per queue with identifiers (the deleted-digest sets).
     clients: Vec<QueueClient>,
+    /// RAM: the committed delete list is still to be sent (draft 4.6 step 6:
+    /// at boot, before anything else).
+    boot_delete_owed: bool,
+    /// RAM: the `Live` queue the relay answered NOQUEUE on FETCH or DELETE in
+    /// this boot (Q-05).
+    gone_live: Option<[u8; 16]>,
+    /// RAM: when the last forced rotation was committed (draft 6.3 bound).
+    last_forced: Option<u32>,
+    /// RAM: forced rotations in a row per relay (by its pin) with no
+    /// successful FETCH there between them (draft 6.3, Q-10; 7.4 "the
+    /// forced-rotation counter").
+    forced_runs: Vec<([u8; 32], u8)>,
+}
+
+/// Commits a page's delete list in the mailbox region (M8) for the client.
+struct RegionLists<'a> {
+    rec: &'a mut Record,
+    region: &'a mut dyn Region,
+    error: Option<MbxError>,
+}
+
+impl DeleteCommit for RegionLists<'_> {
+    fn commit_delete_list(&mut self, recv_id: &[u8; 16], list: &[(u64, [u8; 32])]) -> bool {
+        let mut next = match self.rec.duplicate() {
+            Ok(next) => next,
+            Err(e) => {
+                self.error = Some(e);
+                return false;
+            }
+        };
+        next.pending_delete = list.iter().map(|(seq, d)| (*recv_id, *seq, *d)).collect();
+        if next.pending_delete.len() > PENDING_DELETE_MAX {
+            self.error = Some(MbxError::Unreadable);
+            return false;
+        }
+        let mut bytes = next.encode();
+        let result = self.region.commit(&bytes);
+        bytes.zeroize();
+        match result {
+            Ok(()) => {
+                *self.rec = next;
+                true
+            }
+            Err(RegionError::Refused) => {
+                self.error = Some(MbxError::Store);
+                false
+            }
+            Err(RegionError::PowerLost) => {
+                self.error = Some(MbxError::PowerLost);
+                false
+            }
+        }
+    }
 }
 
 impl core::fmt::Debug for Mailbox {
@@ -536,6 +690,7 @@ impl Mailbox {
             peer_gen: 0,
             peer_state: None,
             queues: Vec::new(),
+            pending_delete: Vec::new(),
         };
         let mut mbx = Mailbox::from_record(session, rec, 0)?;
         let next = mbx.rec.duplicate()?;
@@ -569,6 +724,10 @@ impl Mailbox {
             create_fresh: false,
             overlap_since,
             clients: Vec::new(),
+            boot_delete_owed: true,
+            gone_live: None,
+            last_forced: None,
+            forced_runs: Vec::new(),
         };
         mbx.sync_clients().map_err(|_| MbxError::Unreadable)?;
         Ok(mbx)
@@ -617,7 +776,8 @@ impl Mailbox {
 
     /// Commits `next` and only then makes it the layer's state (commit before
     /// anything is acted on, draft 7.5).
-    fn commit(&mut self, region: &mut dyn Region, next: Record) -> Result<(), MbxError> {
+    fn commit(&mut self, region: &mut dyn Region, mut next: Record) -> Result<(), MbxError> {
+        next.prune_pending();
         let mut bytes = next.encode();
         let result = region.commit(&bytes);
         bytes.zeroize();
@@ -650,6 +810,38 @@ impl Mailbox {
     #[must_use]
     pub fn queue_states(&self) -> Vec<QueueState> {
         self.rec.queues.iter().map(|q| q.state).collect()
+    }
+
+    /// Entries of the committed delete list (point M8, draft 7.4).
+    #[must_use]
+    pub fn pending_delete_len(&self) -> usize {
+        self.rec.pending_delete.len()
+    }
+
+    /// The own state is NONE (draft 2.3: at creation, or after a withdrawal).
+    #[must_use]
+    pub fn own_state_is_none(&self) -> bool {
+        matches!(self.rec.own_state, MailboxState::None)
+    }
+
+    /// The relay answered NOQUEUE on the FETCH or DELETE of the `Live` queue
+    /// in this boot (Q-05): a forced rotation may replace it.
+    #[must_use]
+    pub fn live_queue_gone(&self) -> bool {
+        self.gone_live.is_some()
+    }
+
+    /// Q-10: queue creation on the relay with this pin is stopped.
+    fn relay_stopped(&self, relay_key_hash: &[u8; 32]) -> bool {
+        self.forced_runs
+            .iter()
+            .any(|(h, n)| h == relay_key_hash && *n >= FORCED_ROTATIONS_MAX)
+    }
+
+    /// The user acted on Q-10 for the relay with this pin: queues may be
+    /// created there again, and its run of forced rotations starts anew.
+    pub fn user_allows_relay(&mut self, relay_key_hash: &[u8; 32]) {
+        self.forced_runs.retain(|(h, _)| h != relay_key_hash);
     }
 
     /// The own state is owed while the peer has not acknowledged the own
@@ -776,35 +968,119 @@ impl Mailbox {
         if self.rec.own_gen == u32::MAX {
             return Err(MbxError::D06);
         }
-        if cfg.cell_len < wire::MIN_CELL_LEN
-            || cfg.quota_cells == 0
-            || cfg.retention_s == 0
-            || cfg.lifetime_s == 0
-            || cfg.token.len() > wire::TOKEN_MAX
-        {
-            return Err(MbxError::Config);
+        check_config(cfg)?;
+        if self.relay_stopped(&cfg.relay_key_hash) {
+            return Err(MbxError::RelayLosesQueues);
         }
-        let recv_cap = draw.draw32().ok_or(MbxError::Draw)?;
-        let queue_secret = draw.draw32().ok_or(MbxError::Draw)?;
         let mut next = self.rec.duplicate()?;
-        next.queues.push(OwnQueue {
-            state: QueueState::Creating,
-            create_attempts: 1,
-            recv_cap,
-            queue_secret,
-            recv_id: [0; 16],
-            send_id: [0; 16],
-            cell_len: cfg.cell_len,
-            quota_cells: cfg.quota_cells,
-            retention_s: cfg.retention_s,
-            lifetime_s: cfg.lifetime_s,
-            expired_seen: 0,
-            relay_key_hash: cfg.relay_key_hash,
-            token: cfg.token.clone(),
-            addr: cfg.addr.clone(),
-        });
+        next.queues.push(new_creating(draw, cfg)?);
         self.commit(region, next)?;
         self.create_fresh = true;
+        Ok(())
+    }
+
+    /// Withdrawal (draft 6.3 "Withdrawal", S1D-13): one commit (M4) of the own
+    /// state NONE at generation + 1, owed, and the `Live` queue `Overlap`;
+    /// the queue is then closed, drained and destroyed by [`Mailbox::poll`]
+    /// as in 6.3 steps 4 to 6. With the own state NONE and no `Live` queue,
+    /// there is nothing to withdraw: nothing is committed.
+    ///
+    /// # Errors
+    /// `WithdrawalWaits` while a queue is `Creating`; `D06` at the last
+    /// generation; `Store` or `PowerLost`. Nothing changes on an error.
+    pub fn withdraw(&mut self, region: &mut dyn Region, now: u32) -> Result<(), MbxError> {
+        if self.creating().is_some() {
+            return Err(MbxError::WithdrawalWaits);
+        }
+        let live = self
+            .rec
+            .queues
+            .iter()
+            .find(|q| q.state == QueueState::Live)
+            .map(|q| q.recv_id);
+        if live.is_none() && self.own_state_is_none() {
+            return Ok(());
+        }
+        let mut next = self.rec.duplicate()?;
+        next.own_gen = next.own_gen.checked_add(1).ok_or(MbxError::D06)?;
+        next.own_state = MailboxState::None;
+        for q in &mut next.queues {
+            if q.state == QueueState::Live {
+                q.state = QueueState::Overlap;
+            }
+        }
+        self.commit(region, next)?;
+        if let Some(id) = live {
+            self.overlap_since.push((id, now));
+        }
+        Ok(())
+    }
+
+    /// A forced rotation (draft 6.3 "Forced rotation", Q-05) after the relay
+    /// answered NOQUEUE on the FETCH or DELETE of the `Live` queue in this
+    /// boot: in one commit (M1 of the forced rotation) the gone queue is
+    /// removed with its secrets and a new queue is `Creating`, so the count
+    /// does not rise; then [`Mailbox::create_queue`] as for any rotation.
+    /// The own state still names the gone queue until M2. If a planned
+    /// rotation's queue is already `Creating`, it becomes the replacement and
+    /// nothing new is drawn (proposed ruling of 2026-12-22).
+    ///
+    /// Bound (draft 6.3, Decision (v0.4 draft)): at most one per session per
+    /// [`FORCED_ROTATION_INTERVAL_S`]; after [`FORCED_ROTATIONS_MAX`] in a
+    /// row on one relay with no successful FETCH there between them, no
+    /// queue is created on that relay until [`Mailbox::user_allows_relay`].
+    ///
+    /// # Errors
+    /// `NoGoneQueue`; `ForcedRotationWaits`; `RelayLosesQueues` (Q-10, shown);
+    /// `D06`; `Config`; `Draw`; `Store` or `PowerLost`. Nothing changes on an
+    /// error.
+    pub fn force_rotation(
+        &mut self,
+        region: &mut dyn Region,
+        draw: &mut dyn Draw32,
+        cfg: &QueueConfig,
+        now: u32,
+    ) -> Result<(), MbxError> {
+        let gone = self.gone_live.ok_or(MbxError::NoGoneQueue)?;
+        let gone_relay = self
+            .rec
+            .queues
+            .iter()
+            .find(|q| q.state == QueueState::Live && q.recv_id == gone)
+            .map(|q| q.relay_key_hash)
+            .ok_or(MbxError::NoGoneQueue)?;
+        if let Some(last) = self.last_forced {
+            if now < last.saturating_add(FORCED_ROTATION_INTERVAL_S) {
+                return Err(MbxError::ForcedRotationWaits);
+            }
+        }
+        if self.rec.own_gen == u32::MAX {
+            return Err(MbxError::D06);
+        }
+        check_config(cfg)?;
+        if self.relay_stopped(&cfg.relay_key_hash) {
+            return Err(MbxError::RelayLosesQueues);
+        }
+        let mut next = self.rec.duplicate()?;
+        next.queues
+            .retain(|q| !(q.state == QueueState::Live && q.recv_id == gone));
+        let fresh = self.creating().is_none();
+        if fresh {
+            next.queues.push(new_creating(draw, cfg)?);
+        }
+        if next.queues.len() > QUEUES_MAX {
+            return Err(MbxError::RotationWaits);
+        }
+        self.commit(region, next)?;
+        self.gone_live = None;
+        self.last_forced = Some(now);
+        match self.forced_runs.iter_mut().find(|(h, _)| *h == gone_relay) {
+            Some((_, n)) => *n = n.saturating_add(1),
+            None => self.forced_runs.push((gone_relay, 1)),
+        }
+        if fresh {
+            self.create_fresh = true;
+        }
         Ok(())
     }
 
@@ -1066,24 +1342,60 @@ impl Mailbox {
             .map(|q| (q.recv_id, q.state))
             .collect();
         let attempted = fetched.len();
+        // Draft 4.6 step 6: at boot, a committed delete list is sent as
+        // DELETE before anything else. A queue whose list could not be sent
+        // is not fetched in this poll.
+        let unsent = self.resend_committed_list(region, links, core, &mut report)?;
         for (recv_id, state) in fetched {
+            if unsent.contains(&recv_id) {
+                continue;
+            }
             let (addr, pin) = self.relay_of(&recv_id)?;
-            let client = self
+            let position = self
                 .clients
-                .iter_mut()
-                .find(|c| c.recv_id() == recv_id)
+                .iter()
+                .position(|c| c.recv_id() == recv_id)
                 .ok_or(MbxError::Unreadable)?;
-            let polled = match links.batch(&addr, &pin) {
-                Ok(mut link) => client.poll(&mut *link, core).map_err(MbxError::from),
-                Err(e) => Err(e),
+            // The client is taken out while its cycle runs, so that its
+            // delete lists can be committed in this layer's record (M8).
+            let mut client = self.clients.remove(position);
+            let mut lists = RegionLists {
+                rec: &mut self.rec,
+                region: &mut *region,
+                error: None,
             };
+            let polled = match links.batch(&addr, &pin) {
+                Ok(mut link) => client.poll_committed(&mut *link, core, &mut lists),
+                Err(e) => {
+                    lists.error = Some(e);
+                    Err(ClientError::Commit)
+                }
+            };
+            let commit_error = lists.error;
+            self.clients.insert(position, client);
             let cycle = match polled {
                 Ok(cycle) => cycle,
-                Err(error) => {
+                Err(ClientError::Commit) => {
+                    let error = commit_error.unwrap_or(MbxError::Store);
+                    if matches!(
+                        error,
+                        MbxError::Store | MbxError::PowerLost | MbxError::Unreadable
+                    ) {
+                        // A failed M8 commit: no DELETE was sent; stop.
+                        return Err(error);
+                    }
                     report.failed.push(QueueFailure {
                         recv_id,
                         state,
                         error,
+                    });
+                    continue;
+                }
+                Err(e) => {
+                    report.failed.push(QueueFailure {
+                        recv_id,
+                        state,
+                        error: MbxError::from(e),
                     });
                     continue;
                 }
@@ -1093,22 +1405,16 @@ impl Mailbox {
                 continue;
             }
             if cycle.end == CycleEnd::NoQueue {
-                // S-M1, harden later (unit s1-rest of 2026-12-19): the relay
-                // no longer has the queue, so it holds no cell to drain. For
-                // a `Closing` queue that is step 5's "0 cells": on to
-                // `Destroying` (step 6 takes NOQUEUE as done). Any other
-                // state is a failure as before (forced rotation, Q-05, is
-                // not built).
-                if state == QueueState::Closing {
-                    self.set_state(region, &recv_id, QueueState::Destroying)?;
-                } else {
-                    report.failed.push(QueueFailure {
-                        recv_id,
-                        state,
-                        error: MbxError::BadResponse,
-                    });
-                }
+                self.queue_gone(region, &recv_id, state, &mut report)?;
                 continue;
+            }
+            if cycle.remaining_s.is_some() {
+                // A successful FETCH on this relay ends its run of forced
+                // rotations (draft 6.3, Q-10).
+                if let Ok((_, pin)) = self.relay_of(&recv_id) {
+                    self.forced_runs
+                        .retain(|(h, n)| *h != pin || *n >= FORCED_ROTATIONS_MAX);
+                }
             }
             self.note_expired(region, &recv_id, cycle.expired_total, &mut report)?;
             if state == QueueState::Live && cycle.remaining_s.is_some_and(|r| r < ROTATION_MARGIN_S)
@@ -1175,6 +1481,111 @@ impl Mailbox {
             self.commit(region, next)?;
         }
         Ok(report)
+    }
+
+    /// NOQUEUE on the FETCH or DELETE of a queue. S-M1, harden later (unit
+    /// s1-rest of 2026-12-19): the relay no longer has the queue, so it holds
+    /// no cell to drain. For a `Closing` queue that is step 5's "0 cells": on
+    /// to `Destroying` (step 6 takes NOQUEUE as done). For the `Live` queue
+    /// it is Q-05: the queue is marked gone (RAM) for
+    /// [`Mailbox::force_rotation`], and still reported failed. Any other
+    /// state is a failure as before.
+    fn queue_gone(
+        &mut self,
+        region: &mut dyn Region,
+        recv_id: &[u8; 16],
+        state: QueueState,
+        report: &mut PollReport,
+    ) -> Result<(), MbxError> {
+        if state == QueueState::Closing {
+            return self.set_state(region, recv_id, QueueState::Destroying);
+        }
+        if state == QueueState::Live {
+            self.gone_live = Some(*recv_id);
+        }
+        report.failed.push(QueueFailure {
+            recv_id: *recv_id,
+            state,
+            error: MbxError::BadResponse,
+        });
+        Ok(())
+    }
+
+    /// Sends the committed delete list once per boot, before any FETCH (draft
+    /// 4.6 step 6), while the node serves the session (4.6 step 1). Returns
+    /// the queues whose list could not be sent; they are listed failed and
+    /// the list is sent again at the next poll.
+    fn resend_committed_list(
+        &mut self,
+        region: &mut dyn Region,
+        links: &mut dyn Links,
+        core: &mut dyn CoreSink,
+        report: &mut PollReport,
+    ) -> Result<Vec<[u8; 16]>, MbxError> {
+        let mut unsent = Vec::new();
+        if !self.boot_delete_owed || !core.serves(self.session) {
+            return Ok(unsent);
+        }
+        let mut ids: Vec<[u8; 16]> = Vec::new();
+        for (id, _, _) in &self.rec.pending_delete {
+            if !ids.contains(id) {
+                ids.push(*id);
+            }
+        }
+        for recv_id in ids {
+            let list: Vec<(u64, [u8; 32])> = self
+                .rec
+                .pending_delete
+                .iter()
+                .filter(|(id, _, _)| *id == recv_id)
+                .map(|(_, seq, d)| (*seq, *d))
+                .collect();
+            let state = self
+                .rec
+                .queues
+                .iter()
+                .find(|q| q.recv_id == recv_id && q.state != QueueState::Creating)
+                .map(|q| q.state)
+                .ok_or(MbxError::Unreadable)?;
+            // A `Destroying` queue is destroyed whole (draft 6.3 step 6): its
+            // list need not be sent.
+            if state == QueueState::Destroying {
+                continue;
+            }
+            let (addr, pin) = self.relay_of(&recv_id)?;
+            let sent = match links.batch(&addr, &pin) {
+                Ok(mut link) => {
+                    let client = self
+                        .clients
+                        .iter_mut()
+                        .find(|c| c.recv_id() == recv_id)
+                        .ok_or(MbxError::Unreadable)?;
+                    client
+                        .resend_delete(&mut *link, &list)
+                        .map_err(MbxError::from)
+                }
+                Err(e) => Err(e),
+            };
+            match sent {
+                Ok(Some(n)) => report.deleted += n,
+                Ok(None) => {
+                    unsent.push(recv_id);
+                    self.queue_gone(region, &recv_id, state, report)?;
+                }
+                Err(error) => {
+                    unsent.push(recv_id);
+                    report.failed.push(QueueFailure {
+                        recv_id,
+                        state,
+                        error,
+                    });
+                }
+            }
+        }
+        if unsent.is_empty() {
+            self.boot_delete_owed = false;
+        }
+        Ok(unsent)
     }
 
     fn client(&self, recv_id: &[u8; 16]) -> Result<&QueueClient, MbxError> {
