@@ -175,6 +175,9 @@ pub(crate) struct Shared {
     /// message, which the node holds for `Node::take_controls`; never a
     /// `Released::deliver`.
     pub(crate) control: Option<Body>,
+    /// P2S-1: an accepted contacts message with its type byte, which the node
+    /// holds for `Node::take_contact_messages`.
+    pub(crate) contact: Option<Body>,
 }
 
 /// The counters of a new session (N13: only constructors and the decoder
@@ -516,6 +519,7 @@ impl Session {
                 held: false,
                 not_held_shown: false,
                 control: None,
+                contact: None,
             });
         }
         if received.accepted {
@@ -527,6 +531,7 @@ impl Session {
         }
         released.deliver = received.body.map(Body::new);
         let control = received.control.map(Body::new);
+        let contact = received.contact.map(Body::new);
         // 1.7 receive step 12: the emission commit, after the receipt's.
         self.emit::<M, E>(store, received.owed, audit, &mut released);
         // M5-WIRE: the rekey ACK the receipt owes, in a commit of its own.
@@ -546,6 +551,7 @@ impl Session {
             held: received.held,
             not_held_shown: received.not_held_shown,
             control,
+            contact,
         })
     }
 

@@ -11,10 +11,13 @@ workspace = true
 [dependencies]
 cairn-core = { path = "../cairn-core", version = "=0.0.0" }
 cairn-primitives = { path = "../cairn-primitives", version = "=0.0.0" }
+cairn-store = { path = "../cairn-store", version = "=0.0.0" }
 subtle = { version = "2", default-features = false }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
+# P2-SESSION wiring tests boot nodes on the in-memory medium (feature `test-util`).
+cairn-store = { path = "../cairn-store", version = "=0.0.0", features = ["test-util"] }
 # Test-only identity that signs certificates and medium-term key objects; signing keys
 # never enter this crate's library. Same pinned versions cairn-sim already uses.
 ed25519-dalek = { version = "=3.0.0", default-features = false }

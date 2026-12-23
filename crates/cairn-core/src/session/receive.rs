@@ -67,6 +67,10 @@ pub(crate) struct Received {
     /// Internet-slice draft §1.1: the content of an accepted mailbox control
     /// message, returned only after the commit that consumed its entry.
     pub(crate) control: Option<Vec<u8>>,
+    /// Contacts draft §7.8.1 change (P2S-1): an accepted contacts message
+    /// with its type byte, returned only after the commit that consumed its
+    /// entry.
+    pub(crate) contact: Option<Vec<u8>>,
 }
 
 /// How one receipt commits: M2's commit, or the staged commit of 1.5. A
@@ -319,7 +323,12 @@ impl Session {
                 self.commit_receipt::<M, E>(store, receipt, false, audit)?;
                 return Err(CoreError::Reject(FailureId::M06));
             }
-            App::Legacy | App::Empty | App::User | App::Statement { .. } | App::Control => {}
+            App::Legacy
+            | App::Empty
+            | App::User
+            | App::Statement { .. }
+            | App::Control
+            | App::Contact => {}
         }
         // Step 7. The ratchet's row first (1.7 step 5): it is pure, so a halt
         // changes nothing but the consumed entry and Halted (R7-26 (i)).
@@ -468,6 +477,10 @@ impl Session {
                 body.zeroize();
                 content
             });
+        }
+        // P2S-1: the whole body, type byte included, for the contacts layer.
+        if matches!(app, App::Contact) {
+            outcome.contact = plain.take_body();
         }
         Ok(outcome)
     }

@@ -3,14 +3,15 @@
 //! Every refused call changes nothing: each operation computes its result first and
 //! changes the state only at the end, after every check and every entropy draw.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use cairn_primitives::hash::sha256;
-use cairn_primitives::{aead, Entropy, SecretBytes};
+use cairn_primitives::{aead, SecretBytes};
 use zeroize::Zeroizing;
 
 use crate::kdf::{group_next, group_position};
 use crate::{
-    ct_eq, ContactError, Fingerprint, GroupEvent, APP_GROUP_KEY, FP_LEN, GROUP_DIST_FIXED,
+    ct_eq, ContactError, Draw, Fingerprint, GroupEvent, APP_GROUP_KEY, FP_LEN, GROUP_DIST_FIXED,
     GROUP_ID_LEN, GROUP_MAX_CANDIDATES, GROUP_MAX_MEMBERS, GROUP_MIN_MEMBERS, GROUP_OVERHEAD,
     GROUP_WINDOW, T_GROUP, VERSION,
 };
@@ -20,9 +21,9 @@ const OFF_ID: usize = 2;
 const OFF_EPOCH: usize = OFF_ID + GROUP_ID_LEN;
 const OFF_N: usize = OFF_EPOCH + 4;
 const OFF_MEMBERS: usize = OFF_N + 1;
-/// Smallest valid distribution: two members (§17.9.2 step 1, "below 123").
+/// Smallest valid distribution: two members (§17.9.2 step 1, "below 155").
 const DIST_MIN: usize = GROUP_DIST_FIXED + GROUP_MIN_MEMBERS * FP_LEN;
-const _: () = assert!(DIST_MIN == 123);
+const _: () = assert!(DIST_MIN == 155);
 /// GROUP frame header: type and tag (§17.9.3).
 const GROUP_HEAD: usize = 1 + 4;
 
@@ -40,6 +41,8 @@ struct Peer {
     body_hash: [u8; 32],
 }
 
+// Review C-M2: the boxed receiving chains are deliberate (see `peers`).
+#[allow(clippy::vec_box)]
 /// One member's state of one group: id, epoch, members, admin, its own sending chain and
 /// the other members' receiving chains of the current epoch.
 pub struct Group {
@@ -50,8 +53,9 @@ pub struct Group {
     members: Vec<Fingerprint>,
     admin: Fingerprint,
     own_chain: Chain,
-    /// In member (ascending) order.
-    peers: Vec<Peer>,
+    /// In member (ascending) order. Boxed (review C-M2): `insert` and growth move only
+    /// pointers, so no chain key is left in the buffer's spare capacity or a freed block.
+    peers: Vec<Box<Peer>>,
 }
 
 /// A parsed distribution; the chain key is wiped on drop.
@@ -61,13 +65,14 @@ struct Dist {
     members: Vec<Fingerprint>,
     ck: SecretBytes<32>,
     start: u32,
+    /// The admin the sender names (proposed ruling P2S-2, review C-M1).
+    admin: Fingerprint,
     body_hash: [u8; 32],
 }
 
-fn draw_chain(rng: &mut impl Entropy) -> Result<SecretBytes<32>, ContactError> {
+fn draw_chain(rng: &mut impl Draw) -> Result<SecretBytes<32>, ContactError> {
     let mut raw = Zeroizing::new([0u8; 32]);
-    rng.fill(raw.as_mut_slice())
-        .map_err(|_| ContactError::Entropy)?;
+    rng.draw(raw.as_mut_slice())?;
     Ok(SecretBytes::new(*raw))
 }
 
@@ -124,13 +129,15 @@ fn parse_dist(body: &[u8]) -> Result<Dist, ContactError> {
     }
     let tail = body.get(members_end..).ok_or(bad)?;
     let (ck, rest) = tail.split_first_chunk::<32>().ok_or(bad)?;
-    let start = u32::from_be_bytes(*rest.first_chunk::<4>().ok_or(bad)?);
+    let (start, rest) = rest.split_first_chunk::<4>().ok_or(bad)?;
+    let admin: Fingerprint = *rest.first_chunk::<FP_LEN>().ok_or(bad)?;
     Ok(Dist {
         id,
         epoch,
         members,
         ck: SecretBytes::new(*ck),
-        start,
+        start: u32::from_be_bytes(*start),
+        admin,
         body_hash: sha256(&[body]),
     })
 }
@@ -168,7 +175,7 @@ impl Group {
     pub fn create(
         own: &Fingerprint,
         members: &[Fingerprint],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Group, ContactError> {
         if !(GROUP_MIN_MEMBERS..=GROUP_MAX_MEMBERS).contains(&members.len()) {
             return Err(ContactError::GroupBadMembers);
@@ -182,7 +189,7 @@ impl Group {
             return Err(ContactError::GroupNotMember);
         }
         let mut id = [0u8; GROUP_ID_LEN];
-        rng.fill(&mut id).map_err(|_| ContactError::Entropy)?;
+        rng.draw(&mut id)?;
         let ck = draw_chain(rng)?;
         Ok(Group {
             own: *own,
@@ -195,35 +202,46 @@ impl Group {
         })
     }
 
-    /// Joins from the first distribution received, `from` taken as the admin (§17.9.2,
-    /// "Join").
+    /// Joins from the first distribution received, from any member; the admin is the one
+    /// the distribution names (§17.9.2 "Join", proposed ruling P2S-2, review C-M1: before,
+    /// `from` was taken as the admin, so a member's redistribution that arrived first made
+    /// that member the admin here).
     ///
     /// # Errors
-    /// GR-01, GR-03, GR-02, CT-12.
+    /// GR-01, GR-03 (also when the named admin is not a member), GR-02 (also when the named
+    /// admin is the receiver), CT-12.
     pub fn join(
         own: &Fingerprint,
         from: &Fingerprint,
         body: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Group, ContactError> {
         let d = parse_dist(body)?;
         check_members(&d, own, from)?;
+        // Proposed ruling P2S-2: the named admin is another member. In `on_distribution`
+        // the same follows from the admin check there (the group's admin is a member).
+        if !contains(&d.members, &d.admin) {
+            return Err(ContactError::GroupBadMembers);
+        }
+        if ct_eq(&d.admin, own) {
+            return Err(ContactError::GroupNotMember);
+        }
         let ck = draw_chain(rng)?;
         Ok(Group {
             own: *own,
             id: d.id,
             epoch: d.epoch,
             members: d.members,
-            admin: *from,
+            admin: d.admin,
             own_chain: Chain { ck, next: 0 },
-            peers: alloc::vec![Peer {
+            peers: alloc::vec![Box::new(Peer {
                 fp: *from,
                 chain: Chain {
                     ck: d.ck,
                     next: d.start,
                 },
                 body_hash: d.body_hash,
-            }],
+            })],
         })
     }
 
@@ -268,6 +286,7 @@ impl Group {
         }
         out.extend_from_slice(self.own_chain.ck.expose());
         out.extend_from_slice(&self.own_chain.next.to_be_bytes());
+        out.extend_from_slice(&self.admin);
         Ok(out)
     }
 
@@ -279,7 +298,7 @@ impl Group {
         &mut self,
         from: &Fingerprint,
         body: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<GroupEvent, ContactError> {
         let d = parse_dist(body)?;
         if !ct_eq(&d.id, &self.id) {
@@ -292,6 +311,10 @@ impl Group {
         if !d.members.iter().all(|m| contains(&self.members, m)) {
             return Err(ContactError::GroupBadMembers);
         }
+        // Proposed ruling P2S-2 (review C-M1): the admin never changes.
+        if !ct_eq(&d.admin, &self.admin) {
+            return Err(ContactError::GroupConflict);
+        }
         if d.epoch > self.epoch {
             if !ct_eq(from, &self.admin) {
                 return Err(ContactError::GroupEpochAhead);
@@ -300,14 +323,14 @@ impl Group {
             self.epoch = d.epoch;
             self.members = d.members;
             self.own_chain = Chain { ck, next: 0 };
-            self.peers = alloc::vec![Peer {
+            self.peers = alloc::vec![Box::new(Peer {
                 fp: *from,
                 chain: Chain {
                     ck: d.ck,
                     next: d.start,
                 },
                 body_hash: d.body_hash,
-            }];
+            })];
             return Ok(GroupEvent::Rekeyed);
         }
         if d.members.len() != self.members.len()
@@ -326,14 +349,14 @@ impl Group {
                 Err(ContactError::GroupConflict)
             };
         }
-        let peer = Peer {
+        let peer = Box::new(Peer {
             fp: *from,
             chain: Chain {
                 ck: d.ck,
                 next: d.start,
             },
             body_hash: d.body_hash,
-        };
+        });
         let at = self.peers.partition_point(|p| p.fp < *from);
         self.peers.insert(at, peer);
         Ok(GroupEvent::SenderKey)
@@ -346,7 +369,7 @@ impl Group {
     pub fn remove_member(
         &mut self,
         member: &Fingerprint,
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<(), ContactError> {
         if !ct_eq(&self.own, &self.admin) {
             return Err(ContactError::GroupNotAdmin);
@@ -441,14 +464,16 @@ impl Group {
                 ck = next_ck;
             }
         }
-        for (i, pos, mk, nonce, next_ck) in candidates {
-            let Some(peer) = self.peers.get_mut(i) else {
+        // By reference (review C-M2): moving a candidate out would leave its keys in the
+        // buffer, which is freed without a wipe; dropped in place, each is wiped.
+        for (i, pos, mk, nonce, next_ck) in &candidates {
+            let Some(peer) = self.peers.get_mut(*i) else {
                 continue;
             };
             let a = aad(&tag, &self.id, self.epoch, &peer.fp);
-            if let Ok(content) = aead::open(&mk, &nonce, &a, sealed) {
+            if let Ok(content) = aead::open(mk, nonce, &a, sealed) {
                 peer.chain = Chain {
-                    ck: next_ck,
+                    ck: SecretBytes::new(*next_ck.expose()),
                     next: pos + 1,
                 };
                 return Ok((peer.fp, content));

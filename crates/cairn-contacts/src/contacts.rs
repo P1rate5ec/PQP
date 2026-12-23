@@ -17,18 +17,18 @@ use cairn_primitives::sig::{
     ed25519_verify, mldsa65_verify, ED25519_PK_LEN, ED25519_SIG_LEN, MLDSA65_PK_LEN,
     MLDSA65_SIG_LEN,
 };
-use cairn_primitives::{aead, xwing, Entropy, PrimError, SecretBytes};
+use cairn_primitives::{aead, xwing, PrimError, SecretBytes};
 use zeroize::Zeroizing;
 
 use crate::kdf::{self, ColdSecrets, IntroSecrets};
 use crate::{
-    ct_eq, ColdFirst, ColdReply, ContactError, ContactView, Established, Fingerprint, IntroStep,
-    Mark, RevocationOutcome, APP_INTRODUCTION, CARD_LEN, COLD_CONFIRM_LEN, COLD_CONTENT_MAX,
-    COLD_CONTENT_MIN, COLD_FIRST_FIXED, COLD_PENDING_CAP, COLD_REPLY_FIXED, CONTACT_LIMIT, FP_LEN,
-    INTRO_BODY_LEN, INTRO_H1_LEN, INTRO_H2_LEN, INTRO_H3_LEN, LABEL_MTK, MTK_HELD, MTK_LEN,
-    MTK_MAX_LIFETIME_S, MTK_SIGNED_LEN, REPLAY_CAP, REVOCATION_RECORDS, REVOKE_LEN, SUITE,
-    T_COLD_CONFIRM, T_COLD_FIRST, T_COLD_REPLY, T_INTRO_H1, T_INTRO_H2, T_INTRO_H3, T_REVOKE,
-    VERSION, XWING_CT_LEN, XWING_EK_LEN,
+    ct_eq, ColdFirst, ColdReply, ContactError, ContactView, Draw, Established, Fingerprint,
+    IntroStep, Mark, RevocationOutcome, APP_INTRODUCTION, CARD_LEN, COLD_CONFIRM_LEN,
+    COLD_CONTENT_MAX, COLD_CONTENT_MIN, COLD_FIRST_FIXED, COLD_PENDING_CAP, COLD_REPLY_FIXED,
+    CONTACT_LIMIT, FP_LEN, INTRO_BODY_LEN, INTRO_H1_LEN, INTRO_H2_LEN, INTRO_H3_LEN, LABEL_MTK,
+    MTK_HELD, MTK_LEN, MTK_MAX_LIFETIME_S, MTK_SIGNED_LEN, REPLAY_CAP, REVOCATION_RECORDS,
+    REVOKE_LEN, SUITE, T_COLD_CONFIRM, T_COLD_FIRST, T_COLD_REPLY, T_INTRO_H1, T_INTRO_H2,
+    T_INTRO_H3, T_REVOKE, VERSION, XWING_CT_LEN, XWING_EK_LEN,
 };
 
 const N0: [u8; 12] = [0u8; 12];
@@ -93,18 +93,19 @@ struct PendingIn {
     state: InState,
 }
 
+/// A medium-term key pair, in a heap block of its own that never moves: the pending key
+/// becomes the held key by moving the box, so no copy of the seed is left behind in a
+/// freed or reused block (review C-M2).
+struct MtkKeys {
+    ek: Ek,
+    dk: xwing::DecapsKey,
+}
+
 /// A held medium-term key (§17.6).
 struct HeldMtk {
     serial: u32,
     not_after: u64,
-    ek: Box<Ek>,
-    dk: xwing::DecapsKey,
-}
-
-/// The one pending medium-term key (§17.6 step 1).
-struct PendingMtk {
-    ek: Box<Ek>,
-    dk: xwing::DecapsKey,
+    keys: Box<MtkKeys>,
 }
 
 /// A revocation record (§17.5): the hash, and the fingerprint when a held card matched.
@@ -119,6 +120,8 @@ struct MtkView<'a> {
     xwing_ek: &'a Ek,
 }
 
+// Review C-M2: the boxes in the tables are deliberate (see the fields).
+#[allow(clippy::vec_box)]
 /// One node's §17 state (§17.4): own certificate and static seed, contact table, pending
 /// cold contacts, medium-term keys, replay cache, revocation records and the highest `now`.
 pub struct Contacts {
@@ -129,12 +132,16 @@ pub struct Contacts {
     own_dk: xwing::DecapsKey,
     now: u64,
     revoked: bool,
-    entries: Vec<Entry>,
-    pending_out: Vec<PendingOut>,
-    pending_in: Vec<PendingIn>,
+    // Review C-M2: every element that holds a secret is boxed, so the table's own buffer
+    // holds only pointers; `Vec::remove`, `insert` and growth then move no secret, and an
+    // element is wiped in place when it is dropped.
+    entries: Vec<Box<Entry>>,
+    pending_out: Vec<Box<PendingOut>>,
+    pending_in: Vec<Box<PendingIn>>,
     /// Newest first, at most [`MTK_HELD`].
     mtks: Vec<HeldMtk>,
-    pending_mtk: Option<PendingMtk>,
+    /// The one pending medium-term key (§17.6 step 1).
+    pending_mtk: Option<Box<MtkKeys>>,
     /// `(replay id, serial of the key that opened it)`, oldest first.
     replay: VecDeque<([u8; 32], u32)>,
     records: VecDeque<Record>,
@@ -177,10 +184,15 @@ fn ct_of(frame: &[u8]) -> Result<&Ct, ContactError> {
 /// fails the FIPS 203 check (no stored key was checked by then).
 fn encaps(
     ek: &Ek,
-    rng: &mut impl Entropy,
+    rng: &mut impl Draw,
     bad_key: ContactError,
 ) -> Result<(Ct, SecretBytes<32>), ContactError> {
-    xwing::encaps(ek, rng).map_err(|e| match e {
+    // The key check before the draw, as `xwing::encaps` orders them.
+    xwing::check_encaps_key(ek).map_err(|_| bad_key)?;
+    let mut raw = Zeroizing::new([0u8; xwing::ENCAPS_SEED_LEN]);
+    rng.draw(raw.as_mut_slice())?;
+    let seed = SecretBytes::new(*raw);
+    xwing::encaps_derand(ek, &seed).map_err(|e| match e {
         PrimError::Entropy => ContactError::Entropy,
         _ => bad_key,
     })
@@ -394,7 +406,7 @@ impl Contacts {
     }
 
     fn entry(&self, fp: &Fingerprint) -> Option<&Entry> {
-        self.entries.iter().find(|e| ct_eq(&e.fp, fp))
+        self.entries.iter().find(|e| ct_eq(&e.fp, fp)).map(|e| &**e)
     }
 
     fn is_paired(&self, fp: &Fingerprint) -> bool {
@@ -479,12 +491,12 @@ impl Contacts {
             return Err(ContactError::AlreadyContact);
         }
         self.check_limit()?;
-        self.entries.push(Entry {
+        self.entries.push(Box::new(Entry {
             fp,
             mark: Mark::Paired,
             card: Some(card.to_vec()),
             intro: None,
-        });
+        }));
         Ok(fp)
     }
 
@@ -569,7 +581,7 @@ impl Contacts {
         &mut self,
         a: &Fingerprint,
         b: &Fingerprint,
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<(Vec<u8>, Vec<u8>), ContactError> {
         self.guard()?;
         if !self.is_paired(a) || !self.is_paired(b) {
@@ -579,8 +591,7 @@ impl Contacts {
             return Err(ContactError::IntroBadPeer);
         }
         let mut seed = Zeroizing::new([0u8; 32]);
-        rng.fill(seed.as_mut_slice())
-            .map_err(|_| ContactError::Entropy)?;
+        rng.draw(seed.as_mut_slice())?;
         let msg = |peer: &Fingerprint| {
             let mut m = Vec::with_capacity(INTRO_BODY_LEN);
             m.push(APP_INTRODUCTION);
@@ -637,14 +648,14 @@ impl Contacts {
         };
         let root = kdf::intro_early_root(from, fp_i, fp_r, seed)?;
         let mark = Mark::IntroducerCanRead { introducer: *from };
-        self.entries.push(Entry {
+        self.entries.push(Box::new(Entry {
             fp: *peer,
             mark,
             card: None,
             intro: Some(Intro::AwaitCard {
                 seed: SecretBytes::new(*seed),
             }),
-        });
+        }));
         Ok(Established {
             peer: *peer,
             role,
@@ -662,7 +673,7 @@ impl Contacts {
         &mut self,
         peer: &Fingerprint,
         card: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Option<Vec<u8>>, ContactError> {
         self.guard()?;
         let idx = self
@@ -734,7 +745,7 @@ impl Contacts {
     pub fn on_intro_frame(
         &mut self,
         frame: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<IntroStep, ContactError> {
         self.guard()?;
         match (frame.first().copied(), frame.len()) {
@@ -746,7 +757,7 @@ impl Contacts {
     }
 
     /// INTRO_H1 at R.
-    fn on_h1(&mut self, frame: &[u8], rng: &mut impl Entropy) -> Result<IntroStep, ContactError> {
+    fn on_h1(&mut self, frame: &[u8], rng: &mut impl Draw) -> Result<IntroStep, ContactError> {
         let ct_r = ct_of(frame)?;
         let (head, tag) = frame
             .split_at_checked(HEAD)
@@ -882,9 +893,13 @@ impl Contacts {
             .entries
             .get_mut(idx)
             .ok_or(ContactError::IntroNoMatch)?;
-        let Some(Intro::AwaitH3 { root, th }) = e.intro.take() else {
-            return Err(ContactError::IntroNoMatch);
+        // Copied out, then the held one is wiped in place (review C-M2): moving it out
+        // would leave its bytes in the entry's block.
+        let (root, th) = match &e.intro {
+            Some(Intro::AwaitH3 { root, th }) => (SecretBytes::new(*root.expose()), *th),
+            _ => return Err(ContactError::IntroNoMatch),
         };
+        e.intro = None;
         let mark = Mark::IntroducedBy { introducer };
         e.mark = mark;
         Ok(IntroStep::Done {
@@ -908,18 +923,14 @@ impl Contacts {
     /// CT-11, CT-12.
     pub fn begin_medium_term_key(
         &mut self,
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<[u8; XWING_EK_LEN], ContactError> {
         self.guard()?;
         let mut raw = Zeroizing::new([0u8; 32]);
-        rng.fill(raw.as_mut_slice())
-            .map_err(|_| ContactError::Entropy)?;
+        rng.draw(raw.as_mut_slice())?;
         let (dk, ek) =
             xwing::keygen_derand(&SecretBytes::new(*raw)).map_err(|_| ContactError::Entropy)?;
-        self.pending_mtk = Some(PendingMtk {
-            ek: Box::new(ek),
-            dk,
-        });
+        self.pending_mtk = Some(Box::new(MtkKeys { ek, dk }));
         Ok(ek)
     }
 
@@ -942,14 +953,13 @@ impl Contacts {
         }
         let serial = v.serial;
         let not_after = mtk_not_after(object)?;
-        let p = self.pending_mtk.take().ok_or(ContactError::MtkNotPending)?;
+        let keys = self.pending_mtk.take().ok_or(ContactError::MtkNotPending)?;
         self.mtks.insert(
             0,
             HeldMtk {
                 serial,
                 not_after,
-                ek: p.ek,
-                dk: p.dk,
+                keys,
             },
         );
         while self.mtks.len() > MTK_HELD {
@@ -969,7 +979,7 @@ impl Contacts {
         peer_card: &[u8],
         peer_mtk: &[u8],
         content: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Vec<u8>, ContactError> {
         self.guard()?;
         if !(COLD_CONTENT_MIN..=COLD_CONTENT_MAX).contains(&content.len()) {
@@ -996,14 +1006,14 @@ impl Contacts {
         if self.pending_out.len() >= COLD_PENDING_CAP {
             self.pending_out.remove(0);
         }
-        self.pending_out.push(PendingOut {
+        self.pending_out.push(Box::new(PendingOut {
             fp: fp_b,
             card: peer_card.to_vec(),
             serial: v.serial,
             ss1,
             mtk_ek: Box::new(*v.xwing_ek),
             first: frame.clone(),
-        });
+        }));
         Ok(frame)
     }
 
@@ -1029,10 +1039,10 @@ impl Contacts {
         let mut opened = None;
         for k in &self.mtks {
             // Implicit rejection, as in the introduction: no separate KEM failure path.
-            let ss1 = xwing::decaps(&k.dk, ct1);
-            let k1 = kdf::cold_first_key(&self.own_fp, k.serial, ss1.expose(), ct1, &k.ek)?;
+            let ss1 = xwing::decaps(&k.keys.dk, ct1);
+            let k1 = kdf::cold_first_key(&self.own_fp, k.serial, ss1.expose(), ct1, &k.keys.ek)?;
             if let Ok(p) = aead::open(&k1, &N0, head, sealed) {
-                opened = Some((Zeroizing::new(p), k.serial, ss1, k.ek.clone()));
+                opened = Some((Zeroizing::new(p), k.serial, ss1, Box::new(k.keys.ek)));
                 break;
             }
         }
@@ -1062,7 +1072,7 @@ impl Contacts {
             self.replay.pop_front();
         }
         self.replay.push_back((rid, serial));
-        let pending = PendingIn {
+        let pending = Box::new(PendingIn {
             fp,
             card: card.to_vec(),
             state: InState::Unreplied {
@@ -1071,7 +1081,7 @@ impl Contacts {
                 mtk_ek,
                 first: frame.to_vec(),
             },
-        };
+        });
         if let Some(slot) = self.pending_in.iter_mut().find(|p| ct_eq(&p.fp, &fp)) {
             *slot = pending;
         } else {
@@ -1094,7 +1104,7 @@ impl Contacts {
         &mut self,
         peer: &Fingerprint,
         content: &[u8],
-        rng: &mut impl Entropy,
+        rng: &mut impl Draw,
     ) -> Result<Vec<u8>, ContactError> {
         self.guard()?;
         let idx = self
@@ -1192,12 +1202,12 @@ impl Contacts {
         }
         let p = self.pending_out.remove(idx);
         let mark = Mark::ColdAuthenticated;
-        self.entries.push(Entry {
+        self.entries.push(Box::new(Entry {
             fp: p.fp,
             mark,
             card: Some(p.card),
             intro: None,
-        });
+        }));
         Ok(ColdReply {
             established: Established {
                 peer: p.fp,
@@ -1238,16 +1248,19 @@ impl Contacts {
             return Err(ContactError::ColdNoMatch);
         }
         let p = self.pending_in.remove(idx);
-        let InState::Replied { root, th } = p.state else {
-            return Err(ContactError::ColdNoMatch);
+        // Copied out; the box is then dropped, which wipes the held root in place (review
+        // C-M2).
+        let (root, th) = match &p.state {
+            InState::Replied { root, th } => (SecretBytes::new(*root.expose()), *th),
+            InState::Unreplied { .. } => return Err(ContactError::ColdNoMatch),
         };
         let mark = Mark::ColdAuthenticated;
-        self.entries.push(Entry {
+        self.entries.push(Box::new(Entry {
             fp: p.fp,
             mark,
             card: Some(p.card),
             intro: None,
-        });
+        }));
         Ok(Established {
             peer: p.fp,
             role: Role::R,
