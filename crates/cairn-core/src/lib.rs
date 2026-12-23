@@ -32,6 +32,9 @@ pub mod resync;
 pub mod session;
 pub mod skipped;
 
+#[cfg(kani)]
+mod kani_proofs;
+
 pub use audit::{Audit, AuditEvent, NoAudit};
 pub use braid::{kdf_ok, Authenticator};
 pub use caps::{Capabilities, CapsFailure, CapsState, CapsView, Limits, Statement};

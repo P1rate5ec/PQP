@@ -361,6 +361,10 @@ pub(crate) fn decode_hot(bytes: &[u8]) -> Result<HotParts, StoreError> {
     })
 }
 
+/// Bounded model-checking harnesses (`make kani`).
+#[cfg(kani)]
+mod kani_proofs;
+
 /// Unit "B" (2026-12-11): the shortest frames, which kill the `<` to `<=`
 /// mutants of the three length checks above. AI-written, no human review.
 #[cfg(test)]
