@@ -197,6 +197,40 @@ class LoadExpectedTests(unittest.TestCase):
             self.assertTrue(error, data)
 
 
+class RunCommandTests(unittest.TestCase):
+    def test_command_per_lemma(self):
+        calls = []
+
+        class Done:
+            returncode = 0
+            stdout = "summary of summaries:\n  M1 (all-traces): verified (1 steps)\n"
+            stderr = ""
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            return Done()
+
+        original = check_tamarin.subprocess.run
+        check_tamarin.subprocess.run = fake_run
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                log = check_tamarin.run_lemmas("tamarin-prover", pathlib.Path("d"), EXPECTED, 60, threads=3)
+        finally:
+            check_tamarin.subprocess.run = original
+        self.assertEqual(len(calls), 3)
+        command, kwargs = calls[2]
+        # Derivation checks without their 5 s default timeout: a timed-out check
+        # is reported as a failed wellformedness check.
+        self.assertIn("--derivcheck-timeout=0", command)
+        self.assertIn("--prove=X_M1_lazy", command)
+        self.assertIn("-D=LAZY", command)
+        self.assertEqual(command[-3:], ["+RTS", "-N3", "-RTS"])
+        self.assertEqual(kwargs["env"]["LC_ALL"], "C.UTF-8")
+        self.assertEqual(kwargs["timeout"], 60)
+        self.assertIn("== RUN demo.spthy LAZY X_M1_lazy", log)
+
+
 class MainTests(unittest.TestCase):
     def test_check_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
