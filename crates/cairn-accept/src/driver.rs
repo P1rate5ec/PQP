@@ -1371,6 +1371,14 @@ impl Driver {
                         )
                     });
                 }
+                Step::Wait { ms } => {
+                    let end = self.now_ms.saturating_add(ms);
+                    while self.now_ms < end {
+                        self.now_ms = self.now_ms.saturating_add(GAP_MS).min(end);
+                        self.tick_both();
+                        self.pump();
+                    }
+                }
                 Step::Reboot {
                     side,
                     lose_boot_resync,
