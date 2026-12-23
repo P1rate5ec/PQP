@@ -23,6 +23,13 @@ pub const APP_CAPS: u8 = 0x01;
 /// table "Value 0x02, mailbox control"): a mailbox control message. A
 /// proposal of that draft (P8), not part of the C8 draft.
 pub const APP_MAILBOX: u8 = 0x02;
+/// Contacts draft §17.1 (`docs/spec-drafts/v0.4/contacts.md`, table "Frame and
+/// application types", and its change to §7.8.1): an introduction, acted on by
+/// the contacts layer and never delivered to the user. AI-written draft, no
+/// human review.
+pub const APP_INTRODUCTION: u8 = 0x03;
+/// Contacts draft §17.1, same table: a group sender key distribution.
+pub const APP_GROUP_KEY: u8 = 0x04;
 /// Internet-slice draft §1.2, table "Bit 0 (value 0x0001), mailbox_control":
 /// this side accepts application type 0x02 (proposal P9).
 pub const FEATURE_MAILBOX_CONTROL: u16 = 0x0001;

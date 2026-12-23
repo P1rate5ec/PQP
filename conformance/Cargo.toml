@@ -27,6 +27,9 @@ cairn-delivery = { path = "../crates/cairn-delivery" }
 # its counter-limit units, for this crate only.
 cairn-mailbox = { path = "../crates/cairn-mailbox", features = ["test-hooks"] }
 cairn-relay = { path = "../crates/cairn-relay", features = ["test-hooks"] }
+# Review C-M2 (stage 0 exit review, 2026-11-30): the heap scan of erased
+# contact and group secrets in tests/m2_heap_scan.rs.
+cairn-contacts = { path = "../crates/cairn-contacts" }
 
 [dev-dependencies]
 # The M1 tests use the in-memory medium, `cairn_store::mem` (feature `test-util`).

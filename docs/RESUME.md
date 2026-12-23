@@ -97,7 +97,7 @@ This section supersedes every older handoff below (the one of 2026-11-29 night a
 
 - M-08: a refusal that writes nothing in a combined poll is still silent; a retried promotion refused again is silent; K-09 after a stop.
 - D: narrow `Session::load` (visibility); no planted never-read source is left in the tests; the gate is skipped at generation `u32::MAX`; the airtime of the repeats is unmeasured.
-- Stage 1: the exit test uses a model core, not paired nodes; no core `send_control`; M8 delete list, withdrawal, forced rotation not built; the pairing root does not mark remote pairing (needs a frozen-text amendment); remote pairing not run end to end.
+- Stage 1: the exit test uses a model core, not paired nodes; no core `send_control`; M8 delete list, withdrawal and forced rotation built on `pqp/m8` (2026-12-22, explicit calls, not merged; see `docs/sessions/2026-12-22-m8-withdrawal-forced.md`); the pairing root does not mark remote pairing (needs a frozen-text amendment); remote pairing not run end to end.
 - Contacts: secrets briefly copied on the stack; no spec row for a card whose X-Wing key fails the FIPS 203 check; linear table search; not wired into the node (P2-SESSION).
 - Bitcoin B0: no signature check (so "Offered"/"Funded" prove nothing about spendability); header time rules; idle gateway peers never evicted; Liquid unparsed; `bitcoind`/`elementsd` not installed; the licence gate refuses CC0 crates (rust-bitcoin and others), so LWK/BDK stay out of the workspace.
 - Exit tools: planted-faults is slow (3 to 5 hours); §16 vectors are 23 and partial, with one independent implementation.

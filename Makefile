@@ -1,4 +1,4 @@
-.PHONY: verify findings claims claims-long build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k accept-scale planted-faults planted-faults-check model-contacts wear
+.PHONY: verify findings claims claims-long build-esp32s3 model model-roles model-pq braid-pin push-check conformance conformance-done conformance-list accept-smoke accept demo accept-heldout accept-10k accept-scale planted-faults planted-faults-check model-contacts wear kani
 
 # Gate for every task. Every cargo line uses --locked, so a stale Cargo.lock
 # fails instead of being rewritten. The bare-metal line builds the whole
@@ -126,6 +126,19 @@ claims-long:
 # by this command. The figure of record: stages/03_verify/output/flash_wear.md.
 wear:
 	python3.11 scripts/flash_wear.py
+
+# Bounded model checking with Kani (unit of 2026-12-22, AI-written, no human
+# review, not a security claim). Not part of `verify`: Kani is a development
+# tool with its own pinned nightly, installed by `cargo install --locked
+# kani-verifier` and `cargo kani setup` (docs/sessions/2026-12-22-finish.md,
+# "Installs"); the repository's 1.99.1 is unchanged. The harnesses are the
+# `kani_proofs` modules under `#[cfg(kani)]`, so the ordinary build never sees
+# them and Cargo.lock gains nothing. `-Z stubbing` replaces zeroize's
+# inline-assembly barrier, which Kani cannot model. Each harness, its bound
+# and its result: stages/03_verify/output/2026-12-22-kani.md.
+KANI_CRATES = cairn-chunk cairn-core cairn-mailbox cairn-store
+kani:
+	set -e; for c in $(KANI_CRATES); do (cd crates/$$c && cargo kani -Z stubbing --output-format=terse); done
 
 # Xtensa build check (plan unit P3-FLASH, 2026-11-30). Not part of `verify`:
 # it needs the Espressif toolchain (`espup install --targets esp32s3`, the
@@ -335,3 +348,16 @@ MODEL_CONTACTS_TIMEOUT_S ?= 1800
 model-contacts:
 	@command -v "$(PROVERIF)" >/dev/null 2>&1 || { echo "model-contacts: ProVerif not found ('$(PROVERIF)'); see model/README.md"; exit 1; }
 	python3.11 scripts/check_model.py run --proverif "$(PROVERIF)" --timeout-s $(MODEL_CONTACTS_TIMEOUT_S) --log target/model/contacts/run.log --results model/results_contacts.txt model/expected_contacts.json $(CONTACTS_MODELS)
+
+# Tamarin port of the symbolic models (model/tamarin/). Not part of `verify`
+# or `model`: Tamarin and Maude are not on every machine, and some lemmas run
+# for minutes. One Tamarin process per lemma, each with its own timeout
+# (1200 s); a lemma whose result differs from model/tamarin/expected_tamarin.json
+# fails the target. See model/tamarin/README.md.
+TAMARIN ?= tamarin-prover
+MODEL_TAMARIN_TIMEOUT_S ?= 1200
+
+.PHONY: model-tamarin
+model-tamarin:
+	@command -v "$(TAMARIN)" >/dev/null 2>&1 || { echo "model-tamarin: tamarin-prover not found ('$(TAMARIN)'); see model/tamarin/README.md"; exit 1; }
+	python3.11 scripts/check_tamarin.py run --tamarin "$(TAMARIN)" --dir model/tamarin --timeout-s $(MODEL_TAMARIN_TIMEOUT_S) --log target/model/tamarin/run.log --results model/tamarin/results.txt model/tamarin/expected_tamarin.json

@@ -76,6 +76,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
                 Ok((mut session, released)) => {
                     session.set_caps_resend_gap(self.config.caps_resend_gap_ms);
                     session.set_inbox_budget(self.inbox_budget());
+                    session.set_contacts(self.config.contacts);
                     releases.push((index, outputs.len()));
                     if let Some(row) = session.take_caps_shown() {
                         outputs.shown(peer, Status::Capability(row));
@@ -243,6 +244,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             Ok(mut session) => {
                 session.set_caps_resend_gap(self.config.caps_resend_gap_ms);
                 session.set_inbox_budget(self.inbox_budget());
+                session.set_contacts(self.config.contacts);
                 session
             }
             Err(error) => {

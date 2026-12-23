@@ -30,6 +30,11 @@ pub enum Step {
     /// no later frame is lost for this step. Only
     /// [`generate_lost_boot_resync`] plans one.
     Reboot { side: u8, lose_boot_resync: bool },
+    /// `ms` milliseconds pass with no send: both nodes are ticked and the
+    /// channels pumped once a second (the drain's pace), so timer-driven
+    /// frames (a statement resend, a RESYNC repeat) can go out and be
+    /// answered. Nothing is sent by the application.
+    Wait { ms: u64 },
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +63,55 @@ impl Cell {
                 loss_ppm: pct * 10_000,
             },
         }
+    }
+}
+
+/// The idle time after each power loss in [`demo`]: five minutes.
+pub const DEMO_WAIT_MS: u64 = 5 * 60_000;
+
+/// The conversation of `make demo` (`src/bin/demo.rs`): 75 messages each
+/// way at 20% independent frame loss, seed 11, a torn power loss on I at
+/// its fourth message and a clean one on R at its seventh. Long enough for
+/// the classical ratchet (spec section 9) to step in each direction.
+///
+/// Each power loss is followed by [`DEMO_WAIT_MS`] with no send. Since
+/// D-BOOT (draft v0.4 §7.8.5 "After a boot") a rebooted side refuses sends
+/// (K-09) until the peer acknowledges its post-boot statement, and a lost
+/// statement is resent on the timer (60 s while the boot is owed). The
+/// messages are 400 ms apart, so without the pause a lost statement left
+/// both sides refusing for the rest of the conversation.
+#[must_use]
+pub fn demo() -> Scenario {
+    let mut steps = Vec::new();
+    for n in 0..150u8 {
+        let side = n % 2;
+        if n == 6 {
+            steps.push(Step::PowerLoss {
+                side: 0,
+                after: 2,
+                torn: true,
+            });
+        }
+        if n == 13 {
+            steps.push(Step::PowerLoss {
+                side: 1,
+                after: 1,
+                torn: false,
+            });
+        }
+        steps.push(Step::Send {
+            side,
+            len: 8 + usize::from(n % 80),
+        });
+        if n == 6 || n == 13 {
+            steps.push(Step::Wait { ms: DEMO_WAIT_MS });
+        }
+    }
+    Scenario {
+        seed: 11,
+        loss: LossModel::Independent { loss_ppm: 200_000 },
+        duplicate_ppm: 0,
+        steps,
     }
 }
 

@@ -88,6 +88,13 @@ pub struct NodeConfig {
     /// application type 0x02 for [`Node::take_controls`] and may
     /// [`Node::send_control`]. `false` (the default) keeps C8: 0x02 is K-07.
     pub mailbox_control: bool,
+    /// Contacts draft §7.8.1 change (`docs/spec-drafts/v0.4/contacts.md`,
+    /// P2-SESSION, proposed ruling P2S-1, not adopted; AI-written, no human
+    /// review): the node runs a contacts layer. Its full sessions then accept
+    /// application types 0x03 (introduction) and 0x04 (group sender key) for
+    /// [`Node::take_contact_messages`], never as user messages, and may
+    /// [`Node::send_contact`]. `false` (the default) keeps C8: both are K-07.
+    pub contacts: bool,
 }
 
 /// The inbox's one setting (draft §8.6.4).
@@ -158,6 +165,7 @@ impl NodeConfig {
             rng_startup_test: no_extra_test,
             inbox: None,
             mailbox_control: false,
+            contacts: false,
         }
     }
 }
@@ -356,6 +364,8 @@ pub struct Node<M: Medium, E: Entropy> {
     /// returned, not yet taken by the mailbox layer. RAM only; at most
     /// [`MAX_HELD_CONTROLS`]. Wiped when dropped.
     controls: VecDeque<(Fingerprint, zeroize::Zeroizing<Vec<u8>>)>,
+    /// P2S-1: contacts messages for [`Node::take_contact_messages`].
+    contact_msgs: VecDeque<(Fingerprint, zeroize::Zeroizing<Vec<u8>>)>,
     last_release_ms: Option<u64>,
     /// The last value of [`Node::tick`]: rate only (§7.6).
     now_ms: u64,
@@ -434,6 +444,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             held: VecDeque::new(),
             owed_discards: Vec::with_capacity(MAX_SESSIONS),
             controls: VecDeque::new(),
+            contact_msgs: VecDeque::new(),
             last_release_ms: None,
             now_ms: 0,
             audit,
@@ -568,6 +579,23 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// `mailbox_control`.
     pub fn take_controls(&mut self) -> Vec<Control> {
         self.controls
+            .drain(..)
+            .map(|(peer, content)| Control {
+                peer,
+                content: content.to_vec(),
+            })
+            .collect()
+    }
+
+    /// Contacts draft §7.8.1 change (P2S-1): every contacts application
+    /// message (types 0x03 and 0x04) accepted since the last call, oldest
+    /// first, each after the receipt commit that consumed its entry, with
+    /// its type byte. RAM only, as [`Node::take_controls`]: a reboot before
+    /// the call loses them, and past [`MAX_HELD_CONTROLS`] the oldest is
+    /// dropped. They can hold secrets (an introduction seed, a chain key):
+    /// the taker wipes them. Empty on a node without `contacts`.
+    pub fn take_contact_messages(&mut self) -> Vec<Control> {
+        self.contact_msgs
             .drain(..)
             .map(|(peer, content)| Control {
                 peer,

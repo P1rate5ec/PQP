@@ -891,3 +891,13 @@ many sessions.
 Not modelled: time, expiry, rotation, the replay cache (so CC5 is false here, where the
 implementation bounds replays by the cache), revocation, the contact table, simultaneous
 cold contacts, groups, and any computational bound.
+
+## Tamarin port (2026-12-22)
+
+AI-written, no human review, not a security claim. `model/tamarin/` holds a
+port of `messages.pv`, the six pairing scenario files, `healing.pv`,
+`contacts_intro.pv`, `contacts_cold.pv` and `proposals/rekey_c1a_conf.pv` to
+the Tamarin prover, one lemma per ProVerif (sub-)query; run it with
+`make model-tamarin` (not part of `verify` or `model`). The first run (62
+lemmas, about 11 minutes) agrees with every recorded ProVerif result; see
+`model/tamarin/README.md` and `stages/03_verify/output/2026-12-22-tamarin.md`.

@@ -1,0 +1,367 @@
+/* Cairn symbolic model, Tamarin port: pairing (specification §4, §6).
+   Ported from model/pairing_lib.pvl and the scenario files
+   model/pairing_p1.pv, pairing_p2a.pv, pairing_p2b.pv, pairing_p2c.pv,
+   pairing_p3_optical.pv and pairing_p3_sas.pv, which stay the reference.
+   One scenario per run, chosen by exactly one flag:
+     -D=P1  -D=P2a  -D=P2b  -D=P2c  -D=P3OPT  -D=P3SAS
+   Each lemma names the ProVerif query it mirrors.
+   AI-written, no human review, not a security claim.
+
+   Differences from the ProVerif model, stated here and in
+   stages/03_verify/output/2026-12-22-tamarin.md:
+   - Decapsulation is total. ProVerif's destructors fail on a ciphertext not
+     made for the key; here they are equations, and a ciphertext not made for
+     the key leaves a term only the key holder can compute (as ML-KEM's
+     implicit rejection, and as X25519, which never fails). The broken forms
+     are as in ProVerif: public functions brk_* of (ct, pk).
+   - Message equalities that ProVerif tests with `if` after a step that has
+     a ghost output are restrictions (Eq, Neq) on a later rule, so the ghost
+     output comes first, as in ProVerif.
+   - exp(g, e) is the unary public function xpub(e), with g fixed.
+   - The scenario's two devices are made once (restriction OnlyOnce), as the
+     unreplicated `new` of the ProVerif Scenario. */
+theory CairnPairing
+begin
+
+functions: sha/2, hexpand/2, hmac/2, fp/1,
+           senc/2, sdec/2,
+           mlkem_pk/1, mlkem_ct/2, mlkem_ss/2, mlkem_dec/2, brk_mlkem/2,
+           frodo_pk/1, frodo_ct/2, frodo_ss/2, frodo_dec/2, brk_frodo/2,
+           xpub/1, dh_ss/2, dh_dec/2, brk_x25519/2,
+           xw_comb/4, combine/7
+equations: sdec(k, senc(k, m)) = m,
+           mlkem_dec(sk, mlkem_ct(mlkem_pk(sk), r)) = mlkem_ss(mlkem_pk(sk), r),
+           frodo_dec(sk, frodo_ct(frodo_pk(sk), r)) = frodo_ss(frodo_pk(sk), r),
+           dh_dec(x, xpub(e)) = dh_ss(xpub(x), e)
+
+/* Sound or broken per family and scenario (pairing_lib.pvl x25519_sound,
+   mlkem_sound, frodo_sound). */
+#ifdef P3OPT | P3SAS | P2a
+macros: x_encap_ss(pkX, e) = dh_ss(pkX, e),
+        x_decap(x, ctX) = dh_dec(x, ctX)
+#else
+macros: x_encap_ss(pkX, e) = brk_x25519(xpub(e), pkX),
+        x_decap(x, ctX) = brk_x25519(ctX, xpub(x))
+#endif
+
+#ifdef P2b
+macros: mlkem_encap_ss(pk, r) = mlkem_ss(pk, r),
+        mlkem_decap(sk, ct) = mlkem_dec(sk, ct)
+#else
+macros: mlkem_encap_ss(pk, r) = brk_mlkem(mlkem_ct(pk, r), pk),
+        mlkem_decap(sk, ct) = brk_mlkem(ct, mlkem_pk(sk))
+#endif
+
+#ifdef P2c
+macros: frodo_encap_ss(pk, r) = frodo_ss(pk, r),
+        frodo_decap(sk, ct) = frodo_dec(sk, ct)
+#else
+macros: frodo_encap_ss(pk, r) = brk_frodo(frodo_ct(pk, r), pk),
+        frodo_decap(sk, ct) = brk_frodo(ct, frodo_pk(sk))
+#endif
+
+/* n_R is fresh in sas mode and zero in optical mode (§6.3). */
+#ifdef P3SAS
+macros: r_nonce(f) = f
+#else
+macros: r_nonce(f) = 'ZERO'
+#endif
+
+/* §6.4 hello: RESYNC announcing block 1 under resync_entry(1) of RSK_i2r,0. */
+macros: hello_key(rk0) = hexpand(hexpand(hexpand(rk0, 'classical_root'), 'resync_i2r'), <'resync_msg', 'BLOCK1'>),
+        xw_pk(m, x) = <'xwpk', mlkem_pk(m), xpub(x)>
+
+restriction Eq:  "All x y #i. Eq(x, y) @ #i ==> x = y"
+restriction Neq: "All x y #i. Neq(x, y) @ #i ==> not (x = y)"
+restriction OnlyOnce: "All t #i #j. OnlyOnce(t) @ #i & OnlyOnce(t) @ #j ==> #i = #j"
+
+/* ======================= Scenario ======================= */
+
+/* Two honest devices A and B with static X-Wing keys; A initiates. */
+rule Setup:
+  [ Fr(~mA), Fr(~xA), Fr(~mB), Fr(~xB) ]
+--[ OnlyOnce('setup') ]->
+  [ Out(<xw_pk(~mA, ~xA), xw_pk(~mB, ~xB)>),
+    !Devs(~mA, ~xA, xw_pk(~mA, ~xA), ~mB, ~xB, xw_pk(~mB, ~xB)) ]
+
+#ifdef P3SAS
+/* sas mode, in-person attempts: a fresh attempt id each, no os. */
+rule Attempt_sas:
+  [ !Devs(mA, xA, pkA, mB, xB, pkB), Fr(~aid) ]
+-->
+  [ StartI('true', 'SAS', mA, xA, pkB, 'ZERO', ~aid), StartR('true', 'SAS', mB, xB, pkA, 'ZERO', ~aid) ]
+#endif
+
+#ifdef P1 | P3OPT
+/* optical mode, in-person attempts: fresh os, secret. */
+rule Attempt_optical:
+  [ !Devs(mA, xA, pkA, mB, xB, pkB), Fr(~os), Fr(~aid) ]
+-->
+  [ StartI('true', 'OPTICAL', mA, xA, pkB, ~os, ~aid), StartR('true', 'OPTICAL', mB, xB, pkA, ~os, ~aid) ]
+#endif
+
+#ifdef P2a | P2b | P2c
+/* optical mode, in-person attempts: fresh os, handed to the attacker (leak_os). */
+rule Attempt_optical_leak:
+  [ !Devs(mA, xA, pkA, mB, xB, pkB), Fr(~os), Fr(~aid) ]
+-->
+  [ Out(~os),
+    StartI('true', 'OPTICAL', mA, xA, pkB, ~os, ~aid), StartR('true', 'OPTICAL', mB, xB, pkA, ~os, ~aid) ]
+#endif
+
+#ifdef P1
+/* with_reverse: B initiates, A responds (P1 and P2c). */
+rule Attempt_optical_reverse:
+  [ !Devs(mA, xA, pkA, mB, xB, pkB), Fr(~os), Fr(~aid) ]
+-->
+  [ StartI('true', 'OPTICAL', mB, xB, pkA, ~os, ~aid), StartR('true', 'OPTICAL', mA, xA, pkB, ~os, ~aid) ]
+#endif
+
+#ifdef P2c
+rule Attempt_optical_leak_reverse:
+  [ !Devs(mA, xA, pkA, mB, xB, pkB), Fr(~os), Fr(~aid) ]
+-->
+  [ Out(~os),
+    StartI('true', 'OPTICAL', mB, xB, pkA, ~os, ~aid), StartR('true', 'OPTICAL', mA, xA, pkB, ~os, ~aid) ]
+#endif
+
+#ifdef P3OPT
+/* with_rogue: each device in its role with an attacker device, which knows os. */
+rule Rogue_I:
+  [ !Devs(mA, xA, pkA, mB, xB, pkB), Fr(~os) ]
+-->
+  [ Out(~os), StartI('false', 'OPTICAL', mA, xA, pkB, ~os, 'ROGUE') ]
+
+rule Rogue_R:
+  [ !Devs(mA, xA, pkA, mB, xB, pkB), Fr(~os) ]
+-->
+  [ Out(~os), StartR('false', 'OPTICAL', mB, xB, pkA, ~os, 'ROGUE') ]
+#endif
+
+/* ======================= Initiator I ======================= */
+
+/* §6.4 Idle, START; §6.5 draws; §6.2 flight 1. */
+#ifdef P3SAS
+rule I_flight1:
+  let pkI = xw_pk(mI, xI)
+      flight1 = <'F1', mode, pkI, xw_pk(~emI, ~exI), mlkem_pk(~e1024), frodo_pk(~efr), sha('sas_commit', ~nI)>
+  in
+  [ StartI(ha, mode, mI, xI, pkHR, os, aid),
+    Fr(~emI), Fr(~exI), Fr(~e1024), Fr(~efr), Fr(~nI), Fr(~r_sr), Fr(~e_sr) ]
+-->
+  [ Out(flight1), StI1(ha, mode, mI, xI, pkHR, os, aid, ~emI, ~exI, ~e1024, ~efr, ~nI, ~r_sr, ~e_sr, flight1) ]
+#else
+rule I_flight1:
+  let pkI = xw_pk(mI, xI)
+      flight1 = <'F1', mode, pkI, xw_pk(~emI, ~exI), mlkem_pk(~e1024), frodo_pk(~efr), 'ZERO'>
+  in
+  [ StartI(ha, mode, mI, xI, pkHR, os, aid),
+    Fr(~emI), Fr(~exI), Fr(~e1024), Fr(~efr), Fr(~r_sr), Fr(~e_sr) ]
+-->
+  [ Out(flight1), StI1(ha, mode, mI, xI, pkHR, os, aid, ~emI, ~exI, ~e1024, ~efr, 'ZERO', ~r_sr, ~e_sr, flight1) ]
+#endif
+
+/* §6.4 WaitF2, F2: cert_R differs from I's own; n_R zero in optical mode;
+   decapsulations; PEER_OK: encapsulate to R's static key; §6.3 th, RK0,
+   K_conf, conf_I; §6.2 flight 3. The certificate checks of §5 are
+   abstracted as in ProVerif: a certificate is its X-Wing key. */
+rule I_flight3:
+  let pkI = xw_pk(mI, xI)
+      pkR = <'xwpk', pkR_M, pkR_X>
+      flight2 = <'F2', pkR, <'xwct', ct_si_M, ct_si_X>, <'xwct', ct_ee_M, ct_ee_X>, ct_1024, ct_fr, X0, nR>
+      ss_si = xw_comb(mlkem_decap(mI, ct_si_M), x_decap(xI, ct_si_X), ct_si_X, xpub(xI))
+      ss_ee = xw_comb(mlkem_decap(emI, ct_ee_M), x_decap(exI, ct_ee_X), ct_ee_X, xpub(exI))
+      ss_1024 = mlkem_decap(e1024, ct_1024)
+      ss_fr = frodo_decap(efr, ct_fr)
+      ct_sr = <'xwct', mlkem_ct(pkR_M, r_sr), xpub(e_sr)>
+      ss_sr = xw_comb(mlkem_encap_ss(pkR_M, r_sr), x_encap_ss(pkR_X, e_sr), xpub(e_sr), pkR_X)
+      fpI = fp(pkI)
+      fpR = fp(pkR)
+      th = sha('transcript', <flight1, flight2, <'F3', ct_sr, nI>>)
+      rk0 = combine('root', 'SUITE1', fpI, fpR, th, mode,
+                    <<'os', os>, <'xwsr', ss_sr>, <'xwsi', ss_si>, <'xwee', ss_ee>,
+                     <'mlkem1024', ss_1024>, <'frodo1344', ss_fr>>)
+      k_conf = hexpand(rk0, 'confirm_key')
+  in
+  [ StI1(ha, mode, mI, xI, pkHR, os, aid, emI, exI, e1024, efr, nI, r_sr, e_sr, flight1), In(flight2) ]
+--[ Neq(pkR, pkI), OptZero(mode, nR), IKey(ha, pkR, pkHR, rk0) ]->
+  [ Out(<'F3', ct_sr, nI, hmac(k_conf, <'confirm_i', th>)>),
+    StI3(ha, mode, aid, th, sha('th12', <flight1, flight2>), nI, nR, fpI, fpR, rk0, k_conf) ]
+
+/* In optical mode n_R must be zero (§6.4 WaitF2). */
+restriction OptZero: "All m n #i. OptZero(m, n) @ #i & m = 'OPTICAL' ==> n = 'ZERO'"
+
+#ifdef P3SAS
+/* §6.3 SAS, §6.4 WaitSas: I shows (th12, n_I, n_R) on its screen (and the
+   attacker sees it); SAS_OK only if R showed the same triple in the attempt. */
+rule I_sas_show:
+  [ StI3(ha, mode, aid, th, th12, nI, nR, fpI, fpR, rk0, k_conf) ]
+-->
+  [ Out(<th12, nI, nR>), !Shown(aid, 'I', <th12, nI, nR>),
+    StI_sas(ha, mode, aid, th, <th12, nI, nR>, fpI, fpR, rk0, k_conf) ]
+
+rule I_sas_ok:
+  [ StI_sas(ha, mode, aid, th, triple, fpI, fpR, rk0, k_conf), !Shown(aid, 'R', triple) ]
+-->
+  [ StI4(ha, mode, th, fpI, fpR, rk0, k_conf) ]
+#else
+rule I_optical:
+  [ StI3(ha, mode, aid, th, th12, nI, nR, fpI, fpR, rk0, k_conf) ]
+-->
+  [ StI4(ha, mode, th, fpI, fpR, rk0, k_conf) ]
+#endif
+
+/* §6.4 WaitF4: conf_R as expected: Done; send the hello. */
+rule I_done:
+  [ StI4(ha, mode, th, fpI, fpR, rk0, k_conf), In(<'F4', hmac(k_conf, <'confirm_r', th>)>) ]
+--[ IDone(ha, mode, th, fpI, fpR, rk0) ]->
+  [ Out(senc(hello_key(rk0), 'HELLO')) ]
+
+/* ======================= Responder R ======================= */
+
+/* §6.4 WaitF1, F1: mode equals the controller's; cert_I differs from R's
+   own; sas_commit zero in optical mode; encapsulations; §6.2 flight 2. */
+rule R_flight2:
+  let pkR = xw_pk(mR, xR)
+      pkI = <'xwpk', pkI_M, pkI_X>
+      flight1 = <'F1', mode, pkI, <'xwpk', epk_M, epk_X>, epk_1024, epk_fr, sas_commit>
+      ct_si = <'xwct', mlkem_ct(pkI_M, ~r_si), xpub(~e_si)>
+      ss_si = xw_comb(mlkem_encap_ss(pkI_M, ~r_si), x_encap_ss(pkI_X, ~e_si), xpub(~e_si), pkI_X)
+      ct_ee = <'xwct', mlkem_ct(epk_M, ~r_ee), xpub(~e_ee)>
+      ss_ee = xw_comb(mlkem_encap_ss(epk_M, ~r_ee), x_encap_ss(epk_X, ~e_ee), xpub(~e_ee), epk_X)
+      ct_1024 = mlkem_ct(epk_1024, ~r_1024)
+      ss_1024 = mlkem_encap_ss(epk_1024, ~r_1024)
+      ct_fr = frodo_ct(epk_fr, ~r_fr)
+      ss_fr = frodo_encap_ss(epk_fr, ~r_fr)
+      nR = r_nonce(~nRf)
+      flight2 = <'F2', pkR, ct_si, ct_ee, ct_1024, ct_fr, xpub(~x0), nR>
+  in
+  [ StartR(ha, mode, mR, xR, pkHI, os, aid), In(flight1),
+    Fr(~r_si), Fr(~e_si), Fr(~r_ee), Fr(~e_ee), Fr(~r_1024), Fr(~r_fr), Fr(~x0), Fr(~nRf) ]
+--[ Neq(pkI, pkR), OptZero(mode, sas_commit) ]->
+  [ Out(flight2),
+    StR2(ha, mode, mR, xR, pkHI, os, aid, pkI, flight1, flight2, sas_commit, nR,
+         ss_si, ss_ee, ss_1024, ss_fr) ]
+
+/* §6.4 WaitF3, F3: decapsulate ct_s_R; th; RK0 (the ghost output first, as
+   in ProVerif, then the checks). */
+rule R_flight3:
+  let pkR = xw_pk(mR, xR)
+      ct_sr = <'xwct', ct_sr_M, ct_sr_X>
+      ss_sr = xw_comb(mlkem_decap(mR, ct_sr_M), x_decap(xR, ct_sr_X), ct_sr_X, xpub(xR))
+      th = sha('transcript', <flight1, flight2, <'F3', ct_sr, nI>>)
+      fpI = fp(pkI)
+      fpR = fp(pkR)
+      rk0 = combine('root', 'SUITE1', fpI, fpR, th, mode,
+                    <<'os', os>, <'xwsr', ss_sr>, <'xwsi', ss_si>, <'xwee', ss_ee>,
+                     <'mlkem1024', ss_1024>, <'frodo1344', ss_fr>>)
+      k_conf = hexpand(rk0, 'confirm_key')
+  in
+  [ StR2(ha, mode, mR, xR, pkHI, os, aid, pkI, flight1, flight2, sas_commit, nR,
+         ss_si, ss_ee, ss_1024, ss_fr),
+    In(<'F3', ct_sr, nI, conf_I>) ]
+--[ RKey(ha, pkI, pkHI, rk0) ]->
+  [ StR3(ha, mode, aid, th, sha('th12', <flight1, flight2>), sas_commit, nI, nR, conf_I,
+         fpI, fpR, rk0, k_conf) ]
+
+#ifdef P3SAS
+/* conf_I as expected; the commitment opens; R shows its triple; SAS_OK
+   once I showed the same triple in the attempt; Pending, then flight 4. */
+rule R_sas_show:
+  [ StR3(ha, mode, aid, th, th12, sas_commit, nI, nR, conf_I, fpI, fpR, rk0, k_conf) ]
+--[ Eq(conf_I, hmac(k_conf, <'confirm_i', th>)), Eq(sas_commit, sha('sas_commit', nI)) ]->
+  [ Out(<th12, nI, nR>), !Shown(aid, 'R', <th12, nI, nR>),
+    StR_sas(ha, mode, aid, th, <th12, nI, nR>, fpI, fpR, rk0, k_conf) ]
+
+rule R_pending:
+  [ StR_sas(ha, mode, aid, th, triple, fpI, fpR, rk0, k_conf), !Shown(aid, 'I', triple) ]
+--[ RPending(ha, mode, th, fpI, fpR, rk0) ]->
+  [ Out(<'F4', hmac(k_conf, <'confirm_r', th>)>), StR4(ha, mode, th, fpI, fpR, rk0) ]
+#else
+/* conf_I as expected and n_I zero; Pending (saved before flight 4, §6.4
+   revision 3), then flight 4. */
+rule R_pending:
+  [ StR3(ha, mode, aid, th, th12, sas_commit, nI, nR, conf_I, fpI, fpR, rk0, k_conf) ]
+--[ Eq(conf_I, hmac(k_conf, <'confirm_i', th>)), Eq(nI, 'ZERO'), RPending(ha, mode, th, fpI, fpR, rk0) ]->
+  [ Out(<'F4', hmac(k_conf, <'confirm_r', th>)>), StR4(ha, mode, th, fpI, fpR, rk0) ]
+#endif
+
+/* Promotion to Paired with the first frame from I that R accepts. */
+rule R_promoted:
+  [ StR4(ha, mode, th, fpI, fpR, rk0), In(senc(hello_key(rk0), 'HELLO')) ]
+--[ RPromoted(ha, mode, th, fpI, fpR, rk0) ]->
+  [ ]
+
+/* ======================= Lemmas ======================= */
+
+/* IKey(ha, pkR, pkHR, k) with pkR = pkHR and ha = 'true' is ProVerif's
+   `hon`: an in-person attempt in which the key received is the intended
+   peer's; ProVerif then outputs senc(RK0, SEC_*). */
+
+#ifdef P1
+/* Mirrors pairing_p1.pv QUERY P1 (sub-query 1), attacker(SEC_P1_I). */
+lemma P1_I: "All pk k #i. IKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors pairing_p1.pv QUERY P1 (sub-query 2), attacker(SEC_P1_R). */
+lemma P1_R: "All pk k #i. RKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+#endif
+
+#ifdef P2a
+/* Mirrors pairing_p2a.pv QUERY P2a (sub-queries 1, 2). */
+lemma P2a_I: "All pk k #i. IKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+lemma P2a_R: "All pk k #i. RKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+#endif
+
+#ifdef P2b
+/* Mirrors pairing_p2b.pv QUERY P2b (sub-queries 1, 2). */
+lemma P2b_I: "All pk k #i. IKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+lemma P2b_R: "All pk k #i. RKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+#endif
+
+#ifdef P1 | P2a | P2b
+/* Mirrors QUERY X_reach_pairing of pairing_p1.pv / p2a / p2b (sub-queries
+   1, 2): I's and R's RK0 outputs are reached. */
+lemma X_reach_pairing_I: exists-trace "Ex pk k #i. IKey('true', pk, pk, k) @ #i"
+lemma X_reach_pairing_R: exists-trace "Ex pk k #i. RKey('true', pk, pk, k) @ #i"
+#endif
+
+#ifdef P2c
+/* Mirrors pairing_p2c.pv QUERY P2c: an RK0 that the honest I and the honest
+   R derived together is secret (revision 5 wording). */
+lemma P2c:
+  "All pk1 pk2 k #i #j. IKey('true', pk1, pk1, k) @ #i & RKey('true', pk2, pk2, k) @ #j
+     ==> not (Ex #l. K(k) @ #l)"
+/* Mirrors pairing_p2c.pv QUERY X_reach_pairing. */
+lemma X_reach_pairing_both:
+  exists-trace "Ex pk1 pk2 k #i #j. IKey('true', pk1, pk1, k) @ #i & RKey('true', pk2, pk2, k) @ #j"
+/* Mirrors pairing_p2c.pv QUERY X_P2c_plain (sub-queries 1, 2): each
+   party's own RK0 with its intended peer (finding F1; ProVerif false). */
+lemma X_P2c_plain_I: "All pk k #i. IKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+lemma X_P2c_plain_R: "All pk k #i. RKey('true', pk, pk, k) @ #i ==> not (Ex #j. K(k) @ #j)"
+#endif
+
+#ifdef P3OPT | P3SAS
+/* Mirrors QUERY P3 (sub-query 1) of pairing_p3_optical.pv / pairing_p3_sas.pv:
+   every Done of I matches its own Pending save by R with equal mode, th,
+   fp_I, fp_R and RK0 (injective). */
+lemma P3_done_pending:
+  "All m th fi fr k #i. IDone('true', m, th, fi, fr, k) @ #i
+     ==> (Ex #j. RPending('true', m, th, fi, fr, k) @ #j & #j < #i)
+         & not (Ex #i2. IDone('true', m, th, fi, fr, k) @ #i2 & not (#i2 = #i))"
+/* ... sub-query 2: every promotion of R matches its own Done of I (injective). */
+lemma P3_promoted_done:
+  "All m th fi fr k #i. RPromoted('true', m, th, fi, fr, k) @ #i
+     ==> (Ex #j. IDone('true', m, th, fi, fr, k) @ #j & #j < #i)
+         & not (Ex #i2. RPromoted('true', m, th, fi, fr, k) @ #i2 & not (#i2 = #i))"
+#endif
+
+#ifdef P3OPT
+/* Mirrors pairing_p3_optical.pv QUERY X_reach_pairing. */
+lemma X_reach_pairing_promoted: exists-trace "Ex th fi fr k #i. RPromoted('true', 'OPTICAL', th, fi, fr, k) @ #i"
+#endif
+
+#ifdef P3SAS
+/* Mirrors pairing_p3_sas.pv QUERY X_reach_pairing. */
+lemma X_reach_pairing_promoted: exists-trace "Ex th fi fr k #i. RPromoted('true', 'SAS', th, fi, fr, k) @ #i"
+#endif
+
+end

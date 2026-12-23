@@ -129,7 +129,18 @@ impl Phone {
     /// If deterministic ML-DSA-65 signing fails, which FIPS 204 makes negligibly rare.
     #[must_use]
     pub fn sign_body(&self, body: &[u8]) -> Vec<u8> {
-        let mut m = LABEL_CERT.as_bytes().to_vec();
+        self.sign_labelled(LABEL_CERT, body)
+    }
+
+    /// `body || sig_ed25519 || sig_mldsa65`, both signatures over `label || body`: the
+    /// certificate's shape under another signature domain, such as the draft §17.6
+    /// medium-term key object (`cairn/v1/mtk`, `docs/spec-drafts/v0.4/contacts.md`).
+    ///
+    /// # Panics
+    /// If deterministic ML-DSA-65 signing fails, which FIPS 204 makes negligibly rare.
+    #[must_use]
+    pub fn sign_labelled(&self, label: &str, body: &[u8]) -> Vec<u8> {
+        let mut m = label.as_bytes().to_vec();
         m.extend_from_slice(body);
         let sig_ed = self.ed.sign(&m).to_bytes();
         let sig_ml = self

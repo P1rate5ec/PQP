@@ -15,6 +15,8 @@ extern crate alloc;
 pub mod contacts;
 pub mod group;
 pub mod kdf;
+pub mod node;
+pub mod session;
 
 pub use cairn_core::{Fingerprint, Role};
 pub use cairn_primitives::SecretBytes;
@@ -73,8 +75,10 @@ const _: () = assert!(COLD_REPLY_FIXED == 1 + XWING_CT_LEN + AEAD_TAG_LEN);
 
 /// REVOKE (§17.5 "Total: 33").
 pub const REVOKE_LEN: usize = 33;
-/// Group sender key fixed part (§17.9.2 "Total: 59 + 32 n").
-pub const GROUP_DIST_FIXED: usize = 59;
+/// Group sender key fixed part (§17.9.2 "Total: 91 + 32 n"): type, version, group id,
+/// epoch, `n`, chain key, start and the named admin (proposed ruling P2S-2, review C-M1).
+pub const GROUP_DIST_FIXED: usize = 91;
+const _: () = assert!(GROUP_DIST_FIXED == 1 + 1 + GROUP_ID_LEN + 4 + 1 + 32 + 4 + FP_LEN);
 /// GROUP frame overhead (§17.9.3 "Total: 21 + len").
 pub const GROUP_OVERHEAD: usize = 21;
 /// Group id length (§17.9.2).
@@ -364,6 +368,24 @@ pub fn revocation_frame(preimage: &[u8; 32]) -> Result<Vec<u8>, ContactError> {
     out.push(T_REVOKE);
     out.extend_from_slice(preimage);
     Ok(out)
+}
+
+/// Where a §17 operation takes its randomness. Any [`cairn_primitives::Entropy`] is one
+/// (the oracle's test sources); on a node it is `node::ContactNode`'s narrow draw through
+/// `Node::holder_draw32`, so randomness enters the node only through its one checked
+/// source (threat T7) and no source is lent out (unit C9O-3). P2-SESSION.
+pub trait Draw {
+    /// Fills `out`.
+    ///
+    /// # Errors
+    /// CT-12 (`Entropy`) when the source fails; `out` is then not to be used.
+    fn draw(&mut self, out: &mut [u8]) -> Result<(), ContactError>;
+}
+
+impl<T: cairn_primitives::Entropy> Draw for T {
+    fn draw(&mut self, out: &mut [u8]) -> Result<(), ContactError> {
+        self.fill(out).map_err(|_| ContactError::Entropy)
+    }
 }
 
 /// Constant-time equality of two byte strings of the same public length (fingerprints,

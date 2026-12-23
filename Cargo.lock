@@ -222,6 +222,7 @@ version = "0.0.0"
 dependencies = [
  "cairn-core",
  "cairn-primitives",
+ "cairn-store",
  "ed25519-dalek",
  "ml-dsa",
  "subtle",

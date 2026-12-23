@@ -1,0 +1,170 @@
+/* Cairn symbolic model, Tamarin port: healing (specification §9 classical
+   ratchet, §10 ML-KEM Braid, absorbed through §9.1). Ported from
+   model/healing.pv, which stays the reference; each lemma names the
+   ProVerif query it mirrors.
+   AI-written, no human review, not a security claim.
+
+   Differences from the ProVerif model, stated here and in
+   stages/03_verify/output/2026-12-22-tamarin.md:
+   - X25519 is Tamarin's built-in Diffie-Hellman theory (an abelian group
+     of exponents), which gives the attacker more than healing.pv's single
+     commutation equation exp(exp(g,x),y) = exp(exp(g,y),x).
+   - Decapsulation idec is total (an equation, not a failing destructor);
+     only honest frames reach it before the epoch completes, as in ProVerif.
+   - MAC and hek checks are restrictions (Eq) on the rule that would pass them.
+   - Each scenario runs once (restriction OnlyOnce), as healing.pv's process.
+   - In healing.pv all protocol steps are in phase 1, after the reveal; here
+     the reveal is output by the setup rule, before any protocol step. */
+theory CairnHealing
+begin
+
+builtins: diffie-hellman
+
+functions: hexpand/2, combine/3,
+           hdr/1, ekv/1, ict1/2, iss/2, ict2/2, idec/3, hek_ok/2, true/0,
+           kdf_auth_init/1, kdf_auth/3, mac/2, kdf_ok/2
+equations: idec(dk, ict1(hdr(dk), r), ict2(r, ekv(dk))) = iss(hdr(dk), r),
+           hek_ok(hdr(dk), ekv(dk)) = true
+
+/* §9.1 values derived from an epoch secret; §7.2 first entry of a chain;
+   §9.1 S_(c+1) = Combine(step, ctx = (c+1, e_abs), [RK_c, dh, X_(c+1), X_c, K_pq]). */
+macros: rk_of(s) = hexpand(s, 'ratchet_root'),
+        first_i2r(s) = hexpand(hexpand(s, 'chain_i2r'), <'msg', 'I0'>),
+        first_r2i(s) = hexpand(hexpand(s, 'chain_r2i'), <'msg', 'I0'>),
+        step1(c1, rk, dh, xnew, xold, qe, qk) = combine('step', <c1, qe>, <rk, dh, xnew, xold, qk>),
+        step0(c1, rk, dh, xnew, xold) = combine('step', <c1, 'ZERO'>, <rk, dh, xnew, xold>),
+        state0(s0, au0) = <rk_of(s0), hexpand(s0, 'chain_i2r'), hexpand(s0, 'chain_r2i'),
+                           hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'), au0>
+
+restriction Eq: "All x y #i. Eq(x, y) @ #i ==> x = y"
+restriction OnlyOnce: "All t #i #j. OnlyOnce(t) @ #i & OnlyOnce(t) @ #j ==> #i = #j"
+
+/* One session per scenario, from a pairing root shared by I and R and secret
+   before t; x_0 is R's epoch-0 ratchet secret, handed to the attacker (every
+   X25519 secret is). The reveal at t: I's full state (and, in H2b, dk_1,
+   because its KeyGen ran before t) and R's full state with x_0. */
+rule Setup_H1:
+  let s0 = hexpand(~rk, 'classical_root') au0 = kdf_auth_init(hexpand(~rk, 'braid_init')) in
+  [ Fr(~rk), Fr(~x0), Fr(~dk1) ]
+--[ OnlyOnce('S_H1') ]->
+  [ Out('g'^~x0), Out(~x0), Out(<state0(s0, au0), 'ZERO'>), Out(<state0(s0, au0), ~x0>),
+    I0('S_H1', s0, au0, ~dk1, 'g'^~x0), R0('S_H1', s0, au0, ~x0) ]
+
+rule Setup_H2b:
+  let s0 = hexpand(~rk, 'classical_root') au0 = kdf_auth_init(hexpand(~rk, 'braid_init')) in
+  [ Fr(~rk), Fr(~x0), Fr(~dk1) ]
+--[ OnlyOnce('S_H2b') ]->
+  [ Out('g'^~x0), Out(~x0), Out(<state0(s0, au0), ~dk1>), Out(<state0(s0, au0), ~x0>),
+    I0('S_H2b', s0, au0, ~dk1, 'g'^~x0), R0('S_H2b', s0, au0, ~x0) ]
+
+rule Setup_H2:
+  let s0 = hexpand(~rk, 'classical_root') au0 = kdf_auth_init(hexpand(~rk, 'braid_init')) in
+  [ Fr(~rk), Fr(~x0), Fr(~dk1) ]
+--[ OnlyOnce('S_H2') ]->
+  [ Out('g'^~x0), Out(~x0), Out(<state0(s0, au0), 'ZERO'>), Out(<state0(s0, au0), ~x0>),
+    I0_H2('S_H2', s0, 'g'^~x0), R0_H2('S_H2') ]
+
+/* Until a party completes the epoch it reads only honest frames (!Net,
+   healing.pv's table net); the attacker sees every one (Out). */
+
+/* ======================= H2: no Braid epoch after the reveal ======================= */
+
+rule I_H2:
+  let s1 = step0('C1', rk_of(s0), X0^~x1, 'g'^~x1, X0) in
+  [ I0_H2(scn, s0, X0), Fr(~x1) ]
+--[ Sec(scn, 'i2r_1', first_i2r(s1)), ReachI(scn) ]->
+  [ Out(~x1), Out(<'DATA_RK', 'g'^~x1, 'ABSORB0'>), !Net(scn, <'DATA_RK', 'g'^~x1, 'ABSORB0'>) ]
+
+rule R_H2:
+  [ R0_H2(scn), !Net(scn, <'DATA_RK', X1, 'ABSORB0'>) ]
+--[ ReachR(scn) ]->
+  [ ]
+
+/* ======================= I: ek sender of Braid epoch 1 ======================= */
+
+/* §10.3 transition 1: HDR(e) = header || MacHdr(epoch, header). */
+rule I_hdr:
+  let f = <'HDR', hdr(dk1), mac(au0, <'mac_hdr', 'E1', hdr(dk1)>)> in
+  [ I0(scn, s0, au0, dk1, X0) ]
+-->
+  [ Out(f), !Net(scn, f), I1(scn, s0, au0, dk1, X0) ]
+
+/* KeysSampled, C*(CT1,e): transitions 2, 3; send ACK(CT1) and EK(e). */
+rule I_ct1:
+  [ I1(scn, s0, au0, dk1, X0), !Net(scn, <'CT1', ct1>) ]
+-->
+  [ Out('ACK_CT1'), !Net(scn, 'ACK_CT1'), Out(<'EK', ekv(dk1)>), !Net(scn, <'EK', ekv(dk1)>),
+    I2(scn, s0, au0, dk1, X0, ct1) ]
+
+/* C*(CT2,e): Decaps; K = KDF_OK(ss, e); Update; VfyCt; ACK(CT2); cadence
+   (b): propose epoch 1 with absorb = 1, popping (E1, K_pq(1)). */
+rule I_ct2:
+  let k1 = kdf_ok(idec(dk1, ct1, ct2), 'E1')
+      au1 = kdf_auth(au0, 'E1', k1)
+      s1 = step1('C1', rk_of(s0), X0^~x1, 'g'^~x1, X0, 'E1', k1)
+  in
+  [ I2(scn, s0, au0, dk1, X0, ct1), !Net(scn, <'CT2', ct2, mac_ct>), Fr(~x1) ]
+--[ Eq(mac_ct, mac(au1, <'mac_ct', 'E1', <ct1, ct2>>)),
+    Sec(scn, 'i2r_1', first_i2r(s1)), Sec(scn, 'r2i_1', first_r2i(s1)) ]->
+  [ Out('ACK_CT2'), !Net(scn, 'ACK_CT2'), Out(~x1),
+    Out(<'DATA_RK', 'g'^~x1, 'ABSORB1'>), !Net(scn, <'DATA_RK', 'g'^~x1, 'ABSORB1'>),
+    I3(scn, s1, ~x1) ]
+
+/* §9.2 Wait: RX_P(1, X2, 0) from R; the epoch is complete for I, so this
+   frame may come from the attacker. */
+rule I_epoch2:
+  let s2 = step0('C2', rk_of(s1), X2^x1, X2, 'g'^x1) in
+  [ I3(scn, s1, x1), In(<'DATA_RK', X2, 'ABSORB0'>) ]
+--[ Sec(scn, 'i2r_2', first_i2r(s2)), Sec(scn, 'r2i_2', first_r2i(s2)), ReachI(scn) ]->
+  [ ]
+
+/* ======================= R: ek receiver of Braid epoch 1 ======================= */
+
+/* §10.3 C*(HDR,e): VfyHdr; transitions 6, 7: Encaps1; K = KDF_OK(ss, e). */
+rule R_hdr:
+  let ct1 = ict1(hd, ~r1) k1 = kdf_ok(iss(hd, ~r1), 'E1') au1 = kdf_auth(au0, 'E1', k1) in
+  [ R0(scn, s0, au0, x0), !Net(scn, <'HDR', hd, mac_hdr>), Fr(~r1) ]
+--[ Eq(mac_hdr, mac(au0, <'mac_hdr', 'E1', hd>)) ]->
+  [ Out(<'CT1', ct1>), !Net(scn, <'CT1', ct1>), R1(scn, s0, x0, hd, ~r1, ct1, k1, au1) ]
+
+/* C*(EK,e) with hek matching: transition 10; A(CT1,e): transition 12:
+   Encaps2, MacCt. */
+rule R_ek:
+  let ct2 = ict2(r1, ek) f = <'CT2', ct2, mac(au1, <'mac_ct', 'E1', <ct1, ct2>>)> in
+  [ R1(scn, s0, x0, hd, r1, ct1, k1, au1), !Net(scn, <'EK', ek>), !Net(scn, 'ACK_CT1') ]
+--[ Eq(hek_ok(hd, ek), true) ]->
+  [ Out(f), !Net(scn, f), R2(scn, s0, x0, k1) ]
+
+/* A(CT2,e): K_pq(1) confirmed, the epoch is complete for R; §9.2 Wait,
+   RX_P(0, X1, 1) (may come from the attacker): S_1; then Turn: propose
+   epoch 2 with absorb = 0. */
+rule R_epochs:
+  let s1 = step1('C1', rk_of(s0), X1^x0, X1, 'g'^x0, 'E1', k1)
+      s2 = step0('C2', rk_of(s1), X1^~x2, 'g'^~x2, X1)
+  in
+  [ R2(scn, s0, x0, k1), !Net(scn, 'ACK_CT2'), In(<'DATA_RK', X1, 'ABSORB1'>), Fr(~x2) ]
+--[ Sec(scn, 'i2r_1', first_i2r(s1)), Sec(scn, 'r2i_1', first_r2i(s1)),
+    Sec(scn, 'i2r_2', first_i2r(s2)), Sec(scn, 'r2i_2', first_r2i(s2)), ReachR(scn) ]->
+  [ Out(~x2), Out(<'DATA_RK', 'g'^~x2, 'ABSORB0'>) ]
+
+/* ======================= Lemmas ======================= */
+
+/* Mirrors healing.pv QUERY H1a (sub-query 1), attacker(SEC_H1a_1). */
+lemma H1a_1: "All k #i. Sec('S_H1', 'i2r_1', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors healing.pv QUERY H1a (sub-query 2), attacker(SEC_H1a_2). */
+lemma H1a_2: "All k #i. Sec('S_H1', 'i2r_2', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors healing.pv QUERY H1b (sub-query 1), attacker(SEC_H1b_1). */
+lemma H1b_1: "All k #i. Sec('S_H1', 'r2i_1', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors healing.pv QUERY H1b (sub-query 2), attacker(SEC_H1b_2). */
+lemma H1b_2: "All k #i. Sec('S_H1', 'r2i_2', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors healing.pv QUERY H2 (control, ProVerif false), attacker(SEC_H2). */
+lemma H2: "All k #i. Sec('S_H2', 'i2r_1', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirrors healing.pv QUERY H2b (control, ProVerif false), attacker(SEC_H2b). */
+lemma H2b: "All k #i. Sec('S_H2b', 'i2r_1', k) @ #i ==> not (Ex #j. K(k) @ #j)"
+/* Mirror healing.pv QUERY X_reach_healing (sub-queries 1 to 4). */
+lemma X_reach_healing_I_H1: exists-trace "Ex #i. ReachI('S_H1') @ #i"
+lemma X_reach_healing_R_H1: exists-trace "Ex #i. ReachR('S_H1') @ #i"
+lemma X_reach_healing_I_H2b: exists-trace "Ex #i. ReachI('S_H2b') @ #i"
+lemma X_reach_healing_R_H2b: exists-trace "Ex #i. ReachR('S_H2b') @ #i"
+
+end

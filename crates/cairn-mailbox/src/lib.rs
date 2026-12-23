@@ -20,6 +20,9 @@ pub mod transport;
 pub mod trust;
 pub mod wire;
 
+#[cfg(kani)]
+mod kani_proofs;
+
 /// The disposition the node returns for each offered frame (plan unit
 /// S1-U1a), re-exported for callers that implement [`CoreSink`].
 pub use cairn_core::node::Disposition;
@@ -28,8 +31,8 @@ pub use cell::{
     OpenError, QueueShape, SealError, CELL_OVERHEAD, MIN_FRAME_LEN,
 };
 pub use client::{
-    put_frame, ClientError, CoreSink, CycleEnd, CycleReport, PutError, PutOutcome, QueueClient,
-    RecvQueue,
+    put_frame, ClientError, CoreSink, CycleEnd, CycleReport, DeleteCommit, PutError, PutOutcome,
+    QueueClient, RecvQueue,
 };
 pub use link::{
     fetch_relay_key, open_relay_link, relay_key_hash, ByteStream, LinkError, OwnedLink,

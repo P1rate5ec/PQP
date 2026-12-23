@@ -50,10 +50,10 @@ record_quote = "FAIL"
 id = "README-004"
 file = "README.md"
 line = 11
-quote = "The ML-KEM Braid (M5) is not rebuilt, so nothing heals against a quantum attacker."
-claim = "On main (which this block describes) the M5 wiring is absent."
+quote = "the C1a post-quantum re-key that AI sessions chose in its place is built, wired into the node and on `main` since 2026-12-19"
+claim = "The M5 (C1a) wiring is on main since the 2026-12-19 merge."
 kind = "command"
-command = "probe not-ancestor 8400d66 main"
+command = "probe ancestor 8400d66 main && probe ancestor 5a09444 main"
 
 [[claim]]
 id = "README-005"
@@ -69,10 +69,10 @@ record_quote = "## 2026-11-24: Owner instruction, freeze of feature work, and it
 id = "README-006"
 file = "README.md"
 line = 13
-quote = "**Not built:** the 10,000-per-cell acceptance run"
-claim = "On main: no 10k run, no §16 vectors, no held-out suite."
+quote = "**Not built:** any radio or firmware work."
+claim = "main holds the 10k target, the section 16 vectors and the held-out seeds; no radio or firmware crate."
 kind = "command"
-command = "probe not-in-ref main conformance/protocol-vectors crates/cairn-accept/heldout_seeds.txt"
+command = "probe in-ref main conformance/protocol-vectors crates/cairn-accept/heldout_seeds.txt && probe make-target accept-10k accept-heldout"
 
 [[claim]]
 id = "README-007"
@@ -86,10 +86,10 @@ kind = "negative"
 id = "README-008"
 file = "README.md"
 line = 16
-quote = "`main` was last changed on 2026-11-25 (commit `8662305`"
-claim = "main is at 8662305."
+quote = "`main` stayed at `8662305` (2026-11-25, pull request 42, a session log) until 2026-12-19, when pull request 2"
+claim = "main contains 8662305, P=QP's tip of 2026-12-11 (f5d501e) and the merge 5a09444."
 kind = "command"
-command = "probe ref-at main 8662305"
+command = "probe ancestor 8662305 main && probe ancestor f5d501e main && probe ancestor 5a09444 main && probe commit-msg 5a09444 'Merge PR #2'"
 
 [[claim]]
 id = "README-009"
@@ -132,16 +132,16 @@ command = "probe ancestor be214d9 P=QP && probe ancestor caf9a4a P=QP"
 id = "README-013"
 file = "README.md"
 line = 20
-quote = "`P=QP` on GitHub is at `f5d501e`."
-claim = "P=QP is at f5d501e (origin, 2026-12-11)."
+quote = "`P=QP` on GitHub was at `f5d501e` on 2026-12-11."
+claim = "f5d501e is in P=QP."
 kind = "command"
-command = "probe ref-at P=QP f5d501e"
+command = "probe ancestor f5d501e P=QP"
 
 [[claim]]
 id = "README-014"
 file = "README.md"
 line = 20
-quote = "This tree (branch `claude/project-thread-d8gyhl`) adds the HSR-1 fix at the pairing wiring (`9932a07`)"
+quote = "The branch `claude/project-thread-d8gyhl` added the HSR-1 fix at the pairing wiring"
 claim = "9932a07 is in this tree."
 kind = "command"
 command = "probe ancestor 9932a07"
@@ -150,19 +150,19 @@ command = "probe ancestor 9932a07"
 id = "README-015"
 file = "README.md"
 line = 20
-quote = "these are not in `P=QP` yet."
-claim = "9932a07 is not in P=QP."
+quote = "these are now in `P=QP` and in `main`."
+claim = "9932a07 is in P=QP and main."
 kind = "command"
-command = "probe not-ancestor 9932a07 P=QP"
+command = "probe ancestor 9932a07 P=QP && probe ancestor 9932a07 main"
 
 [[claim]]
 id = "README-016"
 file = "README.md"
 line = 20
-quote = "`main` is still `8662305` and holds none of the `P=QP` work."
-claim = "main at 8662305 and lacks P=QP's tip."
+quote = "`main` stayed at `8662305` until the merge of 2026-12-19 (`5a09444`, pull request 2), which put all of the `P=QP` work on it."
+claim = "main contains 8662305, P=QP's tip of 2026-12-11 and the merge."
 kind = "command"
-command = "probe ref-at main 8662305 && probe not-ancestor f5d501e main"
+command = "probe ancestor 8662305 main && probe ancestor f5d501e main && probe ancestor 5a09444 main"
 
 [[claim]]
 id = "README-017"
@@ -329,10 +329,10 @@ record_quote = "PASS WITH FIXES"
 id = "README-034"
 file = "README.md"
 line = 37
-quote = "merged into `P=QP` by pull request 56 on 2026-11-28; not on `main`."
-claim = "C8 merged into P=QP (a8f190a), not on main."
+quote = "merged into `P=QP` by pull request 56 on 2026-11-28; on `main` since the merge of 2026-12-19."
+claim = "C8 merged into P=QP (a8f190a), and on main."
 kind = "command"
-command = "probe ancestor a8f190a P=QP && probe not-ancestor a8f190a main"
+command = "probe ancestor a8f190a P=QP && probe ancestor a8f190a main"
 
 [[claim]]
 id = "README-035"
@@ -406,10 +406,10 @@ record_quote = "red since 2026-12-03 at"
 id = "README-042"
 file = "README.md"
 line = 40
-quote = "Fixed at the pairing wiring by `9932a07`, in this tree and not yet in `P=QP`"
-claim = "Fix in tree, not in P=QP; the guard test exists."
+quote = "Fixed at the pairing wiring by `9932a07`, in `P=QP` and on `main` since the merge of 2026-12-19"
+claim = "Fix in P=QP and main; the guard test exists."
 kind = "command"
-command = "probe ancestor 9932a07 && probe not-ancestor 9932a07 P=QP && probe test conformance-pairing/tests/pairing_heap_scan.rs wiring_outputs_keep_no_stale_stack_at_any_offset"
+command = "probe ancestor 9932a07 P=QP && probe ancestor 9932a07 main && probe test conformance-pairing/tests/pairing_heap_scan.rs wiring_outputs_keep_no_stale_stack_at_any_offset"
 
 [[claim]]
 id = "README-043"
@@ -492,10 +492,10 @@ command = "probe ancestor 1c686f1 P=QP && probe contains stages/03_verify/output
 id = "README-051"
 file = "README.md"
 line = 44
-quote = "Merged into `P=QP` by pull request 62 on 2026-11-28 (review: pull request 63); not on `main`."
-claim = "Receive disposition reviewed PASS WITH FIXES, not on main."
+quote = "Merged into `P=QP` by pull request 62 on 2026-11-28 (review: pull request 63); on `main` since the merge of 2026-12-19."
+claim = "Receive disposition reviewed PASS WITH FIXES, and on main."
 kind = "command"
-command = "probe contains stages/03_verify/output/s1a_review.md 'PASS WITH FIXES' && probe not-in-ref main crates/cairn-mailbox"
+command = "probe contains stages/03_verify/output/s1a_review.md 'PASS WITH FIXES' && probe in-ref main crates/cairn-mailbox"
 
 [[claim]]
 id = "README-052"
@@ -510,11 +510,10 @@ command = "probe ancestor be214d9 P=QP && probe contains crates/cairn-relay/src/
 id = "README-053"
 file = "README.md"
 line = 45
-quote = "Merged into `P=QP` by pull request 64 on 2026-11-28; not on `main`."
-claim = "Mailbox build review PASS WITH FIXES."
-kind = "record"
-record = "stages/03_verify/output/s1_build_review.md"
-record_quote = "PASS WITH FIXES"
+quote = "Merged into `P=QP` by pull request 64 on 2026-11-28; on `main` since the merge of 2026-12-19."
+claim = "Mailbox build review PASS WITH FIXES; the mailbox crate is on main."
+kind = "command"
+command = "probe contains stages/03_verify/output/s1_build_review.md 'PASS WITH FIXES' && probe in-ref main crates/cairn-mailbox"
 
 [[claim]]
 id = "README-054"
@@ -548,10 +547,10 @@ command = "probe exists conformance/protocol-vectors/gen_vectors.py crates/cairn
 id = "README-057"
 file = "README.md"
 line = 49
-quote = "**Not wired into the node** (plan unit P2-SESSION)."
-claim = "Contacts crate exists, not used by cairn-core."
+quote = "wired into the node** (plan unit P2-SESSION) behind `NodeConfig::contacts`, off by default"
+claim = "The node has a contacts flag; the wiring tests exist; the rulings are marked proposed, not adopted."
 kind = "command"
-command = "probe exists crates/cairn-contacts/Cargo.toml && probe absent crates/cairn-core/Cargo.toml 'cairn-contacts'"
+command = "probe ancestor 0929474 && probe contains crates/cairn-core/src/node.rs 'pub contacts: bool' && probe test crates/cairn-contacts/tests/node_wiring.rs cold_contact_through_the_nodes_gives_a_working_session && probe contains docs/spec-drafts/v0.4/contacts.md 'Proposed ruling P2S-1'"
 
 [[claim]]
 id = "README-058"
@@ -662,10 +661,10 @@ record = "docs/sessions/2026-11-21-maintainer-takeover.md"
 id = "README-070"
 file = "README.md"
 line = 70
-quote = "Where the code is: the rows that say \"On `main`\" are on `main` (`8662305`"
-claim = "main at 8662305; P=QP work not on main."
+quote = "Where the code is: until 2026-12-19 only the rows that say \"On `main`\" were on `main` (`8662305`"
+claim = "main contains 8662305 and the P=QP work (8b21cfa) since the merge."
 kind = "command"
-command = "probe ref-at main 8662305 && probe not-ancestor 8b21cfa main"
+command = "probe ancestor 8662305 main && probe ancestor 8b21cfa main && probe ancestor 5a09444 main"
 
 [[claim]]
 id = "README-071"
@@ -700,9 +699,9 @@ id = "STATUS-074"
 file = "docs/status.md"
 line = 5
 quote = "*Note of 2026-12-11 (claims check; AI-wr"
-claim = "P=QP contains s0-close, m5-wire, btc-b1 and s1-net-fix; main at 8662305."
+claim = "P=QP contains s0-close, m5-wire, btc-b1 and s1-net-fix; main contains f5d501e and the merge 5a09444."
 kind = "command"
-command = "probe ancestor 3a2ed99 P=QP && probe ancestor 8400d66 P=QP && probe ancestor caf9a4a P=QP && probe ancestor be214d9 P=QP && probe ref-at main 8662305"
+command = "probe ancestor 3a2ed99 P=QP && probe ancestor 8400d66 P=QP && probe ancestor caf9a4a P=QP && probe ancestor be214d9 P=QP && probe ancestor f5d501e main && probe ancestor 5a09444 main"
 
 [[claim]]
 id = "STATUS-075"
@@ -1507,9 +1506,9 @@ id = "STATUS-164"
 file = "docs/status.md"
 line = 169
 quote = "| HSR-1: the heap-scan unit `m7_loaded_r"
-claim = "HSR-1 fix in tree, not in P=QP."
+claim = "HSR-1 fix in P=QP and main."
 kind = "command"
-command = "probe ancestor 9932a07 && probe not-ancestor 9932a07 P=QP"
+command = "probe ancestor 9932a07 P=QP && probe ancestor 9932a07 main"
 
 [[claim]]
 id = "STATUS-165"
@@ -1631,3 +1630,30 @@ claim = "PR 1's head is 231e3d8 and its four checks passed (GitHub check runs, r
 kind = "record"
 record = "docs/RESUME.md"
 record_quote = "check runs `verify`, `conformance-done`, `accept-smoke` and `registry` all `success`"
+
+[[claim]]
+id = "README-178"
+file = "README.md"
+line = 46
+quote = "the M8 committed delete list, withdrawal and forced rotation are built in the mailbox layer and run only when called explicitly"
+claim = "M8 commit in this tree; its tests exist."
+kind = "command"
+command = "probe ancestor 22d9ea7 && probe test crates/cairn-relay/tests/s1rest_m8_withdraw_forced.rs withdrawal_is_one_commit_under_a_power_loss && probe test crates/cairn-relay/tests/s1rest_m8_withdraw_forced.rs a_forced_rotation_is_one_commit_under_a_power_loss && probe test crates/cairn-relay/tests/s1rest_m8_withdraw_forced.rs m8_a_power_loss_after_the_list_landed_deletes_at_the_next_boot && test $(grep -c '#\\[test\\]' crates/cairn-relay/tests/s1rest_m8_withdraw_forced.rs) -eq 16"
+
+[[claim]]
+id = "README-179"
+file = "README.md"
+line = 28
+quote = "a Tamarin port, `make model-tamarin`, whose recorded run has 62 lemmas, each agreeing with ProVerif"
+claim = "The Tamarin target exists; the recorded run has 62 lemma lines and the checker verdict MATCH."
+kind = "command"
+command = "probe ancestor 8456ef8 && probe make-target model-tamarin && probe contains model/tamarin/results.txt '^# checker verdict: MATCH$' && test $(grep -vc '^#' model/tamarin/results.txt) -eq 62"
+
+[[claim]]
+id = "README-180"
+file = "README.md"
+line = 28
+quote = "and 16 bounded Kani harnesses, `make kani`."
+claim = "The kani target exists and the four proof files hold 16 harnesses."
+kind = "command"
+command = "probe ancestor c5a2768 && probe make-target kani && test $(cat crates/cairn-chunk/src/kani_proofs.rs crates/cairn-core/src/kani_proofs.rs crates/cairn-mailbox/src/kani_proofs.rs crates/cairn-store/src/record/kani_proofs.rs | grep -c 'kani::proof') -eq 16"

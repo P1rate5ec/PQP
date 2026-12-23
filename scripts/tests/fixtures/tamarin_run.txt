@@ -1,0 +1,38 @@
+== RUN demo.spthy - M1
+maude tool: 'maude'
+ checking version: 3.2. OK.
+==============================================================================
+summary of summaries:
+
+analyzed: demo.spthy
+
+  processing time: 3.1s
+
+  M1 (all-traces): verified (40 steps)
+
+==============================================================================
+== SECONDS demo.spthy - M1 3.2
+== RUN demo.spthy - X_reach_messages
+==============================================================================
+summary of summaries:
+
+analyzed: demo.spthy
+
+  processing time: 1.0s
+
+  X_reach_messages (exists-trace): verified (12 steps)
+
+==============================================================================
+== SECONDS demo.spthy - X_reach_messages 1.1
+== RUN demo.spthy LAZY X_M1_lazy
+==============================================================================
+summary of summaries:
+
+analyzed: demo.spthy
+
+  processing time: 2.0s
+
+  X_M1_lazy (all-traces): falsified - found trace (9 steps)
+
+==============================================================================
+== SECONDS demo.spthy LAZY X_M1_lazy 2.1

@@ -11,6 +11,9 @@ license = "Apache-2.0 OR MIT"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# `cfg(kani)` gates the bounded-model-checking harnesses (`make kani`); the
+# cfg is set only by `cargo kani`, so the ordinary build never compiles them.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 # CI speed (2026-11-23). Tests ran unoptimised: FrodoKEM-1344, SHAKE and the
 # state-search tests took 10x longer than optimised. opt-level only; the two

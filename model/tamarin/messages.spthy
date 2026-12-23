@@ -1,0 +1,194 @@
+/* Cairn symbolic model, Tamarin port: the message layer (specification §7,
+   with the epoch-0 key derivations of §9.1). Ported from model/messages.pv,
+   which stays the reference; each lemma names the ProVerif query it mirrors.
+   AI-written, no human review, not a security claim.
+   Run: make model-tamarin (or tamarin-prover --prove messages.spthy). */
+theory CairnMessages
+begin
+
+/* §1 HKDF-Expand as a hash with no inverse; §7.2 an entry's key, nonce and
+   tag as three one-way functions of the entry; §1 AEAD with associated data. */
+functions: hexpand/2, ekey/1, enonce/1, etag/1, aead/4, aead_open/4
+equations: aead_open(k, n, ad, aead(k, n, ad, p)) = p
+
+/* §9.1, §7.2: entry n = 32 j + i of a chain, from its block key. */
+macros: entry(bk, i) = hexpand(bk, <'msg', i>)
+
+/* Bounded as messages.pv: three blocks (J0, J1, J2) of each chain and two
+   entries (I0, I1) of each block, so six frames per direction. */
+
+/* A session starts from S_0, which pairing (P1 to P3) leaves secret and
+   shared by exactly I and R. Each direction has a sender, whose positions
+   are used in order and once each (SendSlot chain), and a receiver, at
+   which every position is recognisable at once and accepted once (RecvSlot):
+   a superset of the §7.5 window, as in messages.pv. */
+rule Session:
+  let bi0 = hexpand(~s0, 'chain_i2r')
+      bi1 = hexpand(bi0, 'chain_next')
+      bi2 = hexpand(bi1, 'chain_next')
+      br0 = hexpand(~s0, 'chain_r2i')
+      br1 = hexpand(br0, 'chain_next')
+      br2 = hexpand(br1, 'chain_next')
+  in
+  [ Fr(~sid), Fr(~s0) ]
+--[ SessionStart(~sid) ]->
+  [ Out(~sid), !S0(~sid, ~s0),
+    SendTurn(~sid, 'I2R', '0'), SendTurn(~sid, 'R2I', '0'),
+    SendSlot(~sid, 'I2R', '0', 'J0', 'I0', entry(bi0, 'I0'), '1'),
+    SendSlot(~sid, 'I2R', '1', 'J0', 'I1', entry(bi0, 'I1'), '2'),
+    SendSlot(~sid, 'I2R', '2', 'J1', 'I0', entry(bi1, 'I0'), '3'),
+    SendSlot(~sid, 'I2R', '3', 'J1', 'I1', entry(bi1, 'I1'), '4'),
+    SendSlot(~sid, 'I2R', '4', 'J2', 'I0', entry(bi2, 'I0'), '5'),
+    SendSlot(~sid, 'I2R', '5', 'J2', 'I1', entry(bi2, 'I1'), '6'),
+    SendSlot(~sid, 'R2I', '0', 'J0', 'I0', entry(br0, 'I0'), '1'),
+    SendSlot(~sid, 'R2I', '1', 'J0', 'I1', entry(br0, 'I1'), '2'),
+    SendSlot(~sid, 'R2I', '2', 'J1', 'I0', entry(br1, 'I0'), '3'),
+    SendSlot(~sid, 'R2I', '3', 'J1', 'I1', entry(br1, 'I1'), '4'),
+    SendSlot(~sid, 'R2I', '4', 'J2', 'I0', entry(br2, 'I0'), '5'),
+    SendSlot(~sid, 'R2I', '5', 'J2', 'I1', entry(br2, 'I1'), '6'),
+    RecvSlot(~sid, 'I2R', 'J0', 'I0', entry(bi0, 'I0')),
+    RecvSlot(~sid, 'I2R', 'J0', 'I1', entry(bi0, 'I1')),
+    RecvSlot(~sid, 'I2R', 'J1', 'I0', entry(bi1, 'I0')),
+    RecvSlot(~sid, 'I2R', 'J1', 'I1', entry(bi1, 'I1')),
+    RecvSlot(~sid, 'I2R', 'J2', 'I0', entry(bi2, 'I0')),
+    RecvSlot(~sid, 'I2R', 'J2', 'I1', entry(bi2, 'I1')),
+    RecvSlot(~sid, 'R2I', 'J0', 'I0', entry(br0, 'I0')),
+    RecvSlot(~sid, 'R2I', 'J0', 'I1', entry(br0, 'I1')),
+    RecvSlot(~sid, 'R2I', 'J1', 'I0', entry(br1, 'I0')),
+    RecvSlot(~sid, 'R2I', 'J1', 'I1', entry(br1, 'I1')),
+    RecvSlot(~sid, 'R2I', 'J2', 'I0', entry(br2, 'I0')),
+    RecvSlot(~sid, 'R2I', 'J2', 'I1', entry(br2, 'I1')) ]
+
+/* §7.3: the body is chosen by the attacker (chosen plaintext); step 3 builds
+   type || tag || AEAD-Seal(key, nonce, type || tag, body). */
+rule Send:
+  [ SendTurn(sid, d, k), SendSlot(sid, d, k, j, i, e, k2), In(body) ]
+--[ Sent(sid, d, j, i, 'DATA', etag(e), body), Honest(sid) ]->
+  [ SendTurn(sid, d, k2),
+    Out(<'DATA', etag(e), aead(ekey(e), enonce(e), <'DATA', etag(e)>, body)>) ]
+
+/* §7.4 steps 3 to 7: the frame is found by its tag, opened (the pattern
+   matches exactly when AEAD-Open succeeds), the entry erased (the slot is
+   consumed), the body delivered. */
+rule Recv:
+  [ RecvSlot(sid, d, j, i, e),
+    In(<'DATA', etag(e), aead(ekey(e), enonce(e), <'DATA', etag(e)>, body)>) ]
+--[ Delivered(sid, d, j, i, 'DATA', etag(e), body), Accepted(sid, d, j, i, e), Honest(sid) ]->
+  [ ]
+
+/* §7.7, M1: the full state of both parties at any time after the target
+   frame (tj, ti) of direction d was accepted; the same superset as
+   messages.pv full_state: every other entry of the chain (the target's slot
+   replaced by a constant), the block keys after the target's block, RK_0,
+   both RSK_d,0, and the whole chain of the other direction. Not in it: S_0,
+   the used target entry, the block key of any entered block. One rule per
+   target that messages.pv's process runs; the lazy control adds the block
+   key of the target's block. */
+rule Reveal_I2R_J0_I0:
+  let bi0 = hexpand(s0, 'chain_i2r') bi1 = hexpand(bi0, 'chain_next') bi2 = hexpand(bi1, 'chain_next') in
+  [ !S0(sid, s0) ]
+--[ Reveal(sid, 'I2R', 'J0', 'I0', 'full') ]->
+  [ Out(< <'J0', entry(bi0, 'I1'), entry(bi1, 'I0'), entry(bi1, 'I1'), entry(bi2, 'I0'), entry(bi2, 'I1')>,
+          <bi1, bi2>,
+          hexpand(s0, 'ratchet_root'), hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'),
+          hexpand(s0, 'chain_r2i') >) ]
+
+rule Reveal_I2R_J0_I1:
+  let bi0 = hexpand(s0, 'chain_i2r') bi1 = hexpand(bi0, 'chain_next') bi2 = hexpand(bi1, 'chain_next') in
+  [ !S0(sid, s0) ]
+--[ Reveal(sid, 'I2R', 'J0', 'I1', 'full') ]->
+  [ Out(< <entry(bi0, 'I0'), 'J0', entry(bi1, 'I0'), entry(bi1, 'I1'), entry(bi2, 'I0'), entry(bi2, 'I1')>,
+          <bi1, bi2>,
+          hexpand(s0, 'ratchet_root'), hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'),
+          hexpand(s0, 'chain_r2i') >) ]
+
+rule Reveal_I2R_J1_I0:
+  let bi0 = hexpand(s0, 'chain_i2r') bi1 = hexpand(bi0, 'chain_next') bi2 = hexpand(bi1, 'chain_next') in
+  [ !S0(sid, s0) ]
+--[ Reveal(sid, 'I2R', 'J1', 'I0', 'full') ]->
+  [ Out(< <entry(bi0, 'I0'), entry(bi0, 'I1'), 'J1', entry(bi1, 'I1'), entry(bi2, 'I0'), entry(bi2, 'I1')>,
+          <bi2, hexpand(bi2, 'chain_next')>,
+          hexpand(s0, 'ratchet_root'), hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'),
+          hexpand(s0, 'chain_r2i') >) ]
+
+rule Reveal_I2R_J1_I1:
+  let bi0 = hexpand(s0, 'chain_i2r') bi1 = hexpand(bi0, 'chain_next') bi2 = hexpand(bi1, 'chain_next') in
+  [ !S0(sid, s0) ]
+--[ Reveal(sid, 'I2R', 'J1', 'I1', 'full') ]->
+  [ Out(< <entry(bi0, 'I0'), entry(bi0, 'I1'), entry(bi1, 'I0'), 'J1', entry(bi2, 'I0'), entry(bi2, 'I1')>,
+          <bi2, hexpand(bi2, 'chain_next')>,
+          hexpand(s0, 'ratchet_root'), hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'),
+          hexpand(s0, 'chain_r2i') >) ]
+
+rule Reveal_I2R_J2_I0:
+  let bi0 = hexpand(s0, 'chain_i2r') bi1 = hexpand(bi0, 'chain_next') bi2 = hexpand(bi1, 'chain_next') in
+  [ !S0(sid, s0) ]
+--[ Reveal(sid, 'I2R', 'J2', 'I0', 'full') ]->
+  [ Out(< <entry(bi0, 'I0'), entry(bi0, 'I1'), entry(bi1, 'I0'), entry(bi1, 'I1'), 'J2', entry(bi2, 'I1')>,
+          hexpand(bi2, 'chain_next'),
+          hexpand(s0, 'ratchet_root'), hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'),
+          hexpand(s0, 'chain_r2i') >) ]
+
+rule Reveal_R2I_J1_I1:
+  let br0 = hexpand(s0, 'chain_r2i') br1 = hexpand(br0, 'chain_next') br2 = hexpand(br1, 'chain_next') in
+  [ !S0(sid, s0) ]
+--[ Reveal(sid, 'R2I', 'J1', 'I1', 'full') ]->
+  [ Out(< <entry(br0, 'I0'), entry(br0, 'I1'), entry(br1, 'I0'), 'J1', entry(br2, 'I0'), entry(br2, 'I1')>,
+          <br2, hexpand(br2, 'chain_next')>,
+          hexpand(s0, 'ratchet_root'), hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'),
+          hexpand(s0, 'chain_i2r') >) ]
+
+/* Control X_M1_lazy: the I2R (J1, I1) state plus the block key BK_1 of the
+   target's block, which a careless implementation would still hold. */
+rule Reveal_lazy_I2R_J1_I1:
+  let bi0 = hexpand(s0, 'chain_i2r') bi1 = hexpand(bi0, 'chain_next') bi2 = hexpand(bi1, 'chain_next') in
+  [ !S0(sid, s0) ]
+--[ Reveal(sid, 'I2R', 'J1', 'I1', 'lazy') ]->
+  [ Out(< < <entry(bi0, 'I0'), entry(bi0, 'I1'), entry(bi1, 'I0'), 'J1', entry(bi2, 'I0'), entry(bi2, 'I1')>,
+            <bi2, hexpand(bi2, 'chain_next')>,
+            hexpand(s0, 'ratchet_root'), hexpand(s0, 'resync_i2r'), hexpand(s0, 'resync_r2i'),
+            hexpand(s0, 'chain_r2i') >,
+          bi1 >) ]
+
+/* messages.pv gives the state away in phase 1, after every phase-0 step:
+   per session, one reveal, and no honest step of that session after it.
+   (Sessions have independent S_0, so a per-session phase is the same as
+   ProVerif's global one for these queries.) */
+restriction OneReveal:
+  "All sid d j i m d2 j2 i2 m2 #r #s. Reveal(sid, d, j, i, m) @ #r & Reveal(sid, d2, j2, i2, m2) @ #s ==> #r = #s"
+
+restriction RevealIsLast:
+  "All sid d j i m #h #r. Honest(sid) @ #h & Reveal(sid, d, j, i, m) @ #r ==> #h < #r"
+
+/* Mirrors messages.pv QUERY M1, attacker(SEC_M1): an entry of a frame the
+   receiver accepted stays secret when both full states are revealed afterwards. */
+lemma M1:
+  "All sid d j i e #a #r. Accepted(sid, d, j, i, e) @ #a & Reveal(sid, d, j, i, 'full') @ #r
+     ==> not (Ex #k. K(e) @ #k)"
+
+/* Mirrors messages.pv QUERY M2: a delivered body was sent by the peer in this
+   session with that direction, position, type, tag and plaintext, and is
+   delivered at most once (injective agreement). */
+lemma M2:
+  "All s d j i ty tg p #t. Delivered(s, d, j, i, ty, tg, p) @ #t
+     ==> (Ex #u. Sent(s, d, j, i, ty, tg, p) @ #u & #u < #t)
+         & not (Ex #t2. Delivered(s, d, j, i, ty, tg, p) @ #t2 & not (#t2 = #t))"
+
+/* Mirrors messages.pv QUERY X_M1_lazy (control, ProVerif false): with the
+   block key of the target's block in the reveal, the entry is not secret. */
+lemma X_M1_lazy:
+  "All sid d j i e #a #r. Accepted(sid, d, j, i, e) @ #a & Reveal(sid, d, j, i, 'lazy') @ #r
+     ==> not (Ex #k. K(e) @ #k)"
+
+/* Mirrors messages.pv QUERY X_reach_messages, sub-query 1: the last i2r
+   frame is delivered (ProVerif: not event(...) is false). */
+lemma X_reach_messages_1:
+  exists-trace
+  "Ex s tg p #t. Delivered(s, 'I2R', 'J2', 'I1', 'DATA', tg, p) @ #t"
+
+/* ... sub-query 2: the last r2i frame. */
+lemma X_reach_messages_2:
+  exists-trace
+  "Ex s tg p #t. Delivered(s, 'R2I', 'J2', 'I1', 'DATA', tg, p) @ #t"
+
+end
