@@ -264,7 +264,8 @@ def run_lemmas(tool: str, directory: pathlib.Path, expected: dict, timeout_s: in
         flags = _flags_text(run["defines"])
         for lemma in run["lemmas"]:
             log.append(f"{RUN_PREFIX}{run['file']} {flags} {lemma}")
-            command = [tool, f"--prove={lemma}", *[f"-D={d}" for d in run["defines"]], str(path),
+            command = [tool, f"--prove={lemma}", "--derivcheck-timeout=0",
+                       *[f"-D={d}" for d in run["defines"]], str(path),
                        "+RTS", f"-N{threads}", "-RTS"]
             started = time.monotonic()
             try:
