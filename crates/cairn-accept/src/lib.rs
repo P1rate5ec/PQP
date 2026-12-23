@@ -18,6 +18,6 @@ pub use driver::{
 };
 pub use mailbox::{HeldCell, RelayChaos};
 pub use scenario::{
-    generate, generate_capped, generate_lost_boot_resync, generate_pq, Cell, Scenario, Step,
-    PQ_LONG_SENDS,
+    demo, generate, generate_capped, generate_lost_boot_resync, generate_pq, Cell, Scenario, Step,
+    DEMO_WAIT_MS, PQ_LONG_SENDS,
 };
