@@ -92,7 +92,10 @@ FAULTS: dict[str, list[tuple[str, str, str]]] = {
     "A18_rule_g_once_ever": [("session/window.rs", "(self.sync.rule_g_block != Some(sending_block) || self.at_announced())", "(self.sync.rule_g_block.is_none() || self.at_announced())")],
     "A19_boot_resync_never": [("session/compose.rs", "        if self.sync.boot_due {\n            owed |= bit(ResyncRule::Boot);\n        }\n", "")],
     "A20_resync_after_message_same_tick_dropped": [
-        ("node/carrier.rs", "        if matches!(ty, FrameType::Chunk | FrameType::Ack) {", "        if ty == FrameType::Resync && self.last_msg_ms == Some(self.now_ms) { return outputs; }\n        if matches!(ty, FrameType::Data | FrameType::DataRk) { self.last_msg_ms = Some(self.now_ms); }\n        if matches!(ty, FrameType::Chunk | FrameType::Ack) {"),
+        # Re-planted 2026-12-23: M5-WIRE (aae265b) removed the CHUNK/ACK early
+        # return this anchored on; same place (after the tag-lookup event),
+        # same behaviour (a RESYNC in the tick of a DATA frame is dropped).
+        ("node/carrier.rs", "        let _ = ty;\n", "        let _ = ty;\n        if ty == FrameType::Resync && self.last_msg_ms == Some(self.now_ms) { return (outputs, Disposition::NoTag); }\n        if matches!(ty, FrameType::Data | FrameType::DataRk) { self.last_msg_ms = Some(self.now_ms); }\n"),
         ("node.rs", "    now_ms: u64,\n    audit", "    now_ms: u64,\n    last_msg_ms: Option<u64>,\n    audit"),
         ("node.rs", "            now_ms: 0,", "            now_ms: 0,\n            last_msg_ms: None,"),
     ],
