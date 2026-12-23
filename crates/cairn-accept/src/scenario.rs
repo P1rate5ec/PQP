@@ -61,6 +61,42 @@ impl Cell {
     }
 }
 
+/// The conversation of `make demo` (`src/bin/demo.rs`): 75 messages each
+/// way at 20% independent frame loss, seed 11, a torn power loss on I before
+/// its fourth message and a clean one on R before its seventh. Long enough
+/// for the classical ratchet (spec section 9) to step in each direction.
+#[must_use]
+pub fn demo() -> Scenario {
+    let mut steps = Vec::new();
+    for n in 0..150u8 {
+        let side = n % 2;
+        if n == 6 {
+            steps.push(Step::PowerLoss {
+                side: 0,
+                after: 2,
+                torn: true,
+            });
+        }
+        if n == 13 {
+            steps.push(Step::PowerLoss {
+                side: 1,
+                after: 1,
+                torn: false,
+            });
+        }
+        steps.push(Step::Send {
+            side,
+            len: 8 + usize::from(n % 80),
+        });
+    }
+    Scenario {
+        seed: 11,
+        loss: LossModel::Independent { loss_ppm: 200_000 },
+        duplicate_ppm: 0,
+        steps,
+    }
+}
+
 /// A conversation of 20 to 120 messages, with one to four seeded power losses
 /// on either node.
 #[must_use]

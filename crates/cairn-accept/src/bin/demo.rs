@@ -6,38 +6,10 @@
 //! classical ratchet (spec section 9) to step once in each direction; the demo
 //! fails if it does not. There is no Braid, no radio and no real phone app.
 
-use cairn_accept::{run, Scenario, Step};
-use cairn_sim::LossModel;
+use cairn_accept::{demo, run};
 
 fn main() {
-    let mut steps = Vec::new();
-    for n in 0..150u8 {
-        let side = n % 2;
-        if n == 6 {
-            steps.push(Step::PowerLoss {
-                side: 0,
-                after: 2,
-                torn: true,
-            });
-        }
-        if n == 13 {
-            steps.push(Step::PowerLoss {
-                side: 1,
-                after: 1,
-                torn: false,
-            });
-        }
-        steps.push(Step::Send {
-            side,
-            len: 8 + usize::from(n % 80),
-        });
-    }
-    let scenario = Scenario {
-        seed: 11,
-        loss: LossModel::Independent { loss_ppm: 200_000 },
-        duplicate_ppm: 0,
-        steps,
-    };
+    let scenario = demo();
     let outcome = run(&scenario, true);
     println!("Cairn demo: 75 messages each way, 20% frame loss, one power loss on each side.");
     println!("(I = the device that scanned, R = the one that displayed; a test phone stands in for the phone app.)\n");
