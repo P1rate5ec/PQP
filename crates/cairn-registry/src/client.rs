@@ -6,6 +6,7 @@ use crate::entry::{
     GENESIS_HEAD, MAX_SIGNATURE_BYTES, SIGNATURE_LEN,
 };
 use crate::RegistryError;
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 /// Most conflict records kept for audit; the oldest is dropped beyond it.
@@ -23,7 +24,10 @@ pub struct Config {
     /// Distinct sources that must report exactly the local checkpoint before a lookup
     /// is answered. At least 2: the source the log came from and one independent one.
     pub min_sources: usize,
-    /// Largest log the client replicates (heads, 32 bytes each).
+    /// Most recent log heads held (32 bytes each), not a bound on the log: anyone can
+    /// append junk, so a bounded log would let junk stop every lookup and hide every later
+    /// revocation. A report older than the heads held cannot be checked
+    /// ([`RegistryError::TooOld`]).
     pub max_entries: usize,
     /// Most distinct sources tracked at once (each: its latest report and its
     /// high-water report). At least `min_sources`.
@@ -66,8 +70,11 @@ pub struct Client {
     registry: RegistryId,
     config: Config,
     watched: Vec<Watched>,
-    /// `heads[n]` is the head after `n` entries; `heads[0]` is the genesis head.
-    heads: Vec<[u8; 32]>,
+    /// Number of entries ingested.
+    count: u64,
+    /// The heads after the last entries, oldest first: the back is the head after `count`
+    /// entries. At least 1, at most `max_entries`.
+    heads: VecDeque<[u8; 32]>,
     sources: Vec<SourceState>,
     conflict: Option<ConflictEvidence>,
     history: Vec<ConflictEvidence>,
@@ -130,7 +137,8 @@ impl Client {
             registry,
             config,
             watched: keys,
-            heads: alloc::vec![GENESIS_HEAD],
+            count: 0,
+            heads: VecDeque::from([GENESIS_HEAD]),
             sources: Vec::new(),
             conflict: None,
             history: Vec::new(),
@@ -140,10 +148,9 @@ impl Client {
     /// The local checkpoint: the number of entries ingested and the head after them.
     #[must_use]
     pub fn checkpoint(&self) -> Checkpoint {
-        let count = self.heads.len().saturating_sub(1);
         Checkpoint {
-            count: u64::try_from(count).unwrap_or(u64::MAX),
-            head: self.heads.last().copied().unwrap_or(GENESIS_HEAD),
+            count: self.count,
+            head: self.heads.back().copied().unwrap_or(GENESIS_HEAD),
         }
     }
 
@@ -166,11 +173,22 @@ impl Client {
         self.watched.iter().map(|w| w.kept.len()).sum()
     }
 
-    fn head_at(&self, count: u64) -> Option<[u8; 32]> {
-        usize::try_from(count)
+    /// The head after `count` entries: `None` when the log has not reached it.
+    ///
+    /// # Errors
+    /// [`RegistryError::TooOld`] when it is no longer held.
+    fn head_at(&self, count: u64) -> Result<Option<[u8; 32]>, RegistryError> {
+        let Some(back) = self.count.checked_sub(count) else {
+            return Ok(None);
+        };
+        if count == 0 {
+            return Ok(Some(GENESIS_HEAD));
+        }
+        usize::try_from(back)
             .ok()
-            .and_then(|i| self.heads.get(i))
-            .copied()
+            .and_then(|back| self.heads.iter().rev().nth(back))
+            .map(|head| Some(*head))
+            .ok_or(RegistryError::TooOld)
     }
 
     fn refuse_if_conflicted(&self) -> Result<(), RegistryError> {
@@ -228,7 +246,7 @@ impl Client {
     /// [`RegistryError::Conflict`] while a conflict is active, or when the new head
     /// contradicts a report at the new count (the entry is then appended and the
     /// conflict recorded); [`RegistryError::OutOfOrder`] when `entry.index` is not the
-    /// local count; [`RegistryError::CapacityExceeded`] at `max_entries`;
+    /// local count; [`RegistryError::CapacityExceeded`] at `u64::MAX` entries;
     /// [`RegistryError::MalformedEntry`] for an entry the contract refuses. Nothing is
     /// appended on any other error.
     pub fn ingest(&mut self, entry: LogEntry) -> Result<(), RegistryError> {
@@ -237,9 +255,10 @@ impl Client {
         if entry.index != local.count {
             return Err(RegistryError::OutOfOrder);
         }
-        if self.heads.len() > self.config.max_entries {
-            return Err(RegistryError::CapacityExceeded);
-        }
+        let count = local
+            .count
+            .checked_add(1)
+            .ok_or(RegistryError::CapacityExceeded)?;
         if entry.version == 0
             || entry.signature.is_empty()
             || entry.signature.len() > MAX_SIGNATURE_BYTES
@@ -248,7 +267,11 @@ impl Client {
         }
         let keeper = self.keeper(&entry);
         let head = next_head(&local.head, &entry);
-        self.heads.push(head);
+        while self.heads.len() >= self.config.max_entries {
+            self.heads.pop_front();
+        }
+        self.heads.push_back(head);
+        self.count = count;
         let max_kept = self.config.max_kept;
         if let Some(w) = keeper.and_then(|i| self.watched.get_mut(i)) {
             if w.kept.len() >= max_kept {
@@ -258,7 +281,6 @@ impl Client {
                 w.kept.push(entry);
             }
         }
-        let count = local.count.saturating_add(1);
         let contradicted = self
             .reports()
             .find(|(_, cp)| cp.count == count && cp.head != head);
@@ -283,10 +305,14 @@ impl Client {
     /// another report with the same count (recorded; active until
     /// [`Client::forget_source`] removes a source it involves), or while a conflict is
     /// active; [`RegistryError::CapacityExceeded`] for a new source when `max_sources`
-    /// sources are tracked.
+    /// sources are tracked; [`RegistryError::TooOld`] when the local head at its count is
+    /// no longer held, so the report was not checked against the log. It then still
+    /// replaces a tracked source's latest report, so that source confirms nothing until it
+    /// reports again; a new source is not tracked.
     pub fn observe(&mut self, source: SourceId, cp: Checkpoint) -> Result<(), RegistryError> {
         self.refuse_if_conflicted()?;
-        if let Some(local) = self.head_at(cp.count) {
+        let known = self.head_at(cp.count);
+        if let Ok(Some(local)) = known {
             if local != cp.head {
                 return Err(self.record_conflict(ConflictEvidence {
                     count: cp.count,
@@ -314,8 +340,9 @@ impl Client {
             if cp.count > state.high.count {
                 state.high = cp;
             }
-            return Ok(());
+            return known.map(|_| ());
         }
+        known?;
         if self.sources.len() >= self.config.max_sources {
             return Err(RegistryError::CapacityExceeded);
         }
