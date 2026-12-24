@@ -35,9 +35,8 @@ impl<M: Medium, E: Entropy> Node<M, E> {
     /// its commit. A Pending session that accepts a frame is promoted, and
     /// the node then commits the table (Q-5) before a reply is released.
     ///
-    /// CHUNK and ACK frames belong to the Braid, which is not built (M5): they
-    /// cost the one lookup event and are dropped. No trial runs, no entry is
-    /// consumed, nothing is written, delivered or sent.
+    /// CHUNK and ACK frames are tried like every other type. One that opens goes
+    /// to the session's C1a rekey (M5-WIRE) and never delivers a body.
     pub fn on_carrier(&mut self, frame: &[u8]) -> Vec<Output> {
         self.carried(frame).0.into_vec()
     }
