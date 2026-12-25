@@ -20,8 +20,15 @@ and `registry/README.md`.
 | `bundle_hash` | `SHA3-256("cairn/registry/v1/bundle" \|\| bundle)`. |
 | `Client` | `new` takes the watched identity keys (at most `max_watched`). `ingest` the log in order: heads for all entries, and only valid, distinct entries of watched identities are kept, at most `max_kept` per identity; an identity that would exceed it is refused alone (`lookup` gives `CapacityExceeded` for it) while the heads and the other identities go on. `observe(source, checkpoint)`: per source (at most `max_sources`), a latest report, replaced by its next one, and a high-water report that a lower report never lowers. `confirmed` and `lookup` answer only when no conflict is active, no source's high-water report is ahead of the local log (`Stale`; cleared by syncing or by `forget_source`), and at least `min_sources` (at least 2) distinct sources report exactly the local checkpoint (`NotConfirmed` otherwise). One count with two heads, between the local log and a report or between two reports, is `Conflict`: active until `forget_source` drops a source it involves; every record stays in `conflict_history`. |
 
+The log itself has no bound:
+`max_entries` is the number of recent heads held, 32 bytes each. Junk past it costs the
+client no memory and blocks neither a lookup nor a later revocation. What this gives up: a
+report whose count is below the oldest head held cannot be checked for a split view. It is
+refused as `TooOld` and that source confirms nothing until it reports again. A split below
+that count still shows at every later count, because each head hashes the one before.
+
 Every error is a refusal with no partial result (R9). Bounds: `max_entries`,
-`max_observations`, and the contract's 4,096-byte signature bound; entries the
+`max_sources`, `max_watched`, `max_kept`, and the contract's 4,096-byte signature bound; entries the
 contract would refuse are `MalformedEntry` (the source serving them lies).
 
 ## Labels
@@ -60,6 +67,8 @@ spec lines.
   many rounds, older ahead-of-log reports still checked, replaceable and forgettable
   sources with auditable evidence, kept entries limited to valid distinct ones, bounds
   on kept entries, sources and watched identities.
+- `tests/junk_flood.rs`: junk past `max_entries` blocks no lookup and no later revocation;
+  a report too old to check is said to be so and confirms nothing.
 - `tests/props.rs`: random junk interleaved with the holder's entries never changes
   the result and never panics the client; random checkpoints never confirm a head
   other than the real one.
@@ -73,8 +82,9 @@ independence is the caller's duty: the client counts distinct `SourceId`s and tr
 the caller's labels. An unauthenticated source can make the client refuse (a false
 head is a conflict, a huge count makes it stale) until that source reports again or
 `forget_source` drops it; forgetting a source is a trust decision for policy or a
-human, never an automatic retry. A log spammed past `max_entries`
-makes clients refuse (availability, at the spammer's gas cost). A client that only
+human, never an automatic retry. A client must still
+ingest and hash every junk entry, and lookups wait (`Stale`, `NotConfirmed`) while the log
+grows faster than the client and its sources agree on a count. A client that only
 ever hears one source never confirms. The identity public key reaches the client
 off chain (plan C3); the registry does not distribute it.
 

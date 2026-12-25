@@ -684,7 +684,7 @@ impl<M: Medium, E: Entropy> Node<M, E> {
             own_static: &identity.dk,
             sessions_held: table.entries.iter().flatten().count(),
             holds_session_with: &holds,
-            known_bad: &[],
+            known_bad: self.config.known_bad,
         };
         run.machine.on_event(ev, &ctx)
     }

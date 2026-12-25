@@ -55,9 +55,8 @@ allocates a table of 255 shard slots, transient.
 254, data then parity) and is deterministic: the same index gives the same bytes
 however often `next_chunk` was called, so a sender can restart emission at index 0
 (specification section 10.5). It does not move the `next_chunk` position; index
-255 is `BadHeader`. The chunker computes all parity shards once, on the first parity
-request, with an encoder it builds for that call and then drops; it keeps the parity
-shards, not the encoder, for the life of that `Chunker`. The reassembler keeps no
+255 is `BadHeader`. The chunker computes a parity shard when it is asked for, that shard
+only, with an encoder it builds for that call and then drops; it keeps no parity. The reassembler keeps no
 `ReedSolomon` instance between `push` calls: it builds one for each rebuild and
 drops it when the rebuild returns. The library caches one decode matrix per
 distinct erasure pattern, up to 254 of them (about 1 MB at k = 64), for the life of
@@ -72,8 +71,11 @@ because it is not reachable through the public API.
 check (a bug or a broken dependency); it is never a verdict on the sender's
 chunks. A failed rebuild reports it and the object is dropped.
 
-The chunker keeps a padded copy of the object and computes all parity shards the
-first time a parity chunk is requested (at most 255 * 249 bytes).
+The chunker keeps a padded copy of the object. A parity request adds, for that
+call, the encoder's matrix (at most 255 * 64 bytes, and working copies of it) and one
+row of coefficients per parity index up to the one asked for. Until 2026-12-24 it
+computed all `255 - k` parity shards at once (up to 63 KB), and the rekey of
+`cairn-core`, which makes a `Chunker` per chunk, did so for every parity chunk.
 
 ## Completion rates (2,368 bytes, payload 206, k = 12; 2,000 seeds)
 

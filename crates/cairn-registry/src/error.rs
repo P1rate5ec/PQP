@@ -19,7 +19,10 @@ pub enum RegistryError {
     /// A log entry the contract would have refused (version 0, or a signature of 0
     /// or more than [`crate::MAX_SIGNATURE_BYTES`] bytes): the source serving it lies.
     MalformedEntry,
-    /// A configured bound (entries, observations, watched identities) would be exceeded.
+    /// A report is older than the log heads the client still holds, so it could not be
+    /// checked for a split view. It confirms nothing.
+    TooOld,
+    /// A configured bound (sources, watched identities, kept entries) would be exceeded.
     CapacityExceeded,
     /// The identity public key frame is malformed.
     InvalidIdentityKey,
@@ -41,6 +44,7 @@ impl fmt::Display for RegistryError {
             RegistryError::Stale => "a source is ahead of the local log",
             RegistryError::OutOfOrder => "log entry out of order",
             RegistryError::MalformedEntry => "log entry the contract would refuse",
+            RegistryError::TooOld => "report older than the log heads held",
             RegistryError::CapacityExceeded => "configured capacity exceeded",
             RegistryError::InvalidIdentityKey => "malformed identity public key",
             RegistryError::NotWatched => "identity not watched by this client",

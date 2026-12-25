@@ -14,7 +14,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
-use reed_solomon_erasure::galois_8::ReedSolomon;
+use reed_solomon_erasure::galois_8::{mul_slice_xor, ReedSolomon};
 
 /// Bytes before the payload: object_id u16 BE, k u8, index u8, object_len u16 BE.
 pub const CHUNK_HEADER_LEN: usize = 6;
@@ -71,8 +71,6 @@ pub struct Chunker {
     payload_len: usize,
     /// The object, zero-padded to `k * payload_len`.
     data: Vec<u8>,
-    /// All parity shards, computed the first time a parity chunk is asked for.
-    parity: Vec<Vec<u8>>,
     /// Next index handed out by `next_chunk`; `chunk_at` does not touch it.
     next_index: u16,
 }
@@ -107,7 +105,6 @@ impl Chunker {
             k: u8::try_from(k).map_err(|_| ChunkError::ObjectTooLarge)?,
             payload_len: chunk_payload_len,
             data,
-            parity: Vec::new(),
             next_index: 0,
         })
     }
@@ -133,18 +130,16 @@ impl Chunker {
         if index == u8::MAX {
             return Err(ChunkError::BadHeader);
         }
-        if index >= self.k && self.parity.is_empty() {
-            self.parity = self.encode_parity()?;
-        }
+        let parity;
         let payload = if index < self.k {
             let start = usize::from(index) * self.payload_len;
-            self.data.get(start..start + self.payload_len)
+            self.data
+                .get(start..start + self.payload_len)
+                .ok_or(ChunkError::Internal)?
         } else {
-            self.parity
-                .get(usize::from(index - self.k))
-                .map(Vec::as_slice)
-        }
-        .ok_or(ChunkError::Internal)?;
+            parity = self.parity_shard(usize::from(index - self.k))?;
+            parity.as_slice()
+        };
         let mut chunk = Vec::with_capacity(CHUNK_HEADER_LEN + payload.len());
         chunk.extend_from_slice(&self.object_id.to_be_bytes());
         chunk.push(self.k);
@@ -154,15 +149,29 @@ impl Chunker {
         Ok(chunk)
     }
 
-    fn encode_parity(&self) -> Result<Vec<Vec<u8>>, ChunkError> {
-        let rs = rs_for(self.k)?;
-        let data: Vec<&[u8]> = self.data.chunks(self.payload_len).collect();
-        let mut parity: Vec<Vec<u8>> = (0..TOTAL_SHARDS - usize::from(self.k))
-            .map(|_| alloc::vec![0u8; self.payload_len])
-            .collect();
-        rs.encode_sep(&data, &mut parity)
+    /// The parity shard `row` (0 is index `k`), and no other: a sender that emits a
+    /// few parity chunks does not pay for all `255 - k` of them. A parity byte is a
+    /// sum of the data bytes at its position, each times a coefficient of the row.
+    /// Encoding the `k` unit vectors gives those coefficients. A row does not
+    /// depend on how many rows follow it, so the encoder is built only up to `row`.
+    fn parity_shard(&self, row: usize) -> Result<Vec<u8>, ChunkError> {
+        let k = usize::from(self.k);
+        let rs = ReedSolomon::new(k, row + 1).map_err(|_| ChunkError::Internal)?;
+        let mut units = alloc::vec![0u8; k * k];
+        for i in 0..k {
+            units[i * k + i] = 1;
+        }
+        let units: Vec<&[u8]> = units.chunks(k).collect();
+        let mut rows = alloc::vec![0u8; (row + 1) * k];
+        let mut rows_mut: Vec<&mut [u8]> = rows.chunks_mut(k).collect();
+        rs.encode_sep(&units, &mut rows_mut)
             .map_err(|_| ChunkError::Internal)?;
-        Ok(parity)
+        let coefficients = rows.get(row * k..).ok_or(ChunkError::Internal)?;
+        let mut shard = alloc::vec![0u8; self.payload_len];
+        for (c, data) in coefficients.iter().zip(self.data.chunks(self.payload_len)) {
+            mul_slice_xor(*c, data, &mut shard);
+        }
+        Ok(shard)
     }
 }
 
@@ -370,5 +379,28 @@ mod tests {
         };
         let rs = rs_for(3).unwrap();
         assert_eq!(rebuild(broken, &rs), Err(ChunkError::Internal));
+    }
+
+    /// A parity chunk is computed alone. Its bytes
+    /// are the ones the full encoder of all `255 - k` shards gives.
+    #[test]
+    fn a_parity_chunk_alone_equals_the_full_encoding() {
+        for (k, payload_len) in [(1u8, 32usize), (2, 33), (12, 206), (64, 249)] {
+            let len = (usize::from(k) * payload_len - 5).min(MAX_OBJECT_LEN);
+            let object: Vec<u8> = (0..len).map(|i| (i * 31 + i / 256) as u8).collect();
+            let mut chunker = Chunker::new(9, &object, payload_len).unwrap();
+            assert_eq!(chunker.k(), k);
+            let data: Vec<&[u8]> = chunker.data.chunks(payload_len).collect();
+            let mut full = alloc::vec![alloc::vec![0u8; payload_len]; TOTAL_SHARDS - data.len()];
+            rs_for(k).unwrap().encode_sep(&data, &mut full).unwrap();
+            for (row, shard) in full.iter().enumerate() {
+                if k == 64 && row % 19 != 0 && row != full.len() - 1 {
+                    continue;
+                }
+                let index = u8::try_from(usize::from(k) + row).unwrap();
+                let chunk = chunker.chunk_at(index).unwrap();
+                assert_eq!(&chunk[CHUNK_HEADER_LEN..], shard.as_slice(), "{k} {row}");
+            }
+        }
     }
 }

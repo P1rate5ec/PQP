@@ -95,6 +95,11 @@ pub struct NodeConfig {
     /// [`Node::take_contact_messages`], never as user messages, and may
     /// [`Node::send_contact`]. `false` (the default) keeps C8: both are K-07.
     pub contacts: bool,
+    /// §6.5, threat model TM-1: peer static keys this firmware refuses to
+    /// pair with (P-06), the list "shipped with the firmware". Full keys, not
+    /// digests. Empty by default: no such list exists yet, so a product ships
+    /// its own.
+    pub known_bad: &'static [[u8; cairn_primitives::xwing::PK_LEN]],
 }
 
 /// The inbox's one setting (draft §8.6.4).
@@ -166,6 +171,7 @@ impl NodeConfig {
             inbox: None,
             mailbox_control: false,
             contacts: false,
+            known_bad: &[],
         }
     }
 }

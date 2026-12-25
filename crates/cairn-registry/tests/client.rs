@@ -117,29 +117,29 @@ fn ingest_refuses_out_of_order_and_malformed() {
     assert_eq!(c.ingest(e), Err(RegistryError::OutOfOrder));
 }
 
+// `max_entries` bounds the
+// heads held, not the log. A log that stopped there let junk block every lookup and hide
+// later revocations (`tests/junk_flood.rs`).
 #[test]
-fn ingest_capacity_is_enforced() {
+fn the_log_goes_on_past_max_entries() {
     let h = Holder::new(1);
     let mut chain = Chain::default();
     for v in 1..=3 {
         chain.append(h.publish(v, bundle(v as u8)));
     }
-    let mut c = Client::new(
-        REGISTRY,
-        Config {
-            max_entries: 2,
-            ..CFG
-        },
-        &[],
-    )
-    .unwrap();
-    c.ingest(chain.entries[0].clone()).unwrap();
-    c.ingest(chain.entries[1].clone()).unwrap();
-    assert_eq!(
-        c.ingest(chain.entries[2].clone()),
-        Err(RegistryError::CapacityExceeded)
-    );
-    assert_eq!(c.checkpoint().count, 2);
+    for max_entries in [1, 2] {
+        let cfg = Config { max_entries, ..CFG };
+        let mut c = Client::new(REGISTRY, cfg, &[]).unwrap();
+        for e in &chain.entries {
+            c.ingest(e.clone()).unwrap();
+        }
+        assert_eq!(c.checkpoint(), chain.checkpoint());
+        let old = Checkpoint {
+            count: 1,
+            head: [9; 32],
+        };
+        assert_eq!(c.observe(SourceId(0), old), Err(RegistryError::TooOld));
+    }
 }
 
 #[test]
